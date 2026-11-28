@@ -58,6 +58,16 @@ class CoreUpdatesLoggerAutoUpdateTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( [ 'core_auto_updated', 'core_updated' ], $this->message_keys );
 	}
 
+	public function test_failed_auto_update_does_not_mark_later_update_as_auto() {
+		do_action( 'pre_auto_update', 'core', (object) [], ABSPATH );
+		// The core update failed, so _core_updated_successfully never fired.
+		do_action( 'automatic_updates_complete', [] );
+
+		$this->logger->on_core_updated( '9.9.9' );
+
+		$this->assertSame( [ 'core_updated' ], $this->message_keys );
+	}
+
 	public function test_plugin_auto_update_does_not_mark_core_update_as_auto() {
 		do_action( 'pre_auto_update', 'plugin', (object) [], WP_PLUGIN_DIR );
 		$this->logger->on_core_updated( '9.9.9' );

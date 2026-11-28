@@ -55,6 +55,7 @@ The function accepts an array of filter arguments. Each one is written to the UR
 - **`initiators`** (array) - Initiator filter (`initiator`, JSON)
   - Array of objects with `value` (label for the filter chip), `initiator_key` (initiator slug, such as `"wp_user"` or `"wp_cli"`) and `search_options` (array with the label), the same shape the initiator filter uses:
     `[ 'value' => 'WP-CLI', 'initiator_key' => 'wp_cli', 'search_options' => [ 'WP-CLI' ] ]`
+  - All three keys are needed. If any object lacks `value` or `search_options`, the events page drops the whole initiator filter. The same goes for `exclude_initiators`.
 
 - **`context`** (string) - Context filter (`context`)
   - Context key-value pairs (e.g., `"_user_id:1"`). Separate several pairs with newlines.

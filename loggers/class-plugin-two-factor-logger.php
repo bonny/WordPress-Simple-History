@@ -24,6 +24,14 @@ class Plugin_Two_Factor_Logger extends Logger {
 	private const PLUGIN_SLUG = 'two-factor';
 
 	/**
+	 * Main class of the Two Factor plugin. A property so tests can point it at
+	 * a stand-in class without declaring the global one.
+	 *
+	 * @var string
+	 */
+	protected $two_factor_class = 'Two_Factor_Core';
+
+	/**
 	 * Get array with information about this logger
 	 *
 	 * @return array
@@ -80,7 +88,7 @@ class Plugin_Two_Factor_Logger extends Logger {
 	 * @return bool
 	 */
 	public function on_login_pending_second_factor( $is_pending, $user ) {
-		$is_using_two_factor = array( 'Two_Factor_Core', 'is_user_using_two_factor' );
+		$is_using_two_factor = array( $this->two_factor_class, 'is_user_using_two_factor' );
 
 		if ( $is_pending || ! is_a( $user, 'WP_User' ) || ! $this->is_two_factor_plugin_active() || ! is_callable( $is_using_two_factor ) ) {
 			return $is_pending;
@@ -92,16 +100,22 @@ class Plugin_Two_Factor_Logger extends Logger {
 	/**
 	 * Whether the Two Factor plugin itself is active.
 	 *
-	 * Checks the plugin's version constant, not only the class: Kadence
-	 * Security ships its own `Two_Factor_Core` compatibility class, and
-	 * treating that as Two Factor made every Kadence 2FA login wait for a
-	 * `two_factor_user_authenticated` action that Kadence never fires, so the
-	 * login was never logged (issue 404). Kadence detects Two Factor the same way.
+	 * The class alone is not enough: Kadence Security ships its own
+	 * `Two_Factor_Core` compatibility class, and treating that as Two Factor
+	 * made every Kadence 2FA login wait for a `two_factor_user_authenticated`
+	 * action that Kadence never fires, so the login was never logged (issue 404).
+	 * Two Factor defines TWO_FACTOR_VERSION since 0.7.0 (Kadence detects it the
+	 * same way); older releases are recognised by get_providers(), which the
+	 * Kadence class does not have.
 	 *
 	 * @return bool
 	 */
 	private function is_two_factor_plugin_active() {
-		return defined( 'TWO_FACTOR_VERSION' ) && class_exists( 'Two_Factor_Core' );
+		if ( ! class_exists( $this->two_factor_class ) ) {
+			return false;
+		}
+
+		return defined( 'TWO_FACTOR_VERSION' ) || method_exists( $this->two_factor_class, 'get_providers' );
 	}
 
 	/**

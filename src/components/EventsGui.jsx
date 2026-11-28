@@ -11,6 +11,7 @@ import {
 import { EventsSettingsProvider } from './EventsSettingsContext';
 import { addQueryArgs } from '@wordpress/url';
 import {
+	createParser,
 	parseAsArrayOf,
 	parseAsBoolean,
 	parseAsInteger,
@@ -93,6 +94,17 @@ const messageTypesSchema = z.array(
 		search_options: z.array( z.string() ),
 	} )
 );
+
+// The level field holds translated labels ("Info", "Varning"), but links built
+// in PHP and hand-written URLs use the level slug ("info"). Read slugs as their
+// label when the URL is parsed, so the field shows the same token as when picked
+// by hand, and the first fetch already uses it (issue 388).
+const parseAsLogLevel = createParser( {
+	parse: ( value ) =>
+		LOGLEVELS_OPTIONS.find( ( option ) => option.value === value )?.label ??
+		value,
+	serialize: ( value ) => value,
+} );
 
 // Schema for the initiator objects.
 const initiatorSchema = z.array(
@@ -224,28 +236,10 @@ function EventsGUI() {
 	const emptyArray = useMemo( () => [], [] );
 	const [ selectedLogLevels, setSelectedLogLevels ] = useQueryState(
 		'levels',
-		parseAsArrayOf( parseAsString )
+		parseAsArrayOf( parseAsLogLevel )
 			.withDefault( emptyArray )
 			.withOptions( useQueryStateOptions )
 	);
-
-	// The level field holds translated labels ("Info", "Varning"), but links
-	// built in PHP and hand-written URLs use the level slug ("info"). Swap
-	// slugs for labels so the field shows the same token as when picked by
-	// hand (issue 388).
-	useEffect( () => {
-		const labels = selectedLogLevels.map(
-			( level ) =>
-				LOGLEVELS_OPTIONS.find(
-					( option ) =>
-						option.value === level && option.label !== level
-				)?.label ?? level
-		);
-
-		if ( labels.some( ( label, i ) => label !== selectedLogLevels[ i ] ) ) {
-			setSelectedLogLevels( [ ...new Set( labels ) ] );
-		}
-	}, [ selectedLogLevels, setSelectedLogLevels ] );
 
 	// Array with the selected message types.
 	// Contains the same values as the messageTypesSuggestions array.

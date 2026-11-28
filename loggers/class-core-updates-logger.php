@@ -49,6 +49,10 @@ class Core_Updates_Logger extends Logger {
 	 */
 	public function loaded() {
 		add_action( 'pre_auto_update', array( $this, 'on_pre_auto_update' ) );
+		// A failed auto-update never reaches on_core_updated(), so clear the flag
+		// when the automatic run ends, or a later manual update in the same
+		// process would be logged as automatic.
+		add_action( 'automatic_updates_complete', array( $this, 'on_automatic_updates_complete' ) );
 		add_action( '_core_updated_successfully', array( $this, 'on_core_updated' ) );
 		add_action( 'update_feedback', array( $this, 'on_update_feedback' ) );
 		add_action( 'load-update-core.php', array( $this, 'on_load_update_core_handle_auto_update_core_major' ) );
@@ -141,6 +145,13 @@ class Core_Updates_Logger extends Logger {
 		}
 
 		$this->is_core_auto_update = true;
+	}
+
+	/**
+	 * Forget the auto-update flag when the automatic update run is over.
+	 */
+	public function on_automatic_updates_complete() {
+		$this->is_core_auto_update = false;
 	}
 
 	/**
