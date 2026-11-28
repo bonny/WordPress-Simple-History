@@ -269,6 +269,12 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 > Experimental entries are gated behind the "Experimental features" checkbox under Simple History → Settings. Tick it to try them, then share feedback so we know what to ship for everyone.
 
+### Unreleased
+
+**Fixed**
+
+-   Logins with Kadence Security two-factor authentication were not logged since 5.35.0.
+
 ### 5.37.0 (November 2026)
 
 You can now filter the log by user role, for example to see only what administrators and editors did.

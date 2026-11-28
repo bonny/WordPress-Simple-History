@@ -188,7 +188,7 @@ class UserLoggerTwoFactorTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	public function test_plugin_loggers_report_nothing_when_plugin_is_missing() {
-		$this->assertFalse( class_exists( 'Two_Factor_Core' ) );
+		$this->assertFalse( defined( 'TWO_FACTOR_VERSION' ) );
 		$this->assertNull( $this->two_factor_logger->on_two_factor_login( null ) );
 		$this->assertFalse( $this->two_factor_logger->on_login_pending_second_factor( false, $this->user ) );
 
@@ -196,6 +196,27 @@ class UserLoggerTwoFactorTest extends \Codeception\TestCase\WPTestCase {
 
 		$this->assertFalse( class_exists( 'WordfenceLS\Controller_Users' ) );
 		$this->assertNull( $wordfence_logger->on_two_factor_login( null, $this->user ) );
+	}
+
+	/**
+	 * Kadence Security ships its own `Two_Factor_Core` compatibility class but
+	 * never fires `two_factor_user_authenticated`. Treating that class as the
+	 * Two Factor plugin dropped every Kadence 2FA login (issue 404).
+	 */
+	public function test_kadence_two_factor_core_shim_does_not_hold_back_login() {
+		if ( ! class_exists( 'Two_Factor_Core' ) ) {
+			// Same shape as Kadence's ITSEC compat class: says every user uses 2FA.
+			eval( 'class Two_Factor_Core { public static function is_user_using_two_factor( $user_id = null ) { return true; } }' );
+		}
+
+		$this->assertFalse( defined( 'TWO_FACTOR_VERSION' ) );
+		$this->assertFalse( $this->two_factor_logger->on_login_pending_second_factor( false, $this->user ) );
+		$this->assertNull( $this->two_factor_logger->on_two_factor_login( null ) );
+
+		$this->logger->on_wp_login( $this->user->user_login, $this->user );
+
+		$this->assertSame( [ 'user_logged_in' ], $this->captured_message_keys() );
+		$this->assertArrayNotHasKey( User_Logger::CONTEXT_TWO_FACTOR_PLUGIN, $this->captured_logs[0][1] );
 	}
 
 	public function test_failed_second_factor_is_logged_as_failed_login() {

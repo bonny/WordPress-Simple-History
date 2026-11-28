@@ -59,7 +59,7 @@ class Plugin_Two_Factor_Logger extends Logger {
 	 * @return array|null
 	 */
 	public function on_two_factor_login( $two_factor ) {
-		if ( $two_factor !== null || ! class_exists( 'Two_Factor_Core' ) ) {
+		if ( $two_factor !== null || ! $this->is_two_factor_plugin_active() ) {
 			return $two_factor;
 		}
 
@@ -82,11 +82,26 @@ class Plugin_Two_Factor_Logger extends Logger {
 	public function on_login_pending_second_factor( $is_pending, $user ) {
 		$is_using_two_factor = array( 'Two_Factor_Core', 'is_user_using_two_factor' );
 
-		if ( $is_pending || ! is_a( $user, 'WP_User' ) || ! is_callable( $is_using_two_factor ) ) {
+		if ( $is_pending || ! is_a( $user, 'WP_User' ) || ! $this->is_two_factor_plugin_active() || ! is_callable( $is_using_two_factor ) ) {
 			return $is_pending;
 		}
 
 		return (bool) call_user_func( $is_using_two_factor, $user->ID );
+	}
+
+	/**
+	 * Whether the Two Factor plugin itself is active.
+	 *
+	 * Checks the plugin's version constant, not only the class: Kadence
+	 * Security ships its own `Two_Factor_Core` compatibility class, and
+	 * treating that as Two Factor made every Kadence 2FA login wait for a
+	 * `two_factor_user_authenticated` action that Kadence never fires, so the
+	 * login was never logged (issue 404). Kadence detects Two Factor the same way.
+	 *
+	 * @return bool
+	 */
+	private function is_two_factor_plugin_active() {
+		return defined( 'TWO_FACTOR_VERSION' ) && class_exists( 'Two_Factor_Core' );
 	}
 
 	/**
