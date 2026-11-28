@@ -274,6 +274,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Fixed**
 
 -   Logins with Kadence Security two-factor authentication were not logged since 5.35.0.
+-   Images in the user card and IP address popover didn't load on sites with a moved wp-content folder, such as Bedrock installs.
 
 ### 5.37.0 (November 2026)
 

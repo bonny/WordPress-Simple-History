@@ -77,6 +77,10 @@ class React_Dropin extends Dropin {
 			'simpleHistoryReactData',
 			[
 				'eventsAdminPageURL'  => Helpers::get_history_admin_url(),
+				// For images in the plugin's assets folder. Hardcoding
+				// /wp-content/plugins/ broke them on sites with a moved
+				// wp-content directory (issue 408).
+				'pluginDirUrl'        => SIMPLE_HISTORY_DIR_URL,
 				// Read at enqueue time so the first render already uses the user's view.
 				'eventsView'          => $this->get_initial_events_view( $stored_events_view ),
 				// The views the reader has hidden the page sidebar in. An

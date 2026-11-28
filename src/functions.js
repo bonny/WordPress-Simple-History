@@ -475,6 +475,23 @@ export const useURLFragment = () => {
  *                             Leave empty for standard tracking.
  * @return {string} URL with UTM tracking parameters appended.
  */
+/**
+ * Get the URL of a file inside the plugin directory.
+ *
+ * Uses the plugin URL passed from PHP, so it works on sites where wp-content
+ * is moved or WordPress lives in a subdirectory (Bedrock and similar).
+ *
+ * @param {string} path Path relative to the plugin root, e.g. "assets/images/x.png".
+ * @return {string} Absolute URL to the file.
+ */
+export function getPluginAssetUrl( path ) {
+	const pluginDirUrl =
+		window.simpleHistoryReactData?.pluginDirUrl ||
+		'/wp-content/plugins/simple-history/';
+
+	return pluginDirUrl.replace( /\/?$/, '/' ) + path.replace( /^\//, '' );
+}
+
 export function getTrackingUrl(
 	url,
 	utmCampaign,
