@@ -1399,14 +1399,6 @@ class Plugin_Logger extends Logger {
 	}
 
 	/**
-	 * Get action links for a log row.
-	 *
-	 * Shows "View plugin info" or "View changelog" thickbox links.
-	 *
-	 * @param object $row Log row object.
-	 * @return array Array of action link arrays.
-	 */
-	/**
 	 * Failure-path events store the underlying error in context (error_code,
 	 * error_message, plus the raw upgrader package_result for rollbacks).
 	 * Surface a "Show error message" link so users can open the modal and

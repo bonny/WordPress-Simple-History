@@ -3219,8 +3219,10 @@ class Helpers {
 	 *     @type string       $search     Search text to filter containing words.
 	 *     @type array        $loglevels  Array of log level filters.
 	 *     @type array        $messages   Array of message type filters.
-	 *     @type array        $initiators Array of initiator objects with 'value' and
+	 *     @type array        $initiators Array of initiator objects with 'value' (label),
+	 *                                     'initiator_key' (slug such as 'wp_cli') and
 	 *                                     'search_options' keys, as the initiator filter uses.
+	 *                                     Without 'initiator_key' the label is sent as the filter.
 	 *     @type string       $context    Context filter string.
 	 * }
 	 * @return string The filtered events log URL (must be escaped with esc_url() before output).

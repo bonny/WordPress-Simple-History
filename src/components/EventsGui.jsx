@@ -22,6 +22,7 @@ import {
 } from 'nuqs';
 import { z } from 'zod';
 import {
+	LOGLEVELS_OPTIONS,
 	SEARCH_FILTER_DEFAULT_END_DATE,
 	SEARCH_FILTER_DEFAULT_START_DATE,
 } from '../constants';
@@ -228,6 +229,24 @@ function EventsGUI() {
 			.withOptions( useQueryStateOptions )
 	);
 
+	// The level field holds translated labels ("Info", "Varning"), but links
+	// built in PHP and hand-written URLs use the level slug ("info"). Swap
+	// slugs for labels so the field shows the same token as when picked by
+	// hand (issue 388).
+	useEffect( () => {
+		const labels = selectedLogLevels.map(
+			( level ) =>
+				LOGLEVELS_OPTIONS.find(
+					( option ) =>
+						option.value === level && option.label !== level
+				)?.label ?? level
+		);
+
+		if ( labels.some( ( label, i ) => label !== selectedLogLevels[ i ] ) ) {
+			setSelectedLogLevels( [ ...new Set( labels ) ] );
+		}
+	}, [ selectedLogLevels, setSelectedLogLevels ] );
+
 	// Array with the selected message types.
 	// Contains the same values as the messageTypesSuggestions array.
 	// This is a weird format that contains much info.
@@ -381,7 +400,7 @@ function EventsGUI() {
 			.withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeContextFilters ] = useQueryState(
+	const [ excludeContextFilters, setExcludeContextFilters ] = useQueryState(
 		'exclude-context',
 		parseAsString.withDefault( '' ).withOptions( useQueryStateOptions )
 	);
@@ -543,7 +562,8 @@ function EventsGUI() {
 			excludeSearch.trim().length > 0 ||
 			excludeLogLevels.length > 0 ||
 			excludeLoggers.length > 0 ||
-			excludeInitiator.length > 0;
+			excludeInitiator.length > 0 ||
+			excludeContextFilters.trim().length > 0;
 
 		const hasSearchText = enteredSearchText.trim().length > 0;
 
@@ -565,6 +585,7 @@ function EventsGUI() {
 		excludeLogLevels,
 		excludeLoggers,
 		excludeInitiator,
+		excludeContextFilters,
 		enteredSearchText,
 	] );
 
@@ -601,6 +622,7 @@ function EventsGUI() {
 		setExcludeLogLevels( [] );
 		setExcludeLoggers( [] );
 		setExcludeInitiator( [] );
+		setExcludeContextFilters( '' );
 	}, [
 		setSelectedDateOption,
 		setEnteredSearchText,
@@ -622,6 +644,7 @@ function EventsGUI() {
 		setExcludeLogLevels,
 		setExcludeLoggers,
 		setExcludeInitiator,
+		setExcludeContextFilters,
 	] );
 
 	// Hide every event with the same logger and message key as this event
