@@ -1429,8 +1429,8 @@ class Plugin_Logger extends Logger {
 		// or plugin_errors (issue 400).
 		$has_error_payload = ! empty( $context['error_message'] )
 			|| ! empty( $context['error_code'] )
-			|| ! empty( $context['error_messages'] )
-			|| ! empty( $context['plugin_errors'] )
+			|| $this->has_error_entries( $context['error_messages'] ?? null )
+			|| $this->has_error_entries( $context['plugin_errors'] ?? null )
 			|| ! empty( $context['package_result_errors'] )
 			|| ! empty( $context['deactivation_reason'] );
 
@@ -1439,6 +1439,28 @@ class Plugin_Logger extends Logger {
 		}
 
 		return __( 'Show error message', 'simple-history' );
+	}
+
+	/**
+	 * Whether a stored error list has entries. The lists are stored as JSON,
+	 * so an empty one is the string "[]" and passes a plain empty() check.
+	 *
+	 * @param mixed $value Context value, JSON string or array.
+	 * @return bool
+	 */
+	private function has_error_entries( $value ) {
+		if ( is_string( $value ) ) {
+			$decoded = json_decode( $value, true );
+
+			// Not JSON: a plain error string counts as an entry.
+			if ( json_last_error() !== JSON_ERROR_NONE ) {
+				return $value !== '';
+			}
+
+			$value = $decoded;
+		}
+
+		return ! empty( $value );
 	}
 
 	/**

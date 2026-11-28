@@ -101,8 +101,9 @@ const messageTypesSchema = z.array(
 // by hand, and the first fetch already uses it (issue 388).
 const parseAsLogLevel = createParser( {
 	parse: ( value ) =>
-		LOGLEVELS_OPTIONS.find( ( option ) => option.value === value )?.label ??
-		value,
+		LOGLEVELS_OPTIONS.find(
+			( option ) => option.value === value.toLowerCase()
+		)?.label ?? value,
 	serialize: ( value ) => value,
 } );
 

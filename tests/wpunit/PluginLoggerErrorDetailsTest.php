@@ -46,6 +46,11 @@ class PluginLoggerErrorDetailsTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertFalse( $this->logger->event_has_more_details( $this->row( [ '_message_key' => 'plugin_update_failed' ] ) ) );
 	}
 
+	public function test_failure_with_empty_error_list_has_no_more_details() {
+		$this->assertFalse( $this->logger->event_has_more_details( $this->row( [ '_message_key' => 'plugin_update_failed', 'error_messages' => '[]' ] ) ) );
+		$this->assertFalse( $this->logger->event_has_more_details( $this->row( [ '_message_key' => 'plugin_bulk_updated_failed', 'plugin_errors' => '{}' ] ) ) );
+	}
+
 	public function test_successful_update_has_no_more_details() {
 		$this->assertFalse( $this->logger->event_has_more_details( $this->row( [ '_message_key' => 'plugin_updated', 'error_messages' => 'x' ] ) ) );
 	}

@@ -210,7 +210,7 @@ export function generateAPIQueryParams( props ) {
 			const logLevelOption = LOGLEVELS_OPTIONS.find(
 				( logLevelOptionLocal ) =>
 					logLevelOptionLocal.label === selectedLogLevel ||
-					logLevelOptionLocal.value === selectedLogLevel
+					logLevelOptionLocal.value === selectedLogLevel.toLowerCase()
 			);
 
 			if ( logLevelOption ) {

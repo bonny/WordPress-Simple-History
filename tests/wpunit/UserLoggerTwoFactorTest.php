@@ -62,6 +62,10 @@ class UserLoggerTwoFactorTest extends \Codeception\TestCase\WPTestCase {
 		$property->setAccessible( true );
 		$property->setValue( $this->two_factor_logger, 'Two_Factor_Core' );
 
+		$property = new ReflectionProperty( Plugin_Two_Factor_Logger::class, 'two_factor_constants' );
+		$property->setAccessible( true );
+		$property->setValue( $this->two_factor_logger, [ 'TWO_FACTOR_VERSION', 'TWO_FACTOR_DIR' ] );
+
 		remove_filter( 'simple_history/log_insert_data_and_context', [ $this, 'capture_log_write' ], 10 );
 		remove_filter( 'simple_history/user_logger/login_pending_second_factor', '__return_true' );
 		remove_filter( 'simple_history/user_logger/two_factor_login', [ $this, 'filter_two_factor_login' ] );
@@ -228,10 +232,12 @@ class UserLoggerTwoFactorTest extends \Codeception\TestCase\WPTestCase {
 	 * declared for the rest of the test run.
 	 */
 	public function test_kadence_two_factor_core_shim_does_not_hold_back_login() {
-		// Same shape as Kadence's ITSEC compat class: says every user uses 2FA.
-		$this->use_two_factor_class( 'SH_Test_Kadence_Two_Factor_Core', 'public static function is_user_using_two_factor( $user_id = null ) { return true; }' );
+		// Kadence's ITSEC compat class says every user uses 2FA. Give it
+		// get_providers() too: a compat class may copy any Two Factor method.
+		$this->use_two_factor_class( 'SH_Test_Kadence_Two_Factor_Core', 'public static function get_providers() { return []; } public static function is_user_using_two_factor( $user_id = null ) { return true; }' );
 
 		$this->assertFalse( defined( 'TWO_FACTOR_VERSION' ) );
+		$this->assertFalse( defined( 'TWO_FACTOR_DIR' ) );
 		$this->assertFalse( $this->two_factor_logger->on_login_pending_second_factor( false, $this->user ) );
 		$this->assertNull( $this->two_factor_logger->on_two_factor_login( null ) );
 
@@ -242,13 +248,20 @@ class UserLoggerTwoFactorTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * Two Factor before 0.7.0 has no TWO_FACTOR_VERSION constant but is the
-	 * real plugin, recognised by get_providers().
+	 * Two Factor before 0.7.0 has no TWO_FACTOR_VERSION constant but defines
+	 * TWO_FACTOR_DIR, like every release.
 	 */
 	public function test_two_factor_without_version_constant_still_holds_back_login() {
-		$this->use_two_factor_class( 'SH_Test_Old_Two_Factor_Core', 'public static function get_providers() { return []; } public static function is_user_using_two_factor( $user_id = null ) { return true; }' );
+		$this->use_two_factor_class( 'SH_Test_Old_Two_Factor_Core', 'public static function is_user_using_two_factor( $user_id = null ) { return true; }' );
 
-		$this->assertFalse( defined( 'TWO_FACTOR_VERSION' ) );
+		if ( ! defined( 'SH_TEST_OLD_TWO_FACTOR_DIR' ) ) {
+			define( 'SH_TEST_OLD_TWO_FACTOR_DIR', '/tmp/two-factor/' );
+		}
+
+		$property = new ReflectionProperty( Plugin_Two_Factor_Logger::class, 'two_factor_constants' );
+		$property->setAccessible( true );
+		$property->setValue( $this->two_factor_logger, [ 'SH_TEST_OLD_TWO_FACTOR_VERSION', 'SH_TEST_OLD_TWO_FACTOR_DIR' ] );
+
 		$this->assertTrue( $this->two_factor_logger->on_login_pending_second_factor( false, $this->user ) );
 	}
 

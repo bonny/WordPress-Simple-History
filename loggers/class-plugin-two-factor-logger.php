@@ -32,6 +32,14 @@ class Plugin_Two_Factor_Logger extends Logger {
 	protected $two_factor_class = 'Two_Factor_Core';
 
 	/**
+	 * Constants only the Two Factor plugin defines. A property so tests can
+	 * use their own names; constants cannot be undefined between tests.
+	 *
+	 * @var string[]
+	 */
+	protected $two_factor_constants = [ 'TWO_FACTOR_VERSION', 'TWO_FACTOR_DIR' ];
+
+	/**
 	 * Get array with information about this logger
 	 *
 	 * @return array
@@ -105,8 +113,8 @@ class Plugin_Two_Factor_Logger extends Logger {
 	 * made every Kadence 2FA login wait for a `two_factor_user_authenticated`
 	 * action that Kadence never fires, so the login was never logged (issue 404).
 	 * Two Factor defines TWO_FACTOR_VERSION since 0.7.0 (Kadence detects it the
-	 * same way); older releases are recognised by get_providers(), which the
-	 * Kadence class does not have.
+	 * same way) and TWO_FACTOR_DIR in every release. A method check is not used:
+	 * a compatibility class may copy any of Two Factor's methods.
 	 *
 	 * @return bool
 	 */
@@ -115,7 +123,13 @@ class Plugin_Two_Factor_Logger extends Logger {
 			return false;
 		}
 
-		return defined( 'TWO_FACTOR_VERSION' ) || method_exists( $this->two_factor_class, 'get_providers' );
+		foreach ( $this->two_factor_constants as $constant ) {
+			if ( defined( $constant ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
