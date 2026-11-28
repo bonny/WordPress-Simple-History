@@ -278,6 +278,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 -   WordPress updates run from WP-CLI were logged as automatic updates.
 -   Failed plugin updates now have a "Show error message" link with the reason the update failed.
 -   Unsticking an event that wasn't sticky returned an error in the REST API.
+-   "Clear filters" left some exclusion filters from shared links and saved views in place, so events stayed hidden.
 
 **Changed**
 
