@@ -281,6 +281,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Changed**
 
 -   Password reset requests and resets show the IP address, like logins do.
+-   Post edits no longer list the SEO scores that Yoast SEO and Rank Math recalculate on every save.
 
 ### 5.37.0 (November 2026)
 

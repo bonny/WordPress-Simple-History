@@ -1814,6 +1814,17 @@ class Post_Logger extends Logger {
 			// _encloseme is added to a post when it's published. The wp-cron process should get scheduled shortly thereafter to process the post to look for enclosures.
 			// https://wordpress.stackexchange.com/questions/20904/the-encloseme-meta-key-conundrum
 			'_encloseme',
+
+			// SEO plugins recompute these scores on every save, so they are not
+			// changes the user made and drown the real ones (issue 414). The
+			// fields users edit, like _yoast_wpseo_title, are still logged.
+			'_yoast_wpseo_linkdex',
+			'_yoast_wpseo_content_score',
+			'_yoast_wpseo_seo_title_score',
+			'_yoast_wpseo_meta_description_score',
+			'_yoast_wpseo_inclusive_language_score',
+			'_yoast_wpseo_estimated-reading-time-minutes',
+			'rank_math_seo_score',
 		);
 
 		$meta_changes = array(
