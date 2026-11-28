@@ -127,6 +127,9 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 	 * [--userid=<users>]
 	 * : Filter by user IDs. Comma-separated list.
 	 *
+	 * [--user_role=<roles>]
+	 * : Filter by the role the user had when the event was logged, as role slugs (administrator, editor). Comma-separated list. Events without a user are left out.
+	 *
 	 * [--search=<term>]
 	 * : Text search across message content, logger names, and context values.
 	 *
@@ -153,6 +156,27 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 	 *
 	 * [--network]
 	 * : Query network-scoped events (requires Simple History Premium on a multisite network).
+	 *
+	 * [--orderby=<column>]
+	 * : Column to sort events by.
+	 * ---
+	 * default: date
+	 * options:
+	 *   - date
+	 *   - id
+	 *   - level
+	 *   - logger
+	 *   - message
+	 * ---
+	 *
+	 * [--order=<direction>]
+	 * : Sort direction.
+	 * ---
+	 * default: desc
+	 * options:
+	 *   - asc
+	 *   - desc
+	 * ---
 	 *
 	 * ## Surrounding Events
 	 *
@@ -188,6 +212,9 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 	 * [--exclude_userid=<users>]
 	 * : Exclude events from these user IDs. Comma-separated list.
 	 *
+	 * [--exclude_user_role=<roles>]
+	 * : Exclude events by users with these roles, as role slugs. Comma-separated list. Events without a user are kept.
+	 *
 	 * [--exclude_initiator=<initiators>]
 	 * : Exclude events from these initiators. Comma-separated list.
 	 *
@@ -213,6 +240,12 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 	 *
 	 *     # Show only sticky events
 	 *     wp simple-history event list --only_sticky --format=json
+	 *
+	 *     # Show the oldest events first
+	 *     wp simple-history event list --orderby=id --order=asc
+	 *
+	 *     # Group the output by log level
+	 *     wp simple-history event list --orderby=level --order=asc --count=50
 	 *
 	 *     # Exclude debug level events
 	 *     wp simple-history event list --exclude_log_level=debug --count=50
@@ -289,6 +322,7 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 				'logger'               => '',
 				'message'              => '',
 				'userid'               => '',
+				'user_role'            => '',
 				'search'               => '',
 				'metadata_search'      => '',
 				'ai_only'              => false,
@@ -298,11 +332,14 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 				'include_sticky'       => false,
 				'only_sticky'          => false,
 				'network'              => false,
+				'orderby'              => 'date',
+				'order'                => 'desc',
 				'exclude_search'       => '',
 				'exclude_log_level'    => '',
 				'exclude_logger'       => '',
 				'exclude_message'      => '',
 				'exclude_userid'       => '',
+				'exclude_user_role'    => '',
 				'exclude_initiator'    => '',
 				'surrounding_event_id' => '',
 				'surrounding_count'    => 5,
@@ -360,6 +397,8 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 		$query_args = array(
 			'posts_per_page' => $assoc_args['count'],
 			'ungrouped'      => true,
+			'orderby'        => $assoc_args['orderby'],
+			'order'          => $assoc_args['order'],
 		);
 
 		// Add filters to query args if provided.
@@ -385,6 +424,21 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 			if ( ! empty( $user_ids ) ) {
 				$query_args['users'] = $user_ids;
 			}
+		}
+
+		// Slugs are passed on as typed, only trimmed: role slugs are case
+		// sensitive. Not checked against the site's roles: a role from a
+		// removed plugin is still in the log.
+		// Passed on as a string: Log_Query splits and trims it, and keeps a
+		// slug like "0" that empty() would drop.
+		// A flag without a value comes in as true, which would filter on a
+		// role named "1".
+		if ( $assoc_args['user_role'] === true ) {
+			WP_CLI::error( __( '--user_role needs one or more role slugs, for example --user_role=editor,author', 'simple-history' ) );
+		}
+
+		if ( (string) $assoc_args['user_role'] !== '' ) {
+			$query_args['user_roles'] = (string) $assoc_args['user_role'];
 		}
 
 		if ( ! empty( $assoc_args['search'] ) ) {
@@ -442,6 +496,16 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 			if ( ! empty( $exclude_user_ids ) ) {
 				$query_args['exclude_users'] = $exclude_user_ids;
 			}
+		}
+
+		// A flag without a value comes in as true, which would filter on a
+		// role named "1".
+		if ( $assoc_args['exclude_user_role'] === true ) {
+			WP_CLI::error( __( '--exclude_user_role needs one or more role slugs, for example --exclude_user_role=editor,author', 'simple-history' ) );
+		}
+
+		if ( (string) $assoc_args['exclude_user_role'] !== '' ) {
+			$query_args['exclude_user_roles'] = (string) $assoc_args['exclude_user_role'];
 		}
 
 		if ( ! empty( $exclude_initiators ) ) {
@@ -553,6 +617,14 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 				? (string) $row->context[ \Simple_History\Services\AI_Initiator_Detector::CONTEXT_KEY_APPLICATION ]
 				: '';
 
+			// Loggers without a "via" text give null here, as in earlier
+			// releases, so scripts reading --format=json see the same value.
+			$via = $row_logger ? $row_logger->get_via( $row ) : '';
+
+			if ( $via === '' ) {
+				$via = null;
+			}
+
 			$eventsCleaned[] = array(
 				'ID'              => $id_display,
 				'date'            => get_date_from_gmt( $row->date ),
@@ -562,7 +634,7 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 				'level'           => $row->level,
 				'who_when'        => $header_output,
 				'description'     => $text_output,
-				'via'             => $row_logger ? $row_logger->get_info_value_by_key( 'name_via' ) : '',
+				'via'             => $via,
 				// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 				'count'           => $row->subsequentOccasions,
 				'reactions'       => $reactions_display,

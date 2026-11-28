@@ -11,11 +11,12 @@ These screenshots are embedded _inside the free version's UI_ (e.g. the user car
 
 ## Captured screenshots
 
-A single capture run produces four PNGs in `assets/images/`. The orchestrator (`scripts/capture-teaser-screenshots.sh`) toggles the premium plugin between the two passes and trap-restores it on exit.
+A single capture run produces five PNGs in `assets/images/`. The orchestrator (`scripts/capture-teaser-screenshots.sh`) toggles the premium plugin between the two passes and trap-restores it on exit.
 
 | File                                    | Mode                | Variant                | Used in                                                                 |
 | --------------------------------------- | ------------------- | ---------------------- | ----------------------------------------------------------------------- |
-| `user-card-with-premium.png`            | premium active      | close-up               | `src/components/UserCard.jsx` — `PremiumTeaserBlurred` embedded preview |
+| `user-card-premium-details.png`         | premium active      | premium rows only      | `src/components/UserCard.jsx` — `PremiumTeaserBlurred` embedded preview |
+| `user-card-with-premium.png`            | premium active      | close-up               | Marketing / docs                                                        |
 | `user-card-with-premium-context.png`    | premium active      | with event-row context | Marketing / blog / docs                                                 |
 | `user-card-without-premium.png`         | premium deactivated | close-up               | Marketing / docs ("what free users see")                                |
 | `user-card-without-premium-context.png` | premium deactivated | with event-row context | Marketing / blog                                                        |
@@ -27,7 +28,7 @@ Add a row whenever a new in-product screenshot is wired up.
 1. **Premium add-on must be installed** on the stable WP install (the orchestrator handles activate/deactivate itself, but the plugin files need to exist). Verify:
 
     ```bash
-    cd /Users/bonny/Projects/_docker-compose-to-run-on-system-boot
+    cd ../_docker-compose-to-run-on-system-boot   # or $SH_DOCKER_DIR
     docker compose run --rm wpcli_mariadb plugin list | grep simple-history-premium
     ```
 
@@ -69,7 +70,7 @@ Run the orchestrator instead of invoking Playwright directly — the script hand
 
 1. **Write a Playwright spec** at `tests/playwright/screenshot-teaser-<name>.spec.js`. Pattern to follow: copy `screenshot-teaser-user-card.spec.js`. Key bits:
     - `test.use({ viewport, deviceScaleFactor: 2 })` for retina output
-    - Use the cached admin session (default `chromium` project handles auth via `auth.setup.js`)
+    - Use the cached admin session (the `teaser` project in `playwright.config.js` handles auth through the `setup` project, `auth.setup.js`)
     - Read `SH_TEASER_MODE` (or whatever flag makes sense) to pick filenames
     - Wait for the target UI to be fully populated before clipping
     - Capture both a tight popover/element clip AND a wider context clip

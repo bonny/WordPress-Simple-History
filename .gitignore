@@ -66,6 +66,8 @@ build/
 !.claude/settings.json
 !.claude/commands/
 !.claude/skills/
+# Status line script; point to it from settings.local.json (absolute path, differs per machine)
+!.claude/statusline.sh
 # Skills with sensitive/business content (symlinked from Obsidian — see scripts/setup-private-skills.sh)
 # No trailing slashes: git's `dir/` syntax matches directories but symlinks are files.
 .claude/skills/release
@@ -76,6 +78,9 @@ build/
 .claude/skills/analytics-traffic
 .claude/skills/freemium-conversion
 .claude/skills/night-shift
+.claude/skills/website-seo
+.claude/skills/premium-update-troubleshooting
+.claude/skills/devlog
 !.claude/hooks/
 !.claude/agents/
 scripts/copy-current-to-simple-history-com.sh
@@ -117,3 +122,7 @@ __pycache__/
 
 # Lint result caches (phpcs, phpstan) — restored by CI, never committed.
 .cache/
+
+# Private trackers stay in Obsidian, never in this public repo.
+/todo.md
+/todos/

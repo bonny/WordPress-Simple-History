@@ -5,6 +5,7 @@ namespace Simple_History\Services;
 use Simple_History\Helpers;
 use Simple_History\Events_Stats;
 use Simple_History\Date_Helper;
+use Simple_History\Dropins\Sidebar_Mail_Failures_Dropin;
 use Simple_History\Loggers\User_Logger;
 use Simple_History\Menu_Page;
 use Simple_History\Simple_History;
@@ -15,6 +16,12 @@ use Simple_History\Simple_History;
 class Email_Report_Service extends Service {
 	private const SETTINGS_PAGE_SLUG    = 'simple_history_settings_menu_slug_email_reports';
 	private const SETTINGS_OPTION_GROUP = 'simple_history_settings_group_email_reports';
+
+	/**
+	 * UTM campaign for the Premium links in the email. Uses the premium_ prefix
+	 * like every other upsell, so email clicks count in the conversion funnel.
+	 */
+	public const PREMIUM_UTM_CAMPAIGN = 'premium_email_weekly';
 
 	/** The last few periods a report was sent for, newest first, so a report can compare itself against them. */
 	private const SENT_PERIODS_OPTION = 'simple_history_email_report_sent_periods';
@@ -28,6 +35,18 @@ class Email_Report_Service extends Service {
 	 * and the one worth being able to add without a data migration.
 	 */
 	private const MAX_STORED_PERIODS = 5;
+
+	/** The admin-post action for the one-click opt-in offered after install. */
+	public const OPT_IN_ACTION = 'simple_history_email_report_opt_in';
+
+	/** @var string Option for the "Site admin" recipient checkbox. */
+	public const OPTION_INCLUDE_ADMIN = 'simple_history_email_report_include_admin';
+
+	/** Query arg added to the redirect after opting in, so the confirmation notice can show. */
+	private const OPT_IN_QUERY_ARG = 'simple-history-email-report-opt-in';
+
+	/** Settings sub-tab slug for the email reports settings. */
+	private const SETTINGS_SUB_TAB_SLUG = 'general_settings_subtab_email_reports';
 
 	/**
 	 * @inheritdoc
@@ -46,6 +65,310 @@ class Email_Report_Service extends Service {
 
 		// Handle enable/disable of email reports.
 		add_action( 'update_option_simple_history_email_report_enabled', [ $this, 'on_email_report_enabled_updated' ], 10, 2 );
+
+		// One-click opt-in from the welcome notice and the welcome log event.
+		add_action( 'admin_post_' . self::OPT_IN_ACTION, [ $this, 'handle_opt_in' ] );
+		add_action( 'admin_notices', [ $this, 'show_opt_in_confirmation_notice' ] );
+		add_filter( 'removable_query_args', [ $this, 'add_removable_query_args' ] );
+	}
+
+	/**
+	 * Get the one-click weekly email opt-in: button and the text that goes with it.
+	 *
+	 * Returns an empty string when the current user can not change the setting,
+	 * has no valid email address, or already gets the report, so callers can
+	 * output the result without checks of their own.
+	 *
+	 * A nonce link, not a form: wp_admin_notice() runs its message through
+	 * wp_kses_post(), which strips form and input tags. WordPress uses the same
+	 * pattern for its own Activate and Trash links.
+	 *
+	 * A secondary button: the offer is optional, and the notice shows on screens
+	 * that already have a primary action of their own.
+	 *
+	 * @return string Button HTML, escaped.
+	 */
+	public static function get_opt_in_html() {
+		if ( ! self::should_offer_opt_in() ) {
+			return '';
+		}
+
+		// Inline layout styles, matching .sh-EmailReportOptIn in styles.css: the welcome
+		// notice shows on screens where that stylesheet is not loaded.
+		return sprintf(
+			'<p class="sh-EmailReportOptIn" style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5em 1em;">
+				%1$s
+				<span class="description sh-EmailReportOptIn-description" style="color:#50575e;font-size:13px;">%2$s</span>
+			</p>',
+			self::get_opt_in_button_html(),
+			esc_html( self::get_opt_in_description() )
+		);
+	}
+
+	/**
+	 * Get the one-click opt-in button, with an envelope icon that sets it apart from
+	 * buttons that only navigate.
+	 *
+	 * @return string Button HTML, escaped. Empty string if the opt-in should not be offered.
+	 */
+	public static function get_opt_in_button_html() {
+		if ( ! self::should_offer_opt_in() ) {
+			return '';
+		}
+
+		// Say what the click does: turn the email on, or add the user when it is
+		// already on for other recipients.
+		if ( get_option( 'simple_history_email_report_enabled', false ) ) {
+			$label = __( 'Add me to the weekly email', 'simple-history' );
+		} else {
+			$label = __( 'Turn on weekly email', 'simple-history' );
+		}
+
+		return sprintf(
+			'<a href="%1$s" class="button" style="display:inline-flex;align-items:center;gap:4px;"><span class="dashicons dashicons-email-alt" style="line-height:1;" aria-hidden="true"></span>%2$s</a>',
+			esc_url( self::get_opt_in_url() ),
+			esc_html( $label )
+		);
+	}
+
+	/**
+	 * Get the text that goes with the opt-in button.
+	 *
+	 * The button label already says the click turns the email on, so this only says
+	 * what it contains, where it goes, when, and how to stop it.
+	 *
+	 * The click only adds the user and keeps everyone else. When the email is off,
+	 * it also turns it on for everyone the settings already name, like the site
+	 * admin on a site that never saved them, so they are listed too.
+	 *
+	 * @return string Plain text, unescaped.
+	 */
+	public static function get_opt_in_description() {
+		$user_email = wp_get_current_user()->user_email;
+		$others     = get_option( 'simple_history_email_report_enabled', false ) ? [] : self::get_effective_recipients();
+
+		return sprintf(
+			/* translators: %s: email addresses that will get the email, starting with the current user's. */
+			__( 'A summary of the past week, sent to %s every Monday. You can turn it off in the Simple History settings.', 'simple-history' ),
+			self::format_recipient_list( $others, $user_email )
+		);
+	}
+
+	/**
+	 * Check if an email address is the site admin email under Settings → General.
+	 *
+	 * @param string $email Email address.
+	 * @return bool
+	 */
+	private static function is_site_admin_email( $email ) {
+		return strtolower( (string) $email ) === strtolower( (string) get_option( 'admin_email' ) );
+	}
+
+	/**
+	 * Format recipients as a list for a sentence, the user's own address first.
+	 *
+	 * Up to four addresses are listed. With more, the rest are counted.
+	 *
+	 * @param string[] $recipients Email addresses, with or without the user's own.
+	 * @param string   $user_email Email address of the current user.
+	 * @param bool     $html       Escape the addresses and wrap them in <strong>.
+	 * @return string
+	 */
+	private static function format_recipient_list( $recipients, $user_email, $html = false ) {
+		$format = fn( $email ) => $html ? '<strong>' . esc_html( $email ) . '</strong>' : $email;
+
+		$others = array_values(
+			array_filter(
+				$recipients,
+				fn( $email ) => strcasecmp( $email, (string) $user_email ) !== 0
+			)
+		);
+
+		if ( count( $others ) > 3 ) {
+			return sprintf(
+				/* translators: 1: email address of the current user, 2: number of other recipients. */
+				_n( '%1$s and %2$s other recipient', '%1$s and %2$s other recipients', count( $others ), 'simple-history' ),
+				$format( $user_email ),
+				number_format_i18n( count( $others ) )
+			);
+		}
+
+		return wp_sprintf( '%l', array_map( $format, array_merge( [ $user_email ], $others ) ) );
+	}
+
+	/**
+	 * Check if the one-click opt-in should be offered to the current user: they can
+	 * change the setting, have a valid email address, and do not already get the email.
+	 *
+	 * @return bool
+	 */
+	public static function should_offer_opt_in() {
+		if ( ! self::current_user_can_opt_in() ) {
+			return false;
+		}
+
+		// Offer it unless the user already gets the email.
+		return ! self::is_email_in_active_recipients( wp_get_current_user()->user_email );
+	}
+
+	/**
+	 * Get the URL that turns on the weekly email for the current user in one click.
+	 *
+	 * @return string URL, unescaped. Empty string if the current user can not opt in.
+	 */
+	public static function get_opt_in_url() {
+		if ( ! self::current_user_can_opt_in() ) {
+			return '';
+		}
+
+		return wp_nonce_url(
+			add_query_arg( 'action', self::OPT_IN_ACTION, admin_url( 'admin-post.php' ) ),
+			self::OPT_IN_ACTION
+		);
+	}
+
+	/**
+	 * Check if the current user can use the one-click opt-in.
+	 *
+	 * Uses the same capability as the email report settings page.
+	 *
+	 * @return bool
+	 */
+	private static function current_user_can_opt_in() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return false;
+		}
+
+		return (bool) is_email( wp_get_current_user()->user_email );
+	}
+
+	/**
+	 * Check if reports are enabled and the email address is one of the recipients.
+	 *
+	 * Counts the site admin when "Site admin" is ticked, so the admin is not
+	 * offered an opt-in for an email they already get.
+	 *
+	 * @param string $email Email address.
+	 * @return bool
+	 */
+	public static function is_email_in_active_recipients( $email ) {
+		if ( ! get_option( 'simple_history_email_report_enabled', false ) ) {
+			return false;
+		}
+
+		$recipients = array_map( 'strtolower', self::get_effective_recipients() );
+
+		return in_array( strtolower( $email ), $recipients, true );
+	}
+
+	/**
+	 * Handle the one-click opt-in button.
+	 *
+	 * Enables the weekly report and adds the current user's email address to the
+	 * recipients. Recipients that are already set are kept.
+	 */
+	public function handle_opt_in() {
+		if ( ! self::current_user_can_opt_in() ) {
+			wp_die( esc_html__( 'You are not allowed to change the email report settings.', 'simple-history' ), 403 );
+		}
+
+		check_admin_referer( self::OPT_IN_ACTION );
+
+		// Save whether the site admin gets the report before the list changes.
+		// On a site that never saved it, an empty list means "yes", and adding
+		// someone below would otherwise drop the admin without anyone noticing.
+		$include_admin = self::is_site_admin_included();
+		$user_email    = wp_get_current_user()->user_email;
+
+		// The site admin follows Settings → General through the checkbox, so tick
+		// it instead of typing in an address that would go stale.
+		if ( self::is_site_admin_email( $user_email ) ) {
+			$include_admin = true;
+		} else {
+			// Add the current user and keep any recipients that are already set.
+			update_option(
+				'simple_history_email_report_recipients',
+				$this->sanitize_email_recipients( $this->get_email_report_recipients() . "\n" . $user_email )
+			);
+		}
+
+		update_option( self::OPTION_INCLUDE_ADMIN, $include_admin ? 'yes' : 'no' );
+		update_option( 'simple_history_email_report_enabled', true );
+
+		// update_option() only fires the "updated" hook that schedules the report when
+		// the option already existed, and on a new install it does not.
+		$this->schedule_email_report();
+
+		$redirect_url = wp_get_referer();
+
+		if ( ! $redirect_url ) {
+			$redirect_url = Helpers::get_history_admin_url();
+		}
+
+		wp_safe_redirect( add_query_arg( self::OPT_IN_QUERY_ARG, 'enabled', $redirect_url ) );
+		exit;
+	}
+
+	/**
+	 * Show a confirmation notice after opting in.
+	 */
+	public function show_opt_in_confirmation_notice() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only decides whether to show a notice.
+		$opt_in_state = isset( $_GET[ self::OPT_IN_QUERY_ARG ] ) ? sanitize_key( wp_unslash( $_GET[ self::OPT_IN_QUERY_ARG ] ) ) : '';
+
+		if ( $opt_in_state !== 'enabled' || ! function_exists( 'wp_admin_notice' ) || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$user_email = wp_get_current_user()->user_email;
+
+		// Confirm only what is actually true, in case the arg was added to a URL by hand.
+		if ( ! self::is_email_in_active_recipients( $user_email ) ) {
+			return;
+		}
+
+		$recipients = self::format_recipient_list( self::get_effective_recipients(), $user_email, true );
+
+		$message = sprintf(
+			/* translators: 1: email addresses that get the email, starting with the current user's, 2: opening link tag, 3: closing link tag. */
+			esc_html__( 'Done. Every Monday, %1$s will get a summary of the past week. %2$sChange recipients or turn it off%3$s', 'simple-history' ),
+			$recipients,
+			'<a href="' . esc_url( Helpers::get_settings_page_sub_tab_url( self::SETTINGS_SUB_TAB_SLUG ) ) . '">',
+			'</a>'
+		);
+
+		// Opting in from the welcome notice sends people back to the screen they were on,
+		// often Plugins, so point them to the log too, unless they are already there.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only check of which admin page is being viewed.
+		$page = isset( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : '';
+
+		if ( $page !== Simple_History::MENU_PAGE_SLUG ) {
+			$message .= sprintf(
+				' | <a href="%1$s">%2$s</a>',
+				esc_url( Helpers::get_history_admin_url() ),
+				esc_html__( 'Open the activity log', 'simple-history' )
+			);
+		}
+
+		wp_admin_notice(
+			$message,
+			[
+				'type'        => 'success',
+				'dismissible' => true,
+			]
+		);
+	}
+
+	/**
+	 * Remove the opt-in query arg from the address bar after the page has loaded.
+	 *
+	 * @param array<string> $args Query args WordPress removes.
+	 * @return array<string>
+	 */
+	public function add_removable_query_args( $args ) {
+		$args[] = self::OPT_IN_QUERY_ARG;
+
+		return $args;
 	}
 
 	/**
@@ -94,7 +417,7 @@ class Email_Report_Service extends Service {
 		( new Menu_Page() )
 			->set_page_title( __( 'Email Reports', 'simple-history' ) )
 			->set_menu_title( __( 'Email Reports', 'simple-history' ) )
-			->set_menu_slug( 'general_settings_subtab_email_reports' )
+			->set_menu_slug( self::SETTINGS_SUB_TAB_SLUG )
 			->set_callback( [ $this, 'settings_output_email_reports' ] )
 			->set_order( 15 )
 			->set_parent( Setup_Settings_Page::SETTINGS_GENERAL_SUBTAB_SLUG )
@@ -702,8 +1025,24 @@ class Email_Report_Service extends Service {
 
 		// Generic teasers, always in the pool.
 		$teaser_pool[] = __( 'Premium fills this email in with the details — which post, which plugin, who logged in — and sends real-time alerts for critical events, so you don\'t have to wait for Monday to hear about them.', 'simple-history' );
-		$teaser_pool[] = __( 'Free logs expire after 60 days. Premium keeps up to a full year, so you can still see what changed months later.', 'simple-history' );
 		$teaser_pool[] = __( 'With Premium, this email lists who did what — the names behind the numbers below.', 'simple-history' );
+
+		// Retention teaser only when the log is actually purged. Retention is
+		// 30 days on new installs and 60 on older ones, so never hardcode it.
+		$retention_days = Helpers::get_clear_history_interval();
+
+		if ( $retention_days > 0 ) {
+			$teaser_pool[] = sprintf(
+				/* translators: %d: number of days events are kept. */
+				_n(
+					'Free logs are removed after %d day. Premium keeps them as long as you need, so you can still see what changed months later.',
+					'Free logs are removed after %d days. Premium keeps them as long as you need, so you can still see what changed months later.',
+					$retention_days,
+					'simple-history'
+				),
+				$retention_days
+			);
+		}
 
 		$tips_service = Simple_History::get_instance()->get_service( Tips_Service::class );
 		$week_index   = $tips_service instanceof Tips_Service ? $tips_service->get_week_index( $args ) : (int) gmdate( 'W' );
@@ -718,6 +1057,34 @@ class Email_Report_Service extends Service {
 		 * @param array  $args The email template args.
 		 */
 		return apply_filters( 'simple_history/email_summary_report/top_teaser_text', $top_teaser_text, $args );
+	}
+
+	/**
+	 * The body text of the upsell block at the bottom of the email, for free users.
+	 *
+	 * Both versions of the email ask for this, so that the text part of a
+	 * message says what its HTML part says.
+	 *
+	 * @return string Upsell text.
+	 */
+	public function get_upsell_block_text() {
+		$retention_days = Helpers::get_clear_history_interval();
+
+		// Retention can be set to forever with a filter, then only the other features apply.
+		if ( $retention_days <= 0 ) {
+			return __( 'Premium adds real-time alerts, Slack notifications, CSV export, and log forwarding to syslog or external databases.', 'simple-history' );
+		}
+
+		return sprintf(
+			/* translators: %d: number of days events are kept. */
+			_n(
+				'Free logs are removed after %d day. Premium lets you keep them longer — and adds real-time alerts, Slack notifications, CSV export, and log forwarding to syslog or external databases.',
+				'Free logs are removed after %d days. Premium lets you keep them longer — and adds real-time alerts, Slack notifications, CSV export, and log forwarding to syslog or external databases.',
+				$retention_days,
+				'simple-history'
+			),
+			$retention_days
+		);
 	}
 
 	/**
@@ -805,7 +1172,15 @@ class Email_Report_Service extends Service {
 	 * REST API endpoint for sending preview email.
 	 */
 	public function rest_preview_email() {
-		$current_user = wp_get_current_user();
+		$recipients = self::get_effective_recipients();
+
+		if ( empty( $recipients ) ) {
+			return new \WP_Error(
+				'email_no_recipients',
+				__( 'There is no valid recipient to send the test email to. Tick "Site admin" or add an email address above, then save.', 'simple-history' ),
+				[ 'status' => 400 ]
+			);
+		}
 
 		// Preview shows last 7 days including today, matching sidebar "7 days" stat.
 		$date_range = Date_Helper::get_last_n_days_range( Date_Helper::DAYS_PER_WEEK );
@@ -821,31 +1196,78 @@ class Email_Report_Service extends Service {
 
 		$headers = [ 'Content-Type: text/html; charset=UTF-8' ];
 
-		$sent = $this->send_report_email(
-			$current_user->user_email,
-			$subject,
-			$email_content,
-			$text_content,
-			$headers
-		);
+		$sent_to   = [];
+		$failed_to = [];
 
-		if ( $sent ) {
-			return rest_ensure_response(
-				[
-					'success' => true,
-					'message' => sprintf(
-						/* translators: %s: Email address */
-						__( 'Test email sent successfully to %s.', 'simple-history' ),
-						$current_user->user_email
-					),
-				]
+		foreach ( $recipients as $recipient ) {
+			$sent = $this->send_report_email(
+				$recipient,
+				$subject,
+				$email_content,
+				$text_content,
+				$headers
+			);
+
+			if ( $sent ) {
+				$sent_to[] = $recipient;
+			} else {
+				$failed_to[] = $recipient;
+			}
+		}
+
+		if ( empty( $sent_to ) ) {
+			return new \WP_Error(
+				'email_send_failed',
+				__( 'Failed to send test email.', 'simple-history' ),
+				[ 'status' => 500 ]
 			);
 		}
 
-		return new \WP_Error(
-			'email_send_failed',
-			__( 'Failed to send test email.', 'simple-history' ),
-			[ 'status' => 500 ]
+		$message = $this->get_test_email_sent_message( $sent_to );
+
+		// Some were sent and some were not. Name the failed ones, so the user
+		// does not click again and send duplicates to the ones that worked.
+		if ( ! empty( $failed_to ) ) {
+			$message .= ' ' . sprintf(
+				/* translators: %s: comma-separated list of email addresses */
+				__( 'Could not send to %s.', 'simple-history' ),
+				implode( ', ', $failed_to )
+			);
+		}
+
+		return rest_ensure_response(
+			[
+				'success' => true,
+				'message' => $message,
+			]
+		);
+	}
+
+	/**
+	 * The response message for a sent test email, based on who it went to.
+	 *
+	 * @param string[] $recipients Recipients the test email was actually sent to.
+	 * @return string
+	 */
+	private function get_test_email_sent_message( $recipients ) {
+		if ( count( $recipients ) === 1 ) {
+			return sprintf(
+				/* translators: %s: recipient email address */
+				__( 'Test email sent to %s.', 'simple-history' ),
+				$recipients[0]
+			);
+		}
+
+		return sprintf(
+			/* translators: 1: number of recipients, 2: comma-separated list of recipient email addresses */
+			_n(
+				'Test email sent to %1$d recipient: %2$s.',
+				'Test email sent to %1$d recipients: %2$s.',
+				count( $recipients ),
+				'simple-history'
+			),
+			count( $recipients ),
+			implode( ', ', $recipients )
 		);
 	}
 
@@ -891,7 +1313,18 @@ class Email_Report_Service extends Service {
 			[
 				'type'              => 'boolean',
 				'default'           => false,
-				'sanitize_callback' => 'rest_sanitize_boolean',
+				'sanitize_callback' => [ $this, 'sanitize_enabled' ],
+			]
+		);
+
+		// No 'default' on purpose: a missing option is told apart from a saved
+		// "no" in is_site_admin_included(), so existing sites keep their behaviour.
+		register_setting(
+			self::SETTINGS_OPTION_GROUP,
+			self::OPTION_INCLUDE_ADMIN,
+			[
+				'type'              => 'string',
+				'sanitize_callback' => [ $this, 'sanitize_include_admin' ],
 			]
 		);
 
@@ -919,7 +1352,8 @@ class Email_Report_Service extends Service {
 			Helpers::get_settings_field_title_output( __( 'Recipients', 'simple-history' ), 'group_add' ),
 			[ $this, 'settings_field_recipients' ],
 			self::SETTINGS_PAGE_SLUG,
-			'simple_history_email_report_section'
+			'simple_history_email_report_section',
+			[ 'label_for' => 'simple_history_email_report_recipients' ]
 		);
 
 		add_settings_field(
@@ -947,19 +1381,128 @@ class Email_Report_Service extends Service {
 			<strong><?php esc_html_e( 'Stay on top of your site without logging in.', 'simple-history' ); ?></strong>
 		</p>
 		<?php
+		// Failed emails affect the weekly email too, so say so here.
+		$mail_failures_html = Sidebar_Mail_Failures_Dropin::get_notice_html( 'email_settings' );
+
+		if ( $mail_failures_html !== '' ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in get_notice_html().
+			echo '<div class="notice notice-warning inline sh-EmailReportMailFailures">' . $mail_failures_html . '</div>';
+		}
+
+		$this->output_preview_thumbnail();
+	}
+
+	/**
+	 * Get the URL of the HTML preview of the email.
+	 *
+	 * @return string URL, unescaped.
+	 */
+	private function get_preview_url() {
+		return add_query_arg(
+			[
+				'_wpnonce' => wp_create_nonce( 'wp_rest' ),
+			],
+			rest_url( 'simple-history/v1/email-report/preview/html' )
+		);
+	}
+
+	/**
+	 * Output a scaled-down live preview of the email next to the settings.
+	 *
+	 * Shown whether the email is on or off: off it makes the case for turning it on,
+	 * on it shows what recipients get after changing the settings.
+	 * Hidden by CSS when the settings card is too narrow for it.
+	 *
+	 * The iframe gets its src from the script below only when the thumbnail is visible.
+	 * With src in the markup, browsers load it even when hidden: loading="lazy" does not
+	 * apply to display:none iframes. A display:none element never intersects, so one
+	 * IntersectionObserver covers both the container query showing it and it being near
+	 * the viewport, including width changes that are not window resizes. That is also
+	 * what keeps the report from being built for people who never see the thumbnail.
+	 */
+	private function output_preview_thumbnail() {
+		$preview_url = $this->get_preview_url();
+
+		?>
+		<aside class="sh-EmailReportThumbnail" aria-labelledby="sh-EmailReportThumbnail-label" hidden>
+			<p class="sh-EmailReportThumbnail-label" id="sh-EmailReportThumbnail-label">
+				<?php esc_html_e( 'Preview', 'simple-history' ); ?>
+			</p>
+			<p class="sh-EmailReportThumbnail-description">
+				<?php esc_html_e( 'Using real data from the last 7 days.', 'simple-history' ); ?>
+			</p>
+			<a class="sh-EmailReportThumbnail-link" href="<?php echo esc_url( $preview_url ); ?>" target="_blank">
+				<span class="sh-EmailReportThumbnail-frame">
+					<iframe
+						class="sh-EmailReportThumbnail-iframe"
+						data-src="<?php echo esc_url( $preview_url ); ?>"
+						title="<?php esc_attr_e( 'Preview of the weekly email', 'simple-history' ); ?>"
+						tabindex="-1"
+						aria-hidden="true"
+						scrolling="no"
+						fetchpriority="low"
+					></iframe>
+				</span>
+				<span class="sh-EmailReportThumbnail-open"><?php esc_html_e( 'Open full size', 'simple-history' ); ?></span>
+			</a>
+		</aside>
+		<script>
+			( function () {
+				var thumbnail = document.currentScript.previousElementSibling;
+				var iframe = thumbnail.querySelector( 'iframe' );
+
+				thumbnail.hidden = false;
+
+				var observer = new IntersectionObserver( function ( entries ) {
+					if ( ! entries[ 0 ].isIntersecting ) {
+						return;
+					}
+
+					iframe.src = iframe.dataset.src;
+					observer.disconnect();
+				}, { rootMargin: '200px' } );
+
+				observer.observe( thumbnail );
+			} )();
+		</script>
+		<?php
+	}
+
+	/**
+	 * Label for the test email button, naming who the test email goes to.
+	 *
+	 * Uses the same recipients as the weekly email. Long lists are shown as a
+	 * count to keep the label short.
+	 *
+	 * @return string
+	 */
+	private function get_test_email_button_label() {
+		$recipients = self::get_effective_recipients();
+
+		if ( empty( $recipients ) ) {
+			return __( 'Send test email', 'simple-history' );
+		}
+
+		if ( count( $recipients ) > 3 ) {
+			return sprintf(
+				/* translators: %d: number of recipients */
+				_n( 'Send test email to %d recipient', 'Send test email to %d recipients', count( $recipients ), 'simple-history' ),
+				count( $recipients )
+			);
+		}
+
+		return sprintf(
+			/* translators: %s: comma-separated list of email addresses */
+			__( 'Send test email to %s', 'simple-history' ),
+			implode( ', ', $recipients )
+		);
 	}
 
 	/**
 	 * Output for the preview and test setting field.
 	 */
 	public function settings_field_preview() {
-		$current_user = wp_get_current_user();
-		$preview_url  = add_query_arg(
-			[
-				'_wpnonce' => wp_create_nonce( 'wp_rest' ),
-			],
-			rest_url( 'simple-history/v1/email-report/preview/html' )
-		);
+		$preview_url = $this->get_preview_url();
 		?>
 		<div>
 			<p>
@@ -968,13 +1511,7 @@ class Email_Report_Service extends Service {
 				</a>
 				|
 				<button type="button" class="button button-link" id="simple-history-email-test">
-					<?php
-					printf(
-						// translators: %s: Current user's email address.
-						esc_html__( 'Send test email to %s', 'simple-history' ),
-						esc_html( $current_user->user_email )
-					);
-					?>
+					<?php echo esc_html( $this->get_test_email_button_label() ); ?>
 				</button>
 			</p>
 		</div>
@@ -988,7 +1525,7 @@ class Email_Report_Service extends Service {
 					}).then(function(response) {
 						alert(response.message);
 					}).catch(function(error) {
-						alert('<?php esc_html_e( 'Failed to send test email.', 'simple-history' ); ?>');
+						alert(error.message || '<?php echo esc_js( __( 'Failed to send test email.', 'simple-history' ) ); ?>');
 					});
 				});
 			});
@@ -1043,6 +1580,108 @@ class Email_Report_Service extends Service {
 	}
 
 	/**
+	 * Sanitize the enabled setting, and refuse to turn the weekly email on
+	 * when the settings form would leave it with nobody to send to.
+	 *
+	 * Only the settings form is checked. Other code that turns the email on,
+	 * like the one-click opt-in, sets a recipient itself.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return bool
+	 */
+	public function sanitize_enabled( $value ) {
+		$enabled = rest_sanitize_boolean( $value );
+
+		if ( ! $enabled || ! $this->is_settings_form_request() ) {
+			return $enabled;
+		}
+
+		if ( $this->posted_form_has_recipients() ) {
+			return $enabled;
+		}
+
+		// The Settings API can call a sanitize callback twice when the option is
+		// registered for the first time in a request, so add the error once.
+		foreach ( get_settings_errors( 'simple_history_email_report_enabled' ) as $existing_error ) {
+			if ( ( $existing_error['code'] ?? '' ) === 'simple_history_email_report_no_recipients' ) {
+				return false;
+			}
+		}
+
+		// WordPress only adds its own "Settings saved." notice when no other
+		// settings messages exist, so the error below would hide it and the other
+		// settings would look unsaved. Add it here, with core's own string.
+		add_settings_error(
+			'general',
+			'settings_updated',
+			// phpcs:ignore WordPress.WP.I18n.MissingArgDomain -- Reuses core's translated string.
+			__( 'Settings saved.' ),
+			'success'
+		);
+
+		add_settings_error(
+			'simple_history_email_report_enabled',
+			'simple_history_email_report_no_recipients',
+			esc_html__( 'The weekly email was not turned on because it has no recipients. Tick "Site admin" or add an email address.', 'simple-history' ),
+			'error'
+		);
+
+		return false;
+	}
+
+	/**
+	 * Sanitize the "Site admin" checkbox to "yes" or "no".
+	 *
+	 * Stored as strings, not booleans: update_option() does not save false
+	 * for an option that does not exist yet, so an unticked box on a site that
+	 * never saved it would be silently ignored.
+	 *
+	 * @param mixed $value Submitted value. An unticked checkbox arrives as null.
+	 * @return string "yes" or "no".
+	 */
+	public function sanitize_include_admin( $value ) {
+		return in_array( $value, [ true, 1, '1', 'yes', 'on' ], true ) ? 'yes' : 'no';
+	}
+
+	/**
+	 * Check if this request is the email report settings form being saved.
+	 *
+	 * @return bool
+	 */
+	private function is_settings_form_request() {
+		// The Settings API verified the nonce before calling sanitize callbacks.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$option_page = isset( $_POST['option_page'] ) ? sanitize_text_field( wp_unslash( $_POST['option_page'] ) ) : '';
+
+		return $option_page === self::SETTINGS_OPTION_GROUP;
+	}
+
+	/**
+	 * Check if the submitted settings form names at least one recipient.
+	 *
+	 * Unticked checkboxes are not sent at all, so their absence means "off".
+	 *
+	 * @return bool
+	 */
+	private function posted_form_has_recipients() {
+		// The Settings API verified the nonce before calling sanitize callbacks.
+		// phpcs:disable WordPress.Security.NonceVerification.Missing
+		$include_admin = isset( $_POST[ self::OPTION_INCLUDE_ADMIN ] )
+			&& rest_sanitize_boolean( wp_unslash( $_POST[ self::OPTION_INCLUDE_ADMIN ] ) );
+
+		$recipients = isset( $_POST['simple_history_email_report_recipients'] )
+			? sanitize_textarea_field( wp_unslash( $_POST['simple_history_email_report_recipients'] ) )
+			: '';
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		if ( $include_admin && is_email( get_option( 'admin_email' ) ) ) {
+			return true;
+		}
+
+		return ! empty( array_filter( (array) preg_split( '/[\s,]+/', $recipients ), 'is_email' ) );
+	}
+
+	/**
 	 * Check if email reports are enabled.
 	 *
 	 * @return bool
@@ -1058,6 +1697,72 @@ class Email_Report_Service extends Service {
 	 */
 	private function get_email_report_recipients() {
 		return get_option( 'simple_history_email_report_recipients', '' );
+	}
+
+	/**
+	 * Valid email addresses from the stored recipients setting.
+	 *
+	 * @return string[] Valid email addresses. Empty array when there are none.
+	 */
+	private static function get_stored_valid_recipients() {
+		$recipients = explode( "\n", (string) get_option( 'simple_history_email_report_recipients', '' ) );
+		$recipients = array_map( 'trim', $recipients );
+		$recipients = array_filter( $recipients, 'is_email' );
+
+		return array_values( $recipients );
+	}
+
+	/**
+	 * Check if the site admin email gets the report.
+	 *
+	 * Sites that never saved the setting get the behaviour they had before it
+	 * existed: the site admin gets the report when no other recipients are set.
+	 * That makes it ticked on new installs and unticked on sites that already
+	 * list recipients.
+	 *
+	 * @return bool
+	 */
+	public static function is_site_admin_included() {
+		$include_admin = get_option( self::OPTION_INCLUDE_ADMIN, null );
+
+		if ( $include_admin === null ) {
+			return empty( self::get_stored_valid_recipients() );
+		}
+
+		return $include_admin === 'yes';
+	}
+
+	/**
+	 * Recipients that should actually receive the report, or the test email.
+	 *
+	 * The site admin email, read at send time so it follows changes under
+	 * Settings → General, when "Site admin" is ticked, then the stored list.
+	 * Each address appears once, even if the admin address is also typed in.
+	 *
+	 * @return string[] Valid email addresses. Empty array when there are none.
+	 */
+	private static function get_effective_recipients() {
+		$recipients  = self::get_stored_valid_recipients();
+		$admin_email = get_option( 'admin_email' );
+
+		if ( self::is_site_admin_included() && is_email( $admin_email ) ) {
+			array_unshift( $recipients, $admin_email );
+		}
+
+		// Remove duplicates, ignoring case, and keep the first spelling.
+		$unique = [];
+
+		foreach ( $recipients as $recipient ) {
+			$key = strtolower( $recipient );
+
+			if ( isset( $unique[ $key ] ) ) {
+				continue;
+			}
+
+			$unique[ $key ] = $recipient;
+		}
+
+		return array_values( $unique );
 	}
 
 	/**
@@ -1095,25 +1800,72 @@ class Email_Report_Service extends Service {
 	 * Output for the email recipients field.
 	 */
 	public function settings_field_recipients() {
-		$recipients         = $this->get_email_report_recipients();
-		$current_user_email = wp_get_current_user()->user_email;
+		$recipients        = $this->get_email_report_recipients();
+		$admin_email       = (string) get_option( 'admin_email' );
+		$admin_email_valid = (bool) is_email( $admin_email );
 		?>
 		<p>
-			<?php esc_html_e( 'Add team members to keep everyone informed.', 'simple-history' ); ?>
+			<?php
+			// A disabled checkbox is not submitted, so keep the saved choice
+			// while the admin email is invalid.
+			if ( ! $admin_email_valid && self::is_site_admin_included() ) {
+				?>
+				<input type="hidden" name="<?php echo esc_attr( self::OPTION_INCLUDE_ADMIN ); ?>" value="1" />
+				<?php
+			}
+			?>
+			<label>
+				<input
+					type="checkbox"
+					name="<?php echo esc_attr( self::OPTION_INCLUDE_ADMIN ); ?>"
+					value="1"
+					<?php checked( $admin_email_valid && self::is_site_admin_included() ); ?>
+					<?php disabled( ! $admin_email_valid ); ?>
+				/>
+				<?php
+				if ( $admin_email_valid ) {
+					printf(
+						/* translators: %s: site admin email address */
+						esc_html__( 'Site admin – %s', 'simple-history' ),
+						esc_html( $admin_email )
+					);
+				} else {
+					esc_html_e( 'Site admin', 'simple-history' );
+				}
+				?>
+			</label>
 		</p>
-		<textarea 
-			data-simple-history-email-report-recipients
-			data-simple-history-current-user-email="<?php echo esc_attr( $current_user_email ); ?>"
-			placeholder="email@example.com&#10;another@example.com"
-			style="field-sizing: content; min-width: 20rem; min-height: 3rem;" 
-			name="simple_history_email_report_recipients" 
-			id="simple_history_email_report_recipients" 
-			class="regular-text" 
-			rows="5" 
+		<p class="description">
+			<?php
+			if ( $admin_email_valid ) {
+				printf(
+					/* translators: %s: link to Settings → General */
+					esc_html__( 'Follows the admin email in %s.', 'simple-history' ),
+					'<a href="' . esc_url( admin_url( 'options-general.php' ) ) . '">' . esc_html__( 'Settings → General', 'simple-history' ) . '</a>'
+				);
+			} else {
+				printf(
+					/* translators: %s: link to Settings → General */
+					esc_html__( 'The admin email in %s is not a valid address.', 'simple-history' ),
+					'<a href="' . esc_url( admin_url( 'options-general.php' ) ) . '">' . esc_html__( 'Settings → General', 'simple-history' ) . '</a>'
+				);
+			}
+			?>
+		</p>
+
+		<p style="margin-top: 1.5em;">
+			<label for="simple_history_email_report_recipients"><?php esc_html_e( 'Also send to', 'simple-history' ); ?></label>
+		</p>
+		<textarea
+			style="field-sizing: content; min-width: 20rem; min-height: 3rem;"
+			name="simple_history_email_report_recipients"
+			id="simple_history_email_report_recipients"
+			class="regular-text"
+			rows="5"
 			cols="50"
 		><?php echo esc_textarea( $recipients ); ?></textarea>
 		<p class="description">
-			<?php esc_html_e( 'Enter one email address per line.', 'simple-history' ); ?>
+			<?php esc_html_e( 'One email address per line.', 'simple-history' ); ?>
 		</p>
 		<?php
 	}
@@ -1122,6 +1874,13 @@ class Email_Report_Service extends Service {
 	 * Schedule the email report.
 	 */
 	public function schedule_email_report() {
+		// The cron hook was renamed from simple_history_email_report to
+		// simple_history/email_report. Clear the old one so a site that
+		// scheduled it before the rename does not keep it running forever.
+		if ( wp_next_scheduled( 'simple_history_email_report' ) ) {
+			wp_clear_scheduled_hook( 'simple_history_email_report' );
+		}
+
 		// Bail if email reports are not enabled.
 		if ( ! $this->is_email_reports_enabled() ) {
 			return;
@@ -1167,13 +1926,11 @@ class Email_Report_Service extends Service {
 			return;
 		}
 
-		$recipients = $this->get_email_report_recipients();
+		$recipients = self::get_effective_recipients();
+
 		if ( empty( $recipients ) ) {
 			return;
 		}
-
-		// Convert from newline string to array.
-		$recipients = explode( "\n", $recipients );
 
 		// Get stats for last complete week (Monday-Sunday).
 		// Sent on Mondays, shows previous Mon-Sun, excludes current Monday.

@@ -624,23 +624,52 @@ abstract class Logger {
 	}
 
 	/**
-	 * Get the log row header output for the row when "name_via" is set.
+	 * Get the "via" text for an event, e.g. "Using plugin WP Crontrol".
+	 *
+	 * An event that stores the plugin that caused it in the `_via_plugin`
+	 * context key gets "Using plugin <name>". Any logger can set that key.
+	 * Other events get the logger's fixed `name_via`, if it has one.
+	 *
+	 * The plugin name comes from a third-party plugin header, unsanitized, so
+	 * escape the return value in every HTML context (esc_html, esc_attr).
+	 *
+	 * @param object $row Log row.
+	 * @return string Plain text, NOT escaped. Empty string when there is no via.
+	 */
+	public function get_via( $row ) {
+		$context    = isset( $row->context ) && is_array( $row->context ) ? $row->context : [];
+		$via_plugin = $context['_via_plugin'] ?? '';
+
+		if ( is_string( $via_plugin ) && $via_plugin !== '' ) {
+			return sprintf(
+				/* translators: %s: plugin name */
+				__( 'Using plugin %s', 'simple-history' ),
+				$via_plugin
+			);
+		}
+
+		return (string) $this->get_info_value_by_key( 'name_via' );
+	}
+
+	/**
+	 * Get the log row header output for the row when it has a "via" text.
 	 *
 	 * @param object $row Log row.
 	 * @return string HTML
 	 */
-	public function get_log_row_header_using_plugin_output( $row ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
+	public function get_log_row_header_using_plugin_output( $row ) {
 		// Logger "via" info in header, i.e. output some extra
 		// info next to the time to make it more clear what plugin etc.
 		// that "caused" this event.
-		$logger_name_via = $this->get_info_value_by_key( 'name_via' );
+		$via = $this->get_via( $row );
 
-		if ( ! $logger_name_via ) {
+		if ( $via === '' ) {
 			return '';
 		}
 
+		// Escaped because a per-event via holds a plugin name read from a third-party plugin header.
 		$via_html  = "<span class='SimpleHistoryLogitem__inlineDivided SimpleHistoryLogitem__via'>";
-		$via_html .= $logger_name_via;
+		$via_html .= esc_html( $via );
 		$via_html .= '</span>';
 
 		return $via_html;
@@ -675,7 +704,9 @@ abstract class Logger {
 			$row
 		);
 
-		if ( ! $show_ip_address ) {
+		// The filter decides whether an IP is interesting for this event,
+		// the capability whether the reader may see it at all.
+		if ( ! $show_ip_address || ! Helpers::current_user_can_view_ip_addresses() ) {
 			return '';
 		}
 
@@ -1462,7 +1493,7 @@ abstract class Logger {
 			$context = array();
 		}
 
-		$context = $this->append_user_context( $context );
+		$context = $this->append_user_context( $context, $data['initiator'] ?? '' );
 		$context = $this->append_remote_addr_to_context( $context );
 
 		/**
@@ -1512,6 +1543,15 @@ abstract class Logger {
 			array( $data, $context ),
 			$this
 		);
+
+		// A filter that removed or blanked `_user_role` to keep roles out of
+		// the log was written before the extra roles (`_user_role_2` and up)
+		// were stored, so it doesn't know to remove them. Remove them with it.
+		if ( ! isset( $context['_user_role'] ) || $context['_user_role'] === '' ) {
+			foreach ( Helpers::get_user_role_context_keys() as $role_key ) {
+				unset( $context[ $role_key ] );
+			}
+		}
 
 		// Resolve the tables this specific log call should target. Defaults
 		// to the per-site tables; a network-scoped call with a registered
@@ -1979,13 +2019,44 @@ abstract class Logger {
 	}
 
 	/**
-	 * Append user data to context.
+	 * Append the current user's data to context.
 	 *
-	 * @param array $context Context.
+	 * Only when the event was initiated by someone who can be the current user.
+	 * WordPress itself, anonymous visitors and unknown sources are not the
+	 * administrator who happens to be logged in during the request (an update
+	 * check on an admin page load, a failed login from a browser that still
+	 * holds a session, a backfill run on admin_init), so those events get no
+	 * user. WP-CLI keeps it, since `wp --user=<id>` is a real identity.
+	 *
+	 * @param array  $context   Context.
+	 * @param string $initiator Initiator the event will be stored with.
 	 * @return array $context Context with user data appended.
 	 */
-	private function append_user_context( $context ) {
+	private function append_user_context( $context, $initiator ) {
+		// A logger that knows who did it has already said so. It usually
+		// leaves out the role, though: login, logout and password reset are
+		// logged when WordPress has no current user, so the user logger sets
+		// the user itself. Without the role those events would drop out of a
+		// role filter, so fill it in for the user the logger named.
+		// Not for backfilled events: they are rebuilt from old posts, and the
+		// author's role today says nothing about their role back then.
 		if ( isset( $context['_user_id'] ) ) {
+			$is_backfilled = ! empty( $context[ \Simple_History\Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] );
+
+			if ( ! isset( $context['_user_role'] ) && ! $is_backfilled ) {
+				$context = array_merge( $context, Helpers::get_user_role_context( (int) $context['_user_id'] ) );
+			}
+
+			return $context;
+		}
+
+		$initiators_without_user = [
+			Log_Initiators::WORDPRESS,
+			Log_Initiators::WEB_USER,
+			Log_Initiators::OTHER,
+		];
+
+		if ( in_array( $initiator, $initiators_without_user, true ) ) {
 			return $context;
 		}
 
@@ -2009,6 +2080,10 @@ abstract class Logger {
 		$context['_user_email'] = $current_user->user_email;
 		$context['_user_role']  = Helpers::get_user_primary_role( $current_user );
 
+		// Users with more than one role (a bbPress forum role, a GiveWP
+		// subscriber role) get the rest as `_user_role_2` and up.
+		$context = array_merge( $context, Helpers::get_user_role_context( $current_user ) );
+
 		return $context;
 	}
 
@@ -2031,31 +2106,30 @@ abstract class Logger {
 			$data['initiator'] = Log_Initiators::OTHER;
 
 			// Check if user is responsible.
+			// The user's identity itself is added later by append_user_context(),
+			// once the final initiator is known.
 			if ( function_exists( 'wp_get_current_user' ) ) {
 				$current_user = wp_get_current_user();
 
 				if ( isset( $current_user->ID ) && $current_user->ID ) {
-					$data['initiator']      = Log_Initiators::WP_USER;
-					$context['_user_id']    = $current_user->ID;
-					$context['_user_login'] = $current_user->user_login;
-					$context['_user_email'] = $current_user->user_email;
+					$data['initiator'] = Log_Initiators::WP_USER;
 				}
 			}
 
-			// If cron then set WordPress as responsible.
+			// WP-CLI, cron and Action Scheduler override the logged-in user.
+			$automatic_initiator = Log_Initiators::get_automatic_initiator();
+
+			if ( $automatic_initiator !== null ) {
+				$data['initiator'] = $automatic_initiator;
+			}
+
 			if ( wp_doing_cron() ) {
-				$data['initiator']           = Log_Initiators::WORDPRESS;
 				$context['_wp_cron_running'] = true;
 
 				// To aid debugging we log the current filter and a list of all filters.
 				if ( Helpers::log_debug_is_enabled() ) {
 					$context['_wp_cron_current_filter'] = current_filter();
 				}
-			}
-
-			// If running as CLI and WP_CLI_PHP_USED is set then it is WP CLI that is doing it.
-			if ( Helpers::is_wp_cli() ) {
-				$data['initiator'] = Log_Initiators::WP_CLI;
 			}
 		}
 
@@ -2104,6 +2178,10 @@ abstract class Logger {
 			// http://blackbe.lt/advanced-method-to-obtain-the-client-ip-in-php/.
 			$ip_keys = Helpers::get_ip_number_header_names();
 
+			// Headers are sent by the client, so cap how many addresses we store.
+			// Without a cap one request with a long header could write thousands of context rows.
+			$max_ips_per_header = 5;
+
 			foreach ( $ip_keys as $key ) {
 				if ( ! array_key_exists( $key, $_SERVER ) ) {
 					continue;
@@ -2111,17 +2189,28 @@ abstract class Logger {
 
 				// Loop through all IPs.
 				$ip_loop_num = 0;
+				$stored_ips  = [];
+
 				foreach ( explode( ',', sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) ) ) as $ip ) {
+					if ( count( $stored_ips ) >= $max_ips_per_header ) {
+						break;
+					}
+
 					// trim for safety measures.
 					$ip = trim( $ip );
 
 					// attempt to validate IP.
 					if ( Helpers::is_valid_public_ip( $ip ) ) {
-						// valid, add to context, with loop index appended so we can store many IPs.
-						$key_prefix = Helpers::get_ip_address_context_key_prefix( $key );
-						$ip         = Helpers::privacy_anonymize_ip( $ip );
+						$ip = Helpers::privacy_anonymize_ip( $ip );
 
-						$context[ $key_prefix . $ip_loop_num ] = $ip;
+						// Skip addresses already stored for this header.
+						if ( ! in_array( $ip, $stored_ips, true ) ) {
+							// valid, add to context, with loop index appended so we can store many IPs.
+							$key_prefix = Helpers::get_ip_address_context_key_prefix( $key );
+
+							$context[ $key_prefix . $ip_loop_num ] = $ip;
+							$stored_ips[]                          = $ip;
+						}
 					}
 
 					++$ip_loop_num;
@@ -2147,8 +2236,13 @@ abstract class Logger {
 			//
 			// Masking runs after esc_url_raw() because the replacement value is
 			// not URL safe and would be mangled by it.
-			$context['_server_http_referer'] = Helpers::mask_sensitive_query_string(
-				esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) )
+			//
+			// The header is sent by the client, so cap its length like other request values.
+			$context['_server_http_referer'] = Helpers::truncate_request_value(
+				Helpers::mask_sensitive_query_string(
+					esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) )
+				),
+				1000
 			);
 		}
 
