@@ -44,19 +44,17 @@ The function accepts an array of filter arguments. Each one is written to the UR
   - Values the date dropdown understands: `'lastdays:1'` (today), `'yesterday'`, `'lastdays:7'`, `'lastdays:14'`, `'lastdays:30'`, `'lastdays:60'`, `'month:2025-04'`, `'allDates'`
   - `'customRange'` needs `from` and `to`, which this function does not support. Use `get_filtered_history_url()` for that.
 
-- **`search`** (string) - Search text filter (`search`)
-  - See "Known limitations" below: the events page reads search text from `q`, not `search`.
+- **`search`** (string) - Search text filter (`q`)
 
-- **`loglevels`** (array) - Log level filter (`loglevels`, JSON)
+- **`loglevels`** (array) - Log level filter (`levels`, comma-separated)
   - Array of log level identifiers, such as `'info'` or `'warning'`
-  - See "Known limitations" below.
 
 - **`messages`** (array) - Message type filter (`messages`, JSON)
   - Array of objects with `value` (label for the filter chip) and `search_options` (array of `"LoggerSlug:message_key"` strings), the same shape the message type filter uses
 
-- **`initiators`** (array) - Initiator filter (`initiators`, JSON)
-  - Array of initiator identifiers
-  - See "Known limitations" below.
+- **`initiators`** (array) - Initiator filter (`initiator`, JSON)
+  - Array of objects with `value` (label for the filter chip), `initiator_key` (initiator slug, such as `"wp_user"` or `"wp_cli"`) and `search_options` (array with the label), the same shape the initiator filter uses:
+    `[ 'value' => 'WP-CLI', 'initiator_key' => 'wp_cli', 'search_options' => [ 'WP-CLI' ] ]`
 
 - **`context`** (string) - Context filter (`context`)
   - Context key-value pairs (e.g., `"_user_id:1"`). Separate several pairs with newlines.
@@ -66,26 +64,12 @@ The function accepts an array of filter arguments. Each one is written to the UR
 These hide events that match, instead of showing only events that match. The events page reads them from the URL, but there are no controls for most of them in the filter panel yet.
 
 - **`exclude_search`** (string) - Hide events containing these words (`exclude-search`)
-- **`exclude_loglevels`** (array) - Hide these log levels (`exclude-levels`, JSON). See "Known limitations" below.
-- **`exclude_loggers`** (array) - Hide events from these loggers, by logger slug (`exclude-loggers`, JSON). See "Known limitations" below.
+- **`exclude_loglevels`** (array) - Hide these log levels (`exclude-levels`, comma-separated).
+- **`exclude_loggers`** (array) - Hide events from these loggers, by logger slug (`exclude-loggers`, comma-separated).
 - **`exclude_messages`** (array) - Hide these message types (`exclude-messages`, JSON). Same shape as `messages`.
 - **`exclude_users`** (array) - Hide events by these users (`exclude-users`, JSON). Array of `{ "id": "1", "value": "Name (email)" }` objects. Unlike `users`, this value is JSON-encoded as given, so pass the final `id`/`value` shape, not a user ID or `display_name`/`user_email`.
 - **`exclude_initiators`** (array) - Hide events by these initiators (`exclude-initiator`, JSON)
 - **`exclude_context`** (string) - Hide events with these context key-value pairs (`exclude-context`)
-
-### Known limitations
-
-Some parameter names written by this function do not match what the events page (`src/components/EventsGui.jsx`) reads, so those filters are dropped when the page loads:
-
-| Argument            | Written as                  | Events page reads                                  |
-| ------------------- | --------------------------- | -------------------------------------------------- |
-| `search`            | `search`                    | `q`                                                |
-| `loglevels`         | `loglevels` (JSON array)    | `levels` (comma-separated, e.g. `info,warning`)    |
-| `initiators`        | `initiators`                | `initiator`                                        |
-| `exclude_loglevels` | `exclude-levels` (JSON)     | `exclude-levels` (comma-separated)                 |
-| `exclude_loggers`   | `exclude-loggers` (JSON)    | `exclude-loggers` (comma-separated)                |
-
-The callers in the plugin today only pass `users` and `date`, which work.
 
 ## Examples
 
@@ -154,8 +138,6 @@ $url = Helpers::get_filtered_events_url([
 
 ### Example 5: Filter by search term
 
-The URL gets `search=login%20failed`, but the events page reads search text from `q`, so this filter is currently not applied (see "Known limitations").
-
 ```php
 $url = Helpers::get_filtered_events_url([
     'search' => 'login failed'
@@ -171,8 +153,7 @@ $url = Helpers::get_filtered_events_url([
     'search' => 'post'
 ]);
 
-// Result: events by user 14, in last 30 days.
-// The "post" search text is in the URL but not applied (see "Known limitations").
+// Result: events by user 14 in the last 30 days that contain "post".
 ```
 
 ### Example 7: Filter by context
