@@ -55,6 +55,8 @@ class IpInfoDropinTest extends \Codeception\TestCase\WPTestCase {
 			'app-password login failed'               => [ 'user_application_password_login_failed' ],
 			'app-password unknown user login failed'  => [ 'user_application_password_unknown_login_failed' ],
 			'two-factor login failed'                 => [ 'user_two_factor_login_failed' ],
+			'password reset link requested'           => [ 'user_requested_password_reset_link' ],
+			'password reset'                          => [ 'user_password_reseted' ],
 		];
 	}
 
