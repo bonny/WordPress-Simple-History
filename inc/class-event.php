@@ -673,7 +673,7 @@ class Event {
 	/**
 	 * Remove sticky status from event.
 	 *
-	 * @return bool True if sticky context was successfully removed, false on database error.
+	 * @return bool True if the event is no longer sticky, false on database error.
 	 */
 	public function unstick(): bool {
 		global $wpdb;
@@ -699,7 +699,9 @@ class Event {
 			$this->reload_data();
 		}
 
-		return (bool) $result;
+		// 0 rows means the event was not sticky, which is still "not sticky now".
+		// Only false is a database error (issue 389: REST returned a 500).
+		return $result !== false;
 	}
 
 	/**

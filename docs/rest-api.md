@@ -777,7 +777,7 @@ Used by the Email Reports settings page.
 
 Send a test email report, covering the last 7 days, to the configured recipients.
 
-**Endpoint:** `POST /wp-json/simple-history/v1/email-report/preview/email` (also accepts `GET`)
+**Endpoint:** `POST /wp-json/simple-history/v1/email-report/preview/email` (POST only since 5.37.1, because it sends an email)
 
 **Permission:** `manage_options`.
 

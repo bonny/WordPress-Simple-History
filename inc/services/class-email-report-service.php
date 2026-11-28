@@ -379,7 +379,9 @@ class Email_Report_Service extends Service {
 			'simple-history/v1',
 			'/email-report/preview/email',
 			[
-				'methods'             => [ \WP_REST_Server::CREATABLE, \WP_REST_Server::READABLE ],
+				// POST only: it sends an email, so a GET (a prefetch, a crawled
+				// link) must not trigger it (issue 389).
+				'methods'             => \WP_REST_Server::CREATABLE,
 				'callback'            => [ $this, 'rest_preview_email' ],
 				'permission_callback' => [ $this, 'rest_permission_callback' ],
 			]

@@ -277,11 +277,13 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 -   Images in the user card and IP address popover didn't load on sites with a moved wp-content folder, such as Bedrock installs.
 -   WordPress updates run from WP-CLI were logged as automatic updates.
 -   Failed plugin updates now have a "Show error message" link with the reason the update failed.
+-   Unsticking an event that wasn't sticky returned an error in the REST API.
 
 **Changed**
 
 -   Password reset requests and resets show the IP address, like logins do.
 -   Post edits no longer list the SEO scores that Yoast SEO and Rank Math recalculate on every save.
+-   For developers: the REST endpoint that sends a test email report accepts only POST requests.
 
 ### 5.37.0 (November 2026)
 
