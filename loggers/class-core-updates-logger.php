@@ -9,6 +9,9 @@ class Core_Updates_Logger extends Logger {
 	/** @var string Logger slug */
 	public $slug = 'SimpleCoreUpdatesLogger';
 
+	/** @var bool Whether the core update in progress was started by WP_Automatic_Updater. */
+	private $is_core_auto_update = false;
+
 	/**
 	 * Get array with information about this logger
 	 *
@@ -45,6 +48,12 @@ class Core_Updates_Logger extends Logger {
 	 * @inheritdoc
 	 */
 	public function loaded() {
+		add_action( 'pre_auto_update', array( $this, 'on_pre_auto_update' ) );
+		// A failed auto-update never reaches on_core_updated(), so clear the flag
+		// when the automatic run ends. WordPress fires this only when the run
+		// has results, so a core run that ends as "locked" or "up to date"
+		// leaves the flag set until the next core update in the same process.
+		add_action( 'automatic_updates_complete', array( $this, 'on_automatic_updates_complete' ) );
 		add_action( '_core_updated_successfully', array( $this, 'on_core_updated' ) );
 		add_action( 'update_feedback', array( $this, 'on_update_feedback' ) );
 		add_action( 'load-update-core.php', array( $this, 'on_load_update_core_handle_auto_update_core_major' ) );
@@ -127,6 +136,26 @@ class Core_Updates_Logger extends Logger {
 	}
 
 	/**
+	 * Remember that the next core update is an automatic one.
+	 *
+	 * @param string $type Type of update: core, plugin, theme or translation.
+	 */
+	public function on_pre_auto_update( $type ) {
+		if ( $type !== 'core' ) {
+			return;
+		}
+
+		$this->is_core_auto_update = true;
+	}
+
+	/**
+	 * Forget the auto-update flag when the automatic update run is over.
+	 */
+	public function on_automatic_updates_complete() {
+		$this->is_core_auto_update = false;
+	}
+
+	/**
 	 * Called when WordPress is updated
 	 *
 	 * @param string $new_wp_version The new WordPress version.
@@ -134,12 +163,11 @@ class Core_Updates_Logger extends Logger {
 	public function on_core_updated( $new_wp_version ) {
 		$old_wp_version = empty( $GLOBALS[ 'simple_history_' . $this->get_slug() . '_wp_version' ] ) ? $GLOBALS['wp_version'] : $GLOBALS[ 'simple_history_' . $this->get_slug() . '_wp_version' ];
 
-		$auto_update = true;
-		if ( $GLOBALS['pagenow'] === 'update-core.php' ) {
-			$auto_update = false;
-		}
+		// Only WP_Automatic_Updater fires pre_auto_update, so a core update
+		// from update-core.php or WP-CLI is a manual one (issue 396).
+		$message = $this->is_core_auto_update ? 'core_auto_updated' : 'core_updated';
 
-		$message = $auto_update ? 'core_auto_updated' : 'core_updated';
+		$this->is_core_auto_update = false;
 
 		$this->notice_message(
 			$message,

@@ -940,6 +940,7 @@ class Plugin_Logger extends Logger {
 			$context['error_messages'] = json_encode( $plugin_upgrader_instance->skin->result->errors );
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
 			$context['error_data'] = json_encode( $plugin_upgrader_instance->skin->result->error_data );
+			$context               = $this->add_first_error_context( $context, $plugin_upgrader_instance->skin->result );
 
 			// Add rollback context if rollback will occur.
 			$context = $this->add_rollback_context( $context, $arr_data['plugin'] );
@@ -1068,10 +1069,12 @@ class Plugin_Logger extends Logger {
 			// Add update type context (forced_security, user_enabled, manual).
 			$context = $this->add_update_type_context( $context, $plugin_main_file_path, $update_plugins );
 
-			$plugin_errors = $this->package_results[ $plugin_main_file_path ]['result']->errors ?? [];
+			$package_result = $this->package_results[ $plugin_main_file_path ]['result'] ?? null;
+			$plugin_errors  = $package_result->errors ?? [];
 
 			if ( count( $plugin_errors ) > 0 ) {
 				$context['plugin_errors'] = $plugin_errors;
+				$context                  = $this->add_first_error_context( $context, $package_result );
 
 				// Add rollback context if rollback will occur.
 				$context = $this->add_rollback_context( $context, $plugin_main_file_path );
@@ -1157,6 +1160,7 @@ class Plugin_Logger extends Logger {
 			// Errors is in original wp admin language.
 			$context['error_messages'] = Helpers::json_encode( $plugin_upgrader_instance->skin->result->errors );
 			$context['error_data']     = Helpers::json_encode( $plugin_upgrader_instance->skin->result->error_data );
+			$context                   = $this->add_first_error_context( $context, $plugin_upgrader_instance->skin->result );
 
 			$this->info_message(
 				'plugin_installed_failed',
@@ -1395,16 +1399,10 @@ class Plugin_Logger extends Logger {
 	}
 
 	/**
-	 * Get action links for a log row.
-	 *
-	 * Shows "View plugin info" or "View changelog" thickbox links.
-	 *
-	 * @param object $row Log row object.
-	 * @return array Array of action link arrays.
-	 */
-	/**
-	 * Failure-path events store the underlying error in context (error_code,
-	 * error_message, plus the raw upgrader package_result for rollbacks).
+	 * Failure-path events store the underlying error in context: error_code
+	 * and error_message on install and update failures logged from 5.37.1 on,
+	 * the raw upgrader package_result for rollbacks. Older failure events may
+	 * only have error_messages.
 	 * Surface a "Show error message" link so users can open the modal and
 	 * see what actually went wrong without hunting through the row dropdown.
 	 *
@@ -1429,8 +1427,12 @@ class Plugin_Logger extends Logger {
 		// Only show the link when there's actually an error payload to read.
 		// Older failure events sometimes lack these keys, in which case the
 		// modal wouldn't reveal anything useful.
+		// Update and install failures before 5.37.1 stored only error_messages
+		// or plugin_errors (issue 400).
 		$has_error_payload = ! empty( $context['error_message'] )
 			|| ! empty( $context['error_code'] )
+			|| $this->has_error_entries( $context['error_messages'] ?? null )
+			|| $this->has_error_entries( $context['plugin_errors'] ?? null )
 			|| ! empty( $context['package_result_errors'] )
 			|| ! empty( $context['deactivation_reason'] );
 
@@ -1439,6 +1441,28 @@ class Plugin_Logger extends Logger {
 		}
 
 		return __( 'Show error message', 'simple-history' );
+	}
+
+	/**
+	 * Whether a stored error list has entries. The lists are stored as JSON,
+	 * so an empty one is the string "[]" and passes a plain empty() check.
+	 *
+	 * @param mixed $value Context value, JSON string or array.
+	 * @return bool
+	 */
+	private function has_error_entries( $value ) {
+		if ( is_string( $value ) ) {
+			$decoded = json_decode( $value, true );
+
+			// Not JSON: a plain error string counts as an entry.
+			if ( json_last_error() !== JSON_ERROR_NONE ) {
+				return $value !== '';
+			}
+
+			$value = $decoded;
+		}
+
+		return ! empty( $value );
 	}
 
 	/**
@@ -1666,6 +1690,27 @@ class Plugin_Logger extends Logger {
 		}
 
 		return Event_Details_Container::create_from( $groups );
+	}
+
+	/**
+	 * Store the first error of a failed install or update as error_code and
+	 * error_message, the keys the "Show error message" link reads (issue 400).
+	 * Added in 5.37.1: older failure events have only error_messages. The full error list stays in error_messages or
+	 * plugin_errors.
+	 *
+	 * @param array $context Context array.
+	 * @param mixed $result  Upgrader result, a WP_Error when it failed.
+	 * @return array Modified context array.
+	 */
+	private function add_first_error_context( $context, $result ) {
+		if ( ! is_wp_error( $result ) ) {
+			return $context;
+		}
+
+		$context['error_code']    = $result->get_error_code();
+		$context['error_message'] = $result->get_error_message();
+
+		return $context;
 	}
 
 	/**

@@ -172,6 +172,21 @@ class EventTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertTrue( $event->is_sticky(), 'Event should be sticky.' );		
 	}
 
+	/**
+	 * Unsticking an event that is not sticky is not an error (issue 389:
+	 * the REST endpoint returned a 500 for it).
+	 */
+	public function test_unstick_event_that_is_not_sticky_succeeds() {
+		$event = Event::get( $this->event_id );
+		$this->assertFalse( $event->is_sticky() );
+
+		$this->assertTrue( $event->unstick() );
+
+		$event->stick();
+		$this->assertTrue( $event->unstick() );
+		$this->assertFalse( $event->is_sticky() );
+	}
+
 	public function test_event_class_from_array() {
 		$log_query = new Log_Query();
 		$query_results = $log_query->query( [ 

@@ -24,6 +24,22 @@ class Plugin_Two_Factor_Logger extends Logger {
 	private const PLUGIN_SLUG = 'two-factor';
 
 	/**
+	 * Main class of the Two Factor plugin. A property so tests can point it at
+	 * a stand-in class without declaring the global one.
+	 *
+	 * @var string
+	 */
+	protected $two_factor_class = 'Two_Factor_Core';
+
+	/**
+	 * Constants only the Two Factor plugin defines. A property so tests can
+	 * use their own names; constants cannot be undefined between tests.
+	 *
+	 * @var string[]
+	 */
+	protected $two_factor_constants = [ 'TWO_FACTOR_VERSION', 'TWO_FACTOR_DIR' ];
+
+	/**
 	 * Get array with information about this logger
 	 *
 	 * @return array
@@ -59,7 +75,7 @@ class Plugin_Two_Factor_Logger extends Logger {
 	 * @return array|null
 	 */
 	public function on_two_factor_login( $two_factor ) {
-		if ( $two_factor !== null || ! class_exists( 'Two_Factor_Core' ) ) {
+		if ( $two_factor !== null || ! $this->is_two_factor_plugin_active() ) {
 			return $two_factor;
 		}
 
@@ -80,13 +96,40 @@ class Plugin_Two_Factor_Logger extends Logger {
 	 * @return bool
 	 */
 	public function on_login_pending_second_factor( $is_pending, $user ) {
-		$is_using_two_factor = array( 'Two_Factor_Core', 'is_user_using_two_factor' );
+		$is_using_two_factor = array( $this->two_factor_class, 'is_user_using_two_factor' );
 
-		if ( $is_pending || ! is_a( $user, 'WP_User' ) || ! is_callable( $is_using_two_factor ) ) {
+		if ( $is_pending || ! is_a( $user, 'WP_User' ) || ! $this->is_two_factor_plugin_active() || ! is_callable( $is_using_two_factor ) ) {
 			return $is_pending;
 		}
 
 		return (bool) call_user_func( $is_using_two_factor, $user->ID );
+	}
+
+	/**
+	 * Whether the Two Factor plugin itself is active.
+	 *
+	 * The class alone is not enough: Kadence Security ships its own
+	 * `Two_Factor_Core` compatibility class, and treating that as Two Factor
+	 * made every Kadence 2FA login wait for a `two_factor_user_authenticated`
+	 * action that Kadence never fires, so the login was never logged (issue 404).
+	 * Two Factor defines TWO_FACTOR_VERSION since 0.7.0 (Kadence detects it the
+	 * same way) and TWO_FACTOR_DIR in every release. A method check is not used:
+	 * a compatibility class may copy any of Two Factor's methods.
+	 *
+	 * @return bool
+	 */
+	private function is_two_factor_plugin_active() {
+		if ( ! class_exists( $this->two_factor_class ) ) {
+			return false;
+		}
+
+		foreach ( $this->two_factor_constants as $constant ) {
+			if ( defined( $constant ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

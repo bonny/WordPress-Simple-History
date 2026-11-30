@@ -252,7 +252,7 @@ class EmailReportServiceCest {
         
         // Test the REST API endpoint via browser (functional testing approach)
         $email_endpoint = "/index.php?rest_route=/simple-history/v1/email-report/preview/email&_wpnonce={$nonce}";
-        $I->amOnPage($email_endpoint);
+        $I->sendAjaxPostRequest($email_endpoint);
         
         // Verify we get a JSON response
         $response_content = $I->grabPageSource();

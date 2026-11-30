@@ -201,13 +201,16 @@ export function generateAPIQueryParams( props ) {
 	}
 
 	if ( selectedLogLevels.length ) {
-		// Values in selectedLogLevels are the labels of the log levels, not the values we can use in the API.
-		// Use the LOGLEVELS_OPTIONS to find the value for the translated label.
+		// The level filter stores the translated labels, not the values we can use in the API.
+		// Use the LOGLEVELS_OPTIONS to find the value for the translated label. Also accept
+		// the value itself ("info"), as links from Helpers::get_filtered_events_url() and
+		// hand-written URLs use it, and it works whatever the admin language (issue 388).
 		const selectedLogLevelsValues = [];
 		selectedLogLevels.forEach( ( selectedLogLevel ) => {
 			const logLevelOption = LOGLEVELS_OPTIONS.find(
 				( logLevelOptionLocal ) =>
-					logLevelOptionLocal.label === selectedLogLevel
+					logLevelOptionLocal.label === selectedLogLevel ||
+					logLevelOptionLocal.value === selectedLogLevel.toLowerCase()
 			);
 
 			if ( logLevelOption ) {
@@ -447,6 +450,23 @@ export const useURLFragment = () => {
 
 	return fragment;
 };
+
+/**
+ * Get the URL of a file inside the plugin directory.
+ *
+ * Uses the plugin URL passed from PHP, so it works on sites where wp-content
+ * is moved or WordPress lives in a subdirectory (Bedrock and similar).
+ *
+ * @param {string} path Path relative to the plugin root, e.g. "assets/images/x.png".
+ * @return {string} Absolute URL to the file.
+ */
+export function getPluginAssetUrl( path ) {
+	const pluginDirUrl =
+		window.simpleHistoryReactData?.pluginDirUrl ||
+		'/wp-content/plugins/simple-history/';
+
+	return pluginDirUrl.replace( /\/?$/, '/' ) + path.replace( /^\//, '' );
+}
 
 /**
  * Build tracking URL with standardized UTM parameters for analytics.

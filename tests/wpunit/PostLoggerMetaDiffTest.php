@@ -122,6 +122,35 @@ class PostLoggerMetaDiffTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertStringNotContainsString( 'kept_same', wp_json_encode( $context ) );
 	}
 
+	public function test_seo_plugin_scores_are_ignored_but_seo_fields_are_not() {
+		$old = $this->snapshot(
+			[
+				'_yoast_wpseo_linkdex'                        => '40',
+				'_yoast_wpseo_estimated-reading-time-minutes' => '2',
+				'_yoast_wpseo_title'                          => 'Old title',
+				'rank_math_seo_score'                         => '55',
+			]
+		);
+
+		$new = $this->snapshot(
+			[
+				'_yoast_wpseo_linkdex'                        => '70',
+				'_yoast_wpseo_estimated-reading-time-minutes' => '3',
+				'_yoast_wpseo_title'                          => 'New title',
+				'_yoast_wpseo_content_score'                  => '90',
+				'_yoast_wpseo_seo_title_score'                => '9',
+				'_yoast_wpseo_meta_description_score'         => '3',
+				'_yoast_wpseo_inclusive_language_score'       => '90',
+				'rank_math_seo_score'                         => '80',
+			]
+		);
+
+		$context = $this->logger->add_post_data_diff_to_context( [], $old, $new );
+
+		$this->assertSame( [ '_yoast_wpseo_title' ], json_decode( $context['post_meta_changed_keys'], true ) );
+		$this->assertArrayNotHasKey( 'post_meta_added', $context );
+	}
+
 	public function test_key_names_are_capped_but_the_count_is_not() {
 		$new_meta = [];
 		for ( $i = 1; $i <= 25; $i++ ) {
