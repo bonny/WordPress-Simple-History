@@ -285,7 +285,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 -   Password reset requests and resets show the IP address, like logins do.
 -   Post edits no longer list the SEO scores that Yoast SEO and Rank Math recalculate on every save.
 -   For developers: the REST endpoint that sends a test email report accepts only POST requests.
--   For developers: `Helpers::get_filtered_events_url()` writes search, log level, initiator and exclusion filters the way the events page reads them, so those filters now apply. The `levels` URL parameter also accepts level slugs such as `info`.
+-   For developers: filtered event links built by the plugin now keep search, log level, initiator and exclusion filters.
 
 ### 5.37.0 (November 2026)
 

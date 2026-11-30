@@ -50,8 +50,9 @@ class Core_Updates_Logger extends Logger {
 	public function loaded() {
 		add_action( 'pre_auto_update', array( $this, 'on_pre_auto_update' ) );
 		// A failed auto-update never reaches on_core_updated(), so clear the flag
-		// when the automatic run ends, or a later manual update in the same
-		// process would be logged as automatic.
+		// when the automatic run ends. WordPress fires this only when the run
+		// has results, so a core run that ends as "locked" or "up to date"
+		// leaves the flag set until the next core update in the same process.
 		add_action( 'automatic_updates_complete', array( $this, 'on_automatic_updates_complete' ) );
 		add_action( '_core_updated_successfully', array( $this, 'on_core_updated' ) );
 		add_action( 'update_feedback', array( $this, 'on_update_feedback' ) );

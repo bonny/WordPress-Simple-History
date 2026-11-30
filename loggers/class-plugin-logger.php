@@ -1399,8 +1399,10 @@ class Plugin_Logger extends Logger {
 	}
 
 	/**
-	 * Failure-path events store the underlying error in context (error_code,
-	 * error_message, plus the raw upgrader package_result for rollbacks).
+	 * Failure-path events store the underlying error in context: error_code
+	 * and error_message on install and update failures logged from 5.37.1 on,
+	 * the raw upgrader package_result for rollbacks. Older failure events may
+	 * only have error_messages.
 	 * Surface a "Show error message" link so users can open the modal and
 	 * see what actually went wrong without hunting through the row dropdown.
 	 *
@@ -1692,8 +1694,8 @@ class Plugin_Logger extends Logger {
 
 	/**
 	 * Store the first error of a failed install or update as error_code and
-	 * error_message, the keys the install path and the "Show error message"
-	 * link use (issue 400). The full error list stays in error_messages or
+	 * error_message, the keys the "Show error message" link reads (issue 400).
+	 * Added in 5.37.1: older failure events have only error_messages. The full error list stays in error_messages or
 	 * plugin_errors.
 	 *
 	 * @param array $context Context array.
