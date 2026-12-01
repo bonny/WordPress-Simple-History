@@ -4,7 +4,7 @@ Contributors: eskapism, wpsimplehistory
 Donate link: https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_donate_link
 Tags: history, audit log, event log, user tracking, activity
 Tested up to: 7.1
-Stable tag: 5.37.0
+Stable tag: 5.37.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -269,7 +269,9 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 > Experimental entries are gated behind the "Experimental features" checkbox under Simple History → Settings. Tick it to try them, then share feedback so we know what to ship for everyone.
 
-### Unreleased
+### 5.37.1 (December 2026)
+
+Logins with Kadence Security two-factor authentication are logged again, and failed plugin updates show why they failed. Also fixed: WP-CLI core updates logged as automatic, and missing images on Bedrock sites.
 
 **Fixed**
 

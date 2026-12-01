@@ -116,7 +116,7 @@ test.describe( 'Privacy & Data settings', () => {
 		await summary.click();
 
 		await expect(
-			page.getByText( 'Personal-data erasure integration', {
+			page.getByText( 'Personal-data erasure: anonymize', {
 				exact: false,
 			} )
 		).toBeVisible();
