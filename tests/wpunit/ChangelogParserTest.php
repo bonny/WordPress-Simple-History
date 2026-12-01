@@ -159,18 +159,20 @@ TXT;
 	}
 
 	/**
-	 * The released versions in the real readme must parse, and the newest
-	 * one must link its release post: the box links it.
+	 * The released versions in the real readme must parse, and the box must
+	 * find a release post to link. A patch release may skip the post (5.37.1
+	 * did): the summary then links the newest version that has one.
 	 */
-	public function test_real_readme_parses_and_newest_version_links_release_post() {
+	public function test_real_readme_parses_and_links_a_release_post() {
 		$versions = Changelog_Parser::parse( file_get_contents( SIMPLE_HISTORY_PATH . 'readme.txt' ) );
 
 		$this->assertNotEmpty( $versions );
 
-		$newest = array_key_first( $versions );
+		$newest  = array_key_first( $versions );
+		$summary = Changelog_Parser::summarize( $versions, '0.1.0', (string) $newest );
 
 		$this->assertMatchesRegularExpression( '/^\d+\.\d+\.\d+$/', (string) $newest );
-		$this->assertStringStartsWith( 'https://simple-history.com/', $versions[ $newest ]['release_url'] );
+		$this->assertStringStartsWith( 'https://simple-history.com/', $summary['release_url'] );
 		$this->assertGreaterThan( 0, count( $versions[ $newest ]['added'] ) + $versions[ $newest ]['fixed'] + $versions[ $newest ]['other'] );
 	}
 
