@@ -87,6 +87,7 @@ Follow the normal `local-issues` workflow:
 5. Commit (per `git-commits` skill)
 6. `obsidian property:set ... status=8-done` and `review=pending`
 7. Append a `> [!agent]` block summarising what changed and how the user can verify
+8. If anything visible changed: before/after screenshots in the note's `## Screenshots` section with `### Before` / `### After` headings (see "Screenshots in the issue note" in the **local-issues** skill). Take the before shots before changing any code.
 
 If the user says "do them all" or "knock them out", work through one at a time, marking each done before starting the next. Do **not** batch into a single commit — one issue, one commit, so review can happen per-issue.
 
