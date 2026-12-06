@@ -139,7 +139,8 @@ class Privacy_Data_Handler extends Service {
 			__( 'The log can also hold personal data of people who did not make the change themselves. When a comment is posted or moderated, the log records the commenter\'s name, email address, website, IP address, user agent string and the comment text. When an administrator creates, edits or deletes a user account, the log records that account\'s username and email address.', 'simple-history' ),
 			__( 'Log entries are deleted automatically after [number] days. [Or: Log entries are kept until an administrator deletes them.]', 'simple-history' ),
 			__( '[List any services that receive log data, such as log forwarding or monitoring services, and IP lookup services (ipinfo.io) that administrators use. Delete this paragraph if there are none.]', 'simple-history' ),
-			__( 'If you have an account on this site, an export of your personal data includes log entries for actions you performed. [Describe how people can ask to access or delete their data, as set out elsewhere in this policy.]', 'simple-history' ),
+			__( 'If you have an account on this site, an export of your personal data includes log entries for actions you performed and for actions others performed on your account. [Describe how people can ask to access or delete their data, as set out elsewhere in this policy.]', 'simple-history' ),
+			__( '[Optional: If you ask us to erase your data, your name, username, email address, IP address and browser details are removed from the log entries for actions you performed, and your email address from other log entries about you. The entries themselves are kept until they are deleted as described above.]', 'simple-history' ),
 			__( '[Optional, for sites subject to the GDPR or UK GDPR: the legal basis is usually legitimate interests in keeping the site secure and administering it (Art. 6(1)(f); see Recital 49). For staff accounts, employment law may also apply.]', 'simple-history' ),
 		);
 
