@@ -637,8 +637,15 @@ class Options_Logger extends Logger {
 			return Helpers::interpolate( $message, $context, $row );
 		}
 
-		// Fallback to the stored message. Escape the values it can contain,
-		// since this override skips the parent's esc_html().
+		// Other messages, like the admin email ones: use the translated
+		// template, as the parent does, and the stored English one only when
+		// the key is unknown.
+		if ( $message_key ) {
+			$message = $this->get_translated_message( $message_key ) ?? $message;
+		}
+
+		// Escape the values the message can contain, since this override
+		// skips the parent's esc_html().
 		$context = $this->esc_html_context_keys( $context, [ 'option', 'option_page', 'admin_email_new' ] );
 
 		return Helpers::interpolate( $message, $context, $row );
