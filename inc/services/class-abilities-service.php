@@ -15,6 +15,8 @@ use Simple_History\WP_REST_Stats_Controller;
  * The Abilities API lets AI agents and automation tools discover what a site
  * can do. It landed in WordPress 6.9; Simple History supports 6.3+, so
  * registration is conditional and silently does nothing on older versions.
+ * It is also opt-in: nothing registers until the site owner turns on the
+ * "AI agents" setting under Settings → General.
  *
  * Every ability here is read-only. Simple History deliberately registers no
  * write or destructive abilities: the value of an audit log is that it is
@@ -33,8 +35,23 @@ class Abilities_Service extends Service {
 	 */
 	private const CATEGORY = 'simple-history';
 
+	/**
+	 * Option that stores whether the site owner turned the abilities on.
+	 *
+	 * @var string
+	 */
+	public const OPTION_ENABLED = 'simple_history_abilities_enabled';
+
 	/** @inheritDoc */
 	public function loaded() {
+		// The setting is registered and shown on every WordPress version, so a
+		// site without the Abilities API sees why it cannot turn it on.
+		$this->register_settings();
+
+		// Priority 20 puts the field after the other General fields, below
+		// Reactions, instead of above Detective mode.
+		add_action( 'simple_history/settings_page/general_section_output', [ $this, 'on_general_section_output' ], 20 );
+
 		// The Abilities API arrived in WordPress 6.9 and this plugin supports
 		// 6.3, so on an older site wp_register_ability() does not exist and
 		// calling it would be a fatal error rather than a missing feature.
@@ -42,7 +59,7 @@ class Abilities_Service extends Service {
 		// deliberate: the API also ships as a standalone feature plugin, so a
 		// site below 6.9 can still have it, and those sites should get the
 		// abilities too.
-		if ( ! function_exists( 'wp_register_ability' ) ) {
+		if ( ! self::abilities_api_is_available() ) {
 			return;
 		}
 
@@ -54,48 +71,128 @@ class Abilities_Service extends Service {
 	}
 
 	/**
-	 * Whether Simple History should register its abilities at all.
-	 *
-	 * Checked when the abilities registry initialises rather than at
-	 * bootstrap, so a filter registered later in the request still counts.
-	 * Adding the two hooks costs nothing on a request that never touches
-	 * abilities, because WordPress only fires them when something asks the
-	 * registry for one.
-	 *
-	 * Three gates:
-	 *
-	 * - The Abilities API is WordPress 6.9+, so there is nothing to register
-	 *   on older versions.
-	 * - The abilities are experimental while we learn whether agents find the
-	 *   surface useful, so they follow the experimental features setting.
-	 * - A filter lets a site turn them off outright, which matters for sites
-	 *   with a policy against AI tooling reading the audit log.
-	 *
-	 * Note that the filter controls registration, not access. Who may read
-	 * the log through an ability is decided by the permission callbacks, and
-	 * ultimately by the `simple_history/view_history_capability` filter — the
-	 * same gate as the history page itself. Turning abilities off here does
-	 * not restrict the REST API, which exposes the same events to the same
-	 * users and is unaffected by this filter.
+	 * Whether this WordPress install has the Abilities API.
 	 *
 	 * @return bool
 	 */
-	private function is_enabled() {
-		if ( ! function_exists( 'wp_register_ability' ) ) {
-			return false;
+	public static function abilities_api_is_available() {
+		return function_exists( 'wp_register_ability' );
+	}
+
+	/**
+	 * Register the opt-in setting.
+	 */
+	public function register_settings() {
+		register_setting(
+			$this->simple_history::SETTINGS_GENERAL_OPTION_GROUP,
+			self::OPTION_ENABLED,
+			[
+				'sanitize_callback' => [ Helpers::class, 'sanitize_checkbox_input' ],
+			]
+		);
+	}
+
+	/**
+	 * Add the settings field to the General section.
+	 *
+	 * Fired from action `simple_history/settings_page/general_section_output`.
+	 */
+	public function on_general_section_output() {
+		add_settings_field(
+			'simple_history_abilities',
+			Helpers::get_settings_field_title_output( __( 'AI agents', 'simple-history' ) ),
+			[ $this, 'settings_field' ],
+			$this->simple_history::SETTINGS_MENU_SLUG,
+			$this->simple_history::SETTINGS_SECTION_GENERAL_ID
+		);
+	}
+
+	/**
+	 * Output the opt-in checkbox.
+	 *
+	 * Without the Abilities API the checkbox is shown disabled with a note,
+	 * rather than hidden, so the site owner knows the feature exists and what
+	 * it needs.
+	 */
+	public function settings_field() {
+		$api_available = self::abilities_api_is_available();
+		?>
+		<label>
+			<input
+				type="checkbox"
+				value="1"
+				name="<?php echo esc_attr( self::OPTION_ENABLED ); ?>"
+				<?php checked( $api_available && self::setting_is_enabled() ); ?>
+				<?php disabled( ! $api_available ); ?>
+			/>
+			<?php esc_html_e( 'Let AI agents read the event log', 'simple-history' ); ?>
+		</label>
+
+		<p class="description">
+			<?php esc_html_e( 'AI agents and MCP clients can read events through the WordPress Abilities API. Read-only: they cannot change or delete anything, and they see only the events the user they connect as can see.', 'simple-history' ); ?>
+		</p>
+		<?php
+
+		if ( ! $api_available ) {
+			?>
+			<p class="description">
+				<?php esc_html_e( 'Needs WordPress 6.9 or later, which is where the Abilities API was added.', 'simple-history' ); ?>
+			</p>
+			<?php
+
+			return;
 		}
 
-		if ( ! Helpers::experimental_features_is_enabled() ) {
-			return false;
+		if ( ! has_filter( 'simple_history/abilities/enabled' ) ) {
+			return;
 		}
 
+		?>
+		<p class="description">
+			<?php
+			echo wp_kses(
+				sprintf(
+					/* translators: %s: filter name. */
+					__( 'Code on this site uses the %s filter, which can override this setting.', 'simple-history' ),
+					'<code>simple_history/abilities/enabled</code>'
+				),
+				[ 'code' => [] ]
+			);
+			?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Whether the site owner turned the abilities on in the settings.
+	 *
+	 * Off by default: exposing the log to AI tooling is something a site
+	 * owner chooses.
+	 *
+	 * @return bool
+	 */
+	public static function setting_is_enabled() {
+		return (bool) get_option( self::OPTION_ENABLED, 0 );
+	}
+
+	/**
+	 * Whether the abilities are switched on, by the setting or the filter.
+	 *
+	 * Does not check whether the Abilities API exists; see is_enabled().
+	 *
+	 * @return bool
+	 */
+	public static function abilities_are_switched_on() {
 		/**
 		 * Filter whether Simple History registers its abilities.
 		 *
 		 * Abilities expose the activity log to AI tools and automation
-		 * through the WordPress Abilities API. Return false to register none
-		 * of them, for example on a site whose policy is that the audit log
-		 * is not readable by AI tooling.
+		 * through the WordPress Abilities API. The default is the
+		 * "AI agents" setting under Simple History → Settings → General,
+		 * which is off unless the site owner turns it on. Return false to
+		 * register none of them whatever the setting says, for example on a
+		 * site whose policy is that the audit log is not readable by AI
+		 * tooling, or true to turn them on from code.
 		 *
 		 * @example Turn off Simple History's abilities.
 		 *
@@ -104,10 +201,44 @@ class Abilities_Service extends Service {
 		 * ```
 		 *
 		 * @since 5.31.0
+		 * @since 5.38.0 Defaults to the "AI agents" setting instead of true, and no longer needs experimental features.
 		 *
-		 * @param bool $enabled Whether to register abilities. Default true.
+		 * @param bool $enabled Whether to register abilities. Default is the setting value.
 		 */
-		return (bool) apply_filters( 'simple_history/abilities/enabled', true );
+		return (bool) apply_filters( 'simple_history/abilities/enabled', self::setting_is_enabled() );
+	}
+
+	/**
+	 * Whether Simple History should register its abilities at all.
+	 *
+	 * Checked when the abilities registry initialises rather than at
+	 * bootstrap, so a filter registered later in the request still counts.
+	 * Adding the two hooks costs nothing on a request that never touches
+	 * abilities, because WordPress only fires them when something asks the
+	 * registry for one.
+	 *
+	 * Two gates:
+	 *
+	 * - The Abilities API is WordPress 6.9+, so there is nothing to register
+	 *   on older versions.
+	 * - The site owner opts in with the "AI agents" setting, and the
+	 *   `simple_history/abilities/enabled` filter can override that either way.
+	 *
+	 * Note that this controls registration, not access. Who may read the log
+	 * through an ability is decided by the permission callbacks, and
+	 * ultimately by the `simple_history/view_history_capability` filter — the
+	 * same gate as the history page itself. Turning abilities off here does
+	 * not restrict the REST API, which exposes the same events to the same
+	 * users and is unaffected by this setting.
+	 *
+	 * @return bool
+	 */
+	private function is_enabled() {
+		if ( ! self::abilities_api_is_available() ) {
+			return false;
+		}
+
+		return self::abilities_are_switched_on();
 	}
 
 	/**
