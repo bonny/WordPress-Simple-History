@@ -169,6 +169,7 @@ class PluginLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 
 		$row = get_latest_row();
 		$this->assertSame( 'SimplePluginLogger', $row['logger'] );
+		$this->assertSame( 'warning', $row['level'], 'Failed single updates use the same level as failed bulk updates.' );
 
 		$context = $this->context_to_assoc( get_latest_context() );
 		$this->assertSame( 'plugin_update_failed', $context['_message_key'] );
@@ -197,12 +198,117 @@ class PluginLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( $latest_id, $this->latest_event_id() );
 	}
 
+	public function test_package_url_is_logged_without_query_string() {
+		$this->offer_update( self::FAKE_PACKAGE . '?license_key=secret&token=x#frag' );
+
+		$upgrader = new Plugin_Upgrader( new WP_Ajax_Upgrader_Skin() );
+		$ob_level = ob_get_level();
+		$upgrader->bulk_upgrade( array( $this->plugin_file ) );
+		$this->close_skin_output_buffers( $ob_level );
+
+		$context = $this->context_to_assoc( get_latest_context() );
+		$this->assertSame( 'plugin_bulk_updated_failed', $context['_message_key'] );
+		$this->assertSame( self::FAKE_PACKAGE, $context['plugin_update_info_package'] );
+	}
+
+	public function test_single_update_failure_without_plugin_name_falls_back_to_slug() {
+		$this->offer_update( self::FAKE_PACKAGE );
+
+		$upgrader = new Plugin_Upgrader( new WP_Ajax_Upgrader_Skin() );
+		$ob_level = ob_get_level();
+		$upgrader->upgrade( $this->plugin_file );
+		$this->close_skin_output_buffers( $ob_level );
+
+		// A main file without a Plugin Name header.
+		file_put_contents( WP_PLUGIN_DIR . '/' . $this->plugin_file, "<?php\n/*\nVersion: 1.0.0\n*/\n" );
+
+		$this->get_logger()->log_single_updates_failed_before_install();
+
+		$context = $this->context_to_assoc( get_latest_context() );
+		$this->assertSame( 'plugin_update_failed', $context['_message_key'] );
+		$this->assertSame( self::SLUG, $context['plugin_name'] );
+	}
+
+	public function test_single_update_failure_at_install_is_logged_as_warning() {
+		$upgrader               = new Plugin_Upgrader( new WP_Ajax_Upgrader_Skin() );
+		$upgrader->skin->result = new WP_Error( 'remove_old_failed', 'Could not remove the old plugin.' );
+
+		do_action(
+			'upgrader_process_complete',
+			$upgrader,
+			array(
+				'action' => 'update',
+				'type'   => 'plugin',
+				'plugin' => $this->plugin_file,
+			)
+		);
+
+		$row = get_latest_row();
+		$this->assertSame( 'warning', $row['level'] );
+
+		$context = $this->context_to_assoc( get_latest_context() );
+		$this->assertSame( 'plugin_update_failed', $context['_message_key'] );
+		$this->assertSame( 'remove_old_failed', $context['error_code'] );
+	}
+
+	/**
+	 * @dataProvider failed_update_message_keys
+	 */
+	public function test_failed_update_details_show_versions( string $message_key ) {
+		$html = $this->details_html(
+			array(
+				'_message_key'       => $message_key,
+				'plugin_name'        => 'SH Probe Update Plugin',
+				'plugin_version'     => '1.0.0',
+				'plugin_new_version' => '2.0.0',
+			)
+		);
+
+		$this->assertStringContainsString( 'Installed version', $html );
+		$this->assertStringContainsString( '1.0.0', $html );
+		$this->assertStringContainsString( 'Update to', $html );
+		$this->assertStringContainsString( '2.0.0', $html );
+	}
+
+	/**
+	 * @dataProvider failed_update_message_keys
+	 */
+	public function test_failed_update_details_skip_missing_versions( string $message_key ) {
+		$html = $this->details_html(
+			array(
+				'_message_key'   => $message_key,
+				'plugin_name'    => 'SH Probe Update Plugin',
+				'plugin_version' => '1.0.0',
+			)
+		);
+
+		$this->assertStringContainsString( 'Installed version', $html );
+		$this->assertStringNotContainsString( 'Update to', $html );
+
+		$html = $this->details_html(
+			array(
+				'_message_key' => $message_key,
+				'plugin_name'  => 'SH Probe Update Plugin',
+			)
+		);
+
+		$this->assertStringNotContainsString( 'Installed version', $html );
+		$this->assertStringNotContainsString( 'Update to', $html );
+	}
+
+	public function failed_update_message_keys(): array {
+		return array(
+			'single' => array( 'plugin_update_failed' ),
+			'bulk'   => array( 'plugin_bulk_updated_failed' ),
+		);
+	}
+
 	public function filter_filesystem_method() {
 		return 'direct';
 	}
 
 	public function filter_pre_http_request( $preempt, $args, $url ) {
-		if ( $url === self::FAKE_PACKAGE ) {
+		if ( strpos( $url, self::FAKE_PACKAGE ) === 0 ) {
 			return new WP_Error( 'http_request_failed', 'Fake host is unreachable.' );
 		}
 
@@ -318,6 +424,17 @@ class PluginLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 		}
 
 		rmdir( $this->plugin_dir );
+	}
+
+	private function details_html( array $context ): string {
+		$row = (object) array(
+			'logger'  => 'SimplePluginLogger',
+			'level'   => 'warning',
+			'message' => 'Failed to update plugin "{plugin_name}"',
+			'context' => $context,
+		);
+
+		return (string) Simple_History::get_instance()->get_log_row_details_output( $row )->to_html();
 	}
 
 	private function context_to_assoc( array $context ): array {

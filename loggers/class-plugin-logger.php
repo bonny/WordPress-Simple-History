@@ -378,9 +378,14 @@ class Plugin_Logger extends Logger {
 				$plugin_data = get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin_main_file_path, true, false );
 			}
 
+			$plugin_slug = dirname( $plugin_main_file_path );
+
+			// Single file plugins have no folder: dirname() is ".".
+			$plugin_name_fallback = $plugin_slug === '.' ? basename( $plugin_main_file_path ) : $plugin_slug;
+
 			$context = [
-				'plugin_slug'        => dirname( $plugin_main_file_path ),
-				'plugin_name'        => $plugin_data['Name'] ?? '',
+				'plugin_slug'        => $plugin_slug,
+				'plugin_name'        => empty( $plugin_data['Name'] ) ? $plugin_name_fallback : $plugin_data['Name'],
 				'plugin_title'       => $plugin_data['Title'] ?? '',
 				'plugin_description' => $plugin_data['Description'] ?? '',
 				'plugin_author'      => $plugin_data['Author'] ?? '',
@@ -392,7 +397,7 @@ class Plugin_Logger extends Logger {
 			$context = $this->add_update_download_context( $context, $download );
 			$context = $this->add_first_error_context( $context, $this->get_error_from_upgrader_skin( $download['upgrader'] ) );
 
-			$this->info_message(
+			$this->warning_message(
 				'plugin_update_failed',
 				$context
 			);
@@ -409,7 +414,7 @@ class Plugin_Logger extends Logger {
 	 */
 	private function add_update_download_context( $context, $download ) {
 		if ( empty( $context['plugin_update_info_package'] ) && $download['package'] !== '' ) {
-			$context['plugin_update_info_package'] = $download['package'];
+			$context['plugin_update_info_package'] = $this->get_package_url_without_secrets( $download['package'] );
 		}
 
 		if ( $download['new_version'] !== '' ) {
@@ -417,6 +422,42 @@ class Plugin_Logger extends Logger {
 		}
 
 		return $context;
+	}
+
+	/**
+	 * Remove the parts of a package URL that can hold secrets before it is logged.
+	 *
+	 * Premium plugins often put a license key or a signed token in the query string
+	 * of their download URL, and user:password can be in the authority part.
+	 * Keeps scheme, host, port and path. A local file path is returned without query too.
+	 *
+	 * @param string $package Package URL or file path.
+	 * @return string
+	 */
+	private function get_package_url_without_secrets( $package ) {
+		$package = (string) $package;
+		$parts   = wp_parse_url( $package );
+
+		if ( ! is_array( $parts ) ) {
+			// Unparsable: keep what is before any query string or fragment.
+			return (string) preg_replace( '/[?#].*$/s', '', $package );
+		}
+
+		$url = '';
+
+		if ( isset( $parts['scheme'] ) ) {
+			$url .= $parts['scheme'] . '://';
+		}
+
+		if ( isset( $parts['host'] ) ) {
+			$url .= $parts['host'];
+		}
+
+		if ( isset( $parts['port'] ) ) {
+			$url .= ':' . $parts['port'];
+		}
+
+		return $url . ( $parts['path'] ?? '' );
 	}
 
 	/**
@@ -1072,7 +1113,7 @@ class Plugin_Logger extends Logger {
 
 			// https://downloads.wordpress.org/plugin/autoptimize.1.9.1.zip.
 			if ( isset( $plugin_update_info->package ) ) {
-				$context['plugin_update_info_package'] = $plugin_update_info->package;
+				$context['plugin_update_info_package'] = $this->get_package_url_without_secrets( $plugin_update_info->package );
 			}
 
 			// Upgrade notice from WordPress.org, e.g. "Version X contains security fixes...".
@@ -1101,7 +1142,7 @@ class Plugin_Logger extends Logger {
 			// Add rollback context if rollback will occur.
 			$context = $this->add_rollback_context( $context, $arr_data['plugin'] );
 
-			$this->info_message(
+			$this->warning_message(
 				'plugin_update_failed',
 				$context
 			);
@@ -1208,7 +1249,7 @@ class Plugin_Logger extends Logger {
 
 				// https://downloads.wordpress.org/plugin/autoptimize.1.9.1.zip.
 				if ( isset( $plugin_update_info->package ) ) {
-					$context['plugin_update_info_package'] = $plugin_update_info->package;
+					$context['plugin_update_info_package'] = $this->get_package_url_without_secrets( $plugin_update_info->package );
 				}
 
 				// Upgrade notice from WordPress.org, e.g. "Version X contains security fixes...".
@@ -1588,6 +1629,9 @@ class Plugin_Logger extends Logger {
 			case 'plugin_downgraded':
 			case 'plugin_reinstalled':
 				return $this->get_plugin_updated_details_group( $context );
+			case 'plugin_update_failed':
+			case 'plugin_bulk_updated_failed':
+				return $this->get_plugin_update_failed_details_group( $context );
 			case 'plugin_activated':
 			case 'plugin_deactivated':
 				return '';
@@ -1813,6 +1857,35 @@ class Plugin_Logger extends Logger {
 			$group->add_item(
 				( new Event_Details_Item( $key, $label ) )->set_new_value( $value )
 			);
+		}
+
+		return $group;
+	}
+
+	/**
+	 * Get event details for a failed plugin update: the installed version
+	 * and the version it failed to update to, when the context has them.
+	 *
+	 * @param array $context Log context.
+	 * @return Event_Details_Group|string
+	 */
+	private function get_plugin_update_failed_details_group( $context ) {
+		$group = new Event_Details_Group();
+
+		if ( ! empty( $context['plugin_version'] ) ) {
+			$group->add_item(
+				new Event_Details_Item( 'plugin_version', _x( 'Installed version', 'plugin logger: failed update details', 'simple-history' ) )
+			);
+		}
+
+		if ( ! empty( $context['plugin_new_version'] ) ) {
+			$group->add_item(
+				new Event_Details_Item( 'plugin_new_version', _x( 'Update to', 'plugin logger: failed update details', 'simple-history' ) )
+			);
+		}
+
+		if ( empty( $group->items ) ) {
+			return '';
 		}
 
 		return $group;
