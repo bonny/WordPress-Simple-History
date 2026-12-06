@@ -462,7 +462,7 @@ class Simple_History_Updates extends Service {
 		$new_features = [
 			__( 'Tools → Erase Personal Data now also removes personal details, like email and IP addresses, from the log. The events themselves are kept.', 'simple-history' ),
 			__( 'Changes to user roles and capabilities are logged, with the capabilities that were added or removed.', 'simple-history' ),
-			__( 'Post and page events have a "Find events for this page" item in their ⋯ menu.', 'simple-history' ),
+			__( 'The ⋯ menu on post and page events can now find every event for that post or page.', 'simple-history' ),
 		];
 
 		$release_link = 'https://simple-history.com/2026/simple-history-5-38-0-released/';
