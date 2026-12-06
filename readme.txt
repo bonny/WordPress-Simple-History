@@ -278,6 +278,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Fixed**
 
 -   Changes to the administration email address in Settings → General are now logged, including the confirmation and the cancel.
+-   Role changes made through the REST API, for example from apps and integrations, are now logged with the right roles.
 
 ### 5.37.1 (December 2026)
 
