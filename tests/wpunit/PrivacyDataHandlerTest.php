@@ -1445,6 +1445,64 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * When the erase_enabled filter returns false, nothing is changed and
+	 * WordPress is told the data was kept.
+	 */
+	public function test_erase_enabled_filter_keeps_the_log() {
+		$login   = 'hold-' . uniqid();
+		$email   = $login . '@example.com';
+		$user_id = $this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $login, 'user_email' => $email ) );
+		$own_id  = $this->log_event_as_user( $user_id, 'Held event' );
+
+		$guest_email    = 'holdguest-' . uniqid() . '@example.com';
+		$guest_event_id = $this->log_comment_event( 0, 'Held Guest', $guest_email, '203.0.113.x' );
+
+		$seen = array();
+		$hold = static function ( $enabled, $email_address, $user ) use ( &$seen ) {
+			$seen[] = array( $email_address, $user instanceof WP_User ? $user->ID : null );
+			return false;
+		};
+		add_filter( 'simple_history/privacy/erase_enabled', $hold, 10, 3 );
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$result  = $service->erase_user_data( $email, 1 );
+		$guest   = $service->erase_user_data( $guest_email, 1 );
+
+		remove_filter( 'simple_history/privacy/erase_enabled', $hold, 10 );
+
+		$expected = array(
+			'items_removed'  => false,
+			'items_retained' => true,
+			'messages'       => array( 'Simple History kept its log entries for this person unchanged.' ),
+			'done'           => true,
+		);
+		$this->assertSame( $expected, $result );
+		$this->assertSame( $expected, $guest );
+		$this->assertSame( array( array( $email, $user_id ), array( $guest_email, null ) ), $seen );
+
+		$context = $this->read_context( $own_id );
+		$this->assertSame( (string) $user_id, $context['_user_id'] );
+		$this->assertSame( '203.0.113.45', $context['_server_remote_addr'] );
+		$this->assertSame( $guest_email, $this->read_context( $guest_event_id )['comment_author_email'] );
+		$this->assertLessThan( $guest_event_id, $this->get_latest_event_id_by_message( 'Removed personal details from the log for a personal data erasure request' ), 'No summary event is logged.' );
+	}
+
+	/**
+	 * The Compliance section says an erasure can't be undone.
+	 */
+	public function test_compliance_section_warns_erasure_cannot_be_undone() {
+		$service = Simple_History::get_instance()->get_service( \Simple_History\Services\Privacy_Settings_Page::class );
+
+		ob_start();
+		$service->render_compliance_section();
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'can&#039;t be undone', $output );
+		$this->assertStringContainsString( 'export it first', $output );
+		$this->assertStringNotContainsString( 'anonymi', strtolower( $output ) );
+	}
+
+	/**
 	 * Helper: log a Privacy logger event naming a request email.
 	 *
 	 * @param int    $actor_id Initiator user id.

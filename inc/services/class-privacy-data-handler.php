@@ -764,6 +764,26 @@ class Privacy_Data_Handler extends Service {
 	public function erase_user_data( $email_address, $page = 1 ) {
 		$user = $this->get_requester_user( $email_address );
 
+		/**
+		 * Filters whether Simple History removes anything from the log for a
+		 * personal data erasure request. Return false to keep the log as it
+		 * is, for example when it must be kept as evidence.
+		 *
+		 * @since 5.38.0
+		 *
+		 * @param bool          $enabled       Whether to erase. Default true.
+		 * @param string        $email_address Email from the privacy request.
+		 * @param \WP_User|null $user          The person's account, or null if they have none.
+		 */
+		if ( ! apply_filters( 'simple_history/privacy/erase_enabled', true, $email_address, $user ) ) {
+			return array(
+				'items_removed'  => false,
+				'items_retained' => true,
+				'messages'       => array( __( 'Simple History kept its log entries for this person unchanged.', 'simple-history' ) ),
+				'done'           => true,
+			);
+		}
+
 		$own_count   = 0;
 		$other_count = 0;
 		$done        = true;
