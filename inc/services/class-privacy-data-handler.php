@@ -53,6 +53,14 @@ class Privacy_Data_Handler extends Service {
 	private const PRIVACY_LOGGER_SLUG = 'SH_Privacy_Logger';
 
 	/**
+	 * Value stored in place of a removed detail that the event's message
+	 * uses as a placeholder. Fixed and untranslated, since it is stored data.
+	 *
+	 * @var string
+	 */
+	private const REMOVED_MARKER = '[removed]';
+
+	/**
 	 * Values shorter than this are never removed by the value sweep, so a
 	 * short name like "Al" doesn't wipe unrelated values.
 	 *
@@ -1259,7 +1267,13 @@ class Privacy_Data_Handler extends Service {
 	}
 
 	/**
-	 * Delete the given context keys from one event, in one query.
+	 * Remove the given context keys from one event.
+	 *
+	 * A key used as a `{placeholder}` in the event's stored message gets the
+	 * value `[removed]` instead of being deleted, so the message doesn't show
+	 * a raw `{edited_user_login}`. The marker is not translated: stored data
+	 * must not depend on the locale at erase time. Other keys are deleted in
+	 * one query.
 	 *
 	 * @param int      $history_id Event id.
 	 * @param string[] $keys       Context keys.
@@ -1268,14 +1282,50 @@ class Privacy_Data_Handler extends Service {
 	private function delete_context_keys( $history_id, $keys ) {
 		global $wpdb;
 
-		$keys = array_values( array_unique( $keys ) );
+		$keys = array_values( array_unique( array_map( 'strval', $keys ) ) );
 
 		if ( empty( $keys ) ) {
 			return;
 		}
 
-		$contexts_table   = \Simple_History\Simple_History::get_instance()->get_contexts_table_name();
-		$key_placeholders = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		$simple_history = \Simple_History\Simple_History::get_instance();
+		$contexts_table = $simple_history->get_contexts_table_name();
+		$events_table   = $simple_history->get_events_table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$message = (string) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT message FROM {$events_table} WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$history_id
+			)
+		);
+
+		$delete = array();
+
+		foreach ( $keys as $key ) {
+			if ( strpos( $message, '{' . $key . '}' ) === false ) {
+				$delete[] = $key;
+				continue;
+			}
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->update(
+				$contexts_table,
+				array( 'value' => self::REMOVED_MARKER ),
+				array(
+					'history_id' => $history_id,
+					'key'        => $key,
+				),
+				array( '%s' ),
+				array( '%d', '%s' )
+			);
+		}
+
+		if ( empty( $delete ) ) {
+			return;
+		}
+
+		$key_placeholders = implode( ', ', array_fill( 0, count( $delete ), '%s' ) );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->query(
@@ -1283,7 +1333,7 @@ class Privacy_Data_Handler extends Service {
 			$wpdb->prepare(
 				"DELETE FROM {$contexts_table} WHERE history_id = %d AND `key` IN ( {$key_placeholders} )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 				$history_id,
-				...$keys
+				...$delete
 			)
 		);
 	}

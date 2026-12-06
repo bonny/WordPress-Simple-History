@@ -1111,11 +1111,13 @@ class User_Logger extends Logger {
 				$output = esc_html__( 'Logged in using two-factor authentication', 'simple-history' );
 			}
 		} elseif ( $context['_message_key'] === 'user_updated_profile' ) {
-			$wp_user = get_user_by( 'id', $context['edited_user_id'] );
+			// The id can be missing: a personal data erasure removes it.
+			$edited_user_id = $context['edited_user_id'] ?? 0;
+			$wp_user        = get_user_by( 'id', $edited_user_id );
 
 			// If edited_user_id and _user_id is the same then a user edited their own profile
 			// Note: it's not the same thing as the currently logged in user (but.. it can be!).
-			if ( ! empty( $context['_user_id'] ) && $context['edited_user_id'] === $context['_user_id'] ) {
+			if ( ! empty( $context['_user_id'] ) && $edited_user_id === $context['_user_id'] ) {
 				if ( $wp_user ) {
 					$context['edit_profile_link'] = get_edit_user_link( $wp_user->ID );
 
@@ -1143,7 +1145,7 @@ class User_Logger extends Logger {
 			}
 		} elseif ( $context['_message_key'] === 'user_created' ) {
 			// A user was created. Create link of username that goes to user profile.
-			$wp_user     = get_user_by( 'id', $context['created_user_id'] );
+			$wp_user     = get_user_by( 'id', $context['created_user_id'] ?? 0 );
 			$is_imported = isset( $context[ Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] );
 
 			// A user can be created without a role, for example over the REST

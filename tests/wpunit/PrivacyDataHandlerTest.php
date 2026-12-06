@@ -1246,9 +1246,10 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertTrue( $result['items_removed'] );
 		$this->assertTrue( $result['items_retained'] );
 
+		// Both are placeholders in the message, so they hold a marker.
 		$own = $this->read_context( $own_event_id );
-		$this->assertArrayNotHasKey( 'comment_author_email', $own );
-		$this->assertArrayNotHasKey( 'comment_author', $own );
+		$this->assertSame( '[removed]', $own['comment_author_email'] );
+		$this->assertSame( '[removed]', $own['comment_author'] );
 		$this->assertArrayNotHasKey( 'comment_author_url', $own );
 		$this->assertArrayNotHasKey( 'server_http_user_agent', $own );
 		$this->assertSame( '0.0.0.x', $own['comment_author_IP'] );
@@ -1256,8 +1257,8 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( 'A comment', $own['comment_content'] );
 
 		$moderated = $this->read_context( $moderated_event_id );
-		$this->assertArrayNotHasKey( 'comment_author_email', $moderated );
-		$this->assertArrayNotHasKey( 'comment_author', $moderated );
+		$this->assertSame( '[removed]', $moderated['comment_author_email'] );
+		$this->assertSame( '[removed]', $moderated['comment_author'] );
 		$this->assertSame( '0.0.0.x', $moderated['comment_author_IP'] );
 		$this->assertSame( '192.0.2.x', $moderated['_server_remote_addr'], 'The admin\'s IP address stays.' );
 		$this->assertSame( 'Mozilla/5.0 (Agent ' . $admin_id . ')', $moderated['server_http_user_agent'] );
@@ -1292,7 +1293,7 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$service->erase_user_data( $email, 1 );
 
 		$context = $this->read_context( $event_id );
-		$this->assertArrayNotHasKey( 'failed_username', $context );
+		$this->assertSame( '[removed]', $context['failed_username'] );
 		$this->assertArrayNotHasKey( 'server_http_user_agent', $context );
 		$this->assertSame( '0.0.0.x', $context['_server_remote_addr'] );
 	}
@@ -1385,9 +1386,80 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 
 		$edit = $this->read_context( $edit_event_id );
 		$this->assertArrayNotHasKey( 'edited_user_email', $edit );
-		$this->assertArrayNotHasKey( 'edited_user_login', $edit );
+		$this->assertSame( '[removed]', $edit['edited_user_login'] );
 		$this->assertArrayNotHasKey( 'edited_user_id', $edit );
-		$this->assertArrayNotHasKey( 'user_login_to', $this->read_context( $login_only_event_id ) );
+		$this->assertSame( '[removed]', $this->read_context( $login_only_event_id )['user_login_to'] );
+	}
+
+	/**
+	 * A removed detail used as a placeholder in the message is stored as
+	 * "[removed]", so the rendered message never shows a raw "{key}". Keys
+	 * not in the message are deleted.
+	 */
+	public function test_erase_keeps_placeholders_readable() {
+		$login   = 'placeholder-' . uniqid();
+		$email   = $login . '@example.com';
+		$user_id = $this->factory->user->create( array( 'role' => 'administrator', 'user_login' => $login, 'user_email' => $email, 'display_name' => 'Placeholder Person' ) );
+
+		// The user edits their own profile; the User logger logs it with
+		// "{edited_user_login}" and "{edited_user_email}" in the message.
+		// rest_do_request() doesn't define REST_REQUEST in the test environment.
+		wp_set_current_user( $user_id );
+		add_filter( 'simple_history/is_rest_request', '__return_true' );
+		$request = new WP_REST_Request( 'POST', "/wp/v2/users/{$user_id}" );
+		$request->set_param( 'name', 'Placeholder Renamed' );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		remove_filter( 'simple_history/is_rest_request', '__return_true' );
+		$profile_event_id = $this->get_latest_event_id_by_context( 'edited_user_login', $login );
+		$this->assertGreaterThan( 0, $profile_event_id, 'The profile edit must be logged.' );
+
+		// A guest comment whose message uses {comment_author}.
+		$guest_email    = 'placeguest-' . uniqid() . '@example.com';
+		$guest_name     = 'Guest Placeholder ' . uniqid();
+		$guest_event_id = $this->log_comment_event( 0, $guest_name, $guest_email, '203.0.113.x' );
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$service->erase_user_data( $email, 1 );
+		$service->erase_user_data( $guest_email, 1 );
+
+		foreach ( array( $profile_event_id, $guest_event_id ) as $event_id ) {
+			$row     = $this->get_row( $event_id );
+			$message = wp_strip_all_tags( Simple_History::get_instance()->get_log_row_plain_text_output( $row ) );
+
+			$this->assertStringNotContainsString( '{', $message, 'No raw placeholder in: ' . $message );
+			$this->assertStringContainsString( '[removed]', $message );
+			$this->assertStringNotContainsString( $login, $message );
+			$this->assertStringNotContainsString( $guest_name, $message );
+			$this->assertStringNotContainsString( $guest_email, $message );
+		}
+
+		$profile = $this->read_context( $profile_event_id );
+		$this->assertStringNotContainsString( $login, implode( ' ', $profile ) );
+		$this->assertStringNotContainsString( $email, implode( ' ', $profile ) );
+
+		$guest = $this->read_context( $guest_event_id );
+		$this->assertSame( '[removed]', $guest['comment_author'] );
+		$this->assertArrayNotHasKey( 'comment_author_url', $guest, 'Keys not in the message are deleted.' );
+	}
+
+	/**
+	 * Helper: load one event as a Log_Query row.
+	 *
+	 * @param int $event_id Event id.
+	 * @return object
+	 */
+	private function get_row( $event_id ) {
+		\Simple_History\Helpers::clear_cache();
+
+		$result = ( new \Simple_History\Log_Query() )->query(
+			array(
+				'post__in'                   => array( $event_id ),
+				'ungrouped'                  => true,
+				'ignore_logger_capabilities' => true,
+			)
+		);
+
+		return $result['log_rows'][0];
 	}
 
 	/**
