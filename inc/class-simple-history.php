@@ -1014,7 +1014,7 @@ class Simple_History {
 	 *
 	 * Shown in the event's actions (⋯) menu, e.g. "Find events for this page".
 	 *
-	 * @since 5.37.2
+	 * @since 5.38.0
 	 *
 	 * @param object $row Log row object.
 	 * @return array{url: string, label: string}|null
@@ -1030,7 +1030,7 @@ class Simple_History {
 		 * One link per event by design: it is a single item in the event's
 		 * actions (⋯) menu.
 		 *
-		 * @since 5.37.2
+		 * @since 5.38.0
 		 *
 		 * @param array|null $link Array with 'url' and 'label', or null for no link.
 		 * @param object     $row  Log row object.

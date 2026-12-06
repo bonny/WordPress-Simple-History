@@ -929,7 +929,7 @@ abstract class Logger {
 	 * are about one object the log can be filtered on. Runs for every event
 	 * in the list, so build it from the context without database lookups.
 	 *
-	 * @since 5.37.2
+	 * @since 5.38.0
 	 *
 	 * @param object $row Log row object.
 	 * @return array{url: string, label: string}|null Link with url and label, or null for no link.

@@ -4,7 +4,7 @@ Contributors: eskapism, wpsimplehistory
 Donate link: https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_donate_link
 Tags: history, audit log, event log, user tracking, activity
 Tested up to: 7.1
-Stable tag: 5.37.1
+Stable tag: 5.38.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -269,17 +269,20 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 > Experimental entries are gated behind the "Experimental features" checkbox under Simple History → Settings. Tick it to try them, then share feedback so we know what to ship for everyone.
 
-### Unreleased
+### 5.38.0 (December 2026)
+
+Changes to user roles and capabilities are now logged on every site, and erasing a person's data also anonymizes their entries in the log. Also new: find every event for a page from its menu, and failed plugin updates are logged as failed.
+[Screenshots and details in the release post](https://simple-history.com/2026/simple-history-5-38-0-released/)
 
 **Added**
 
--   "Find events for this page" in the actions menu of post and page events.
+-   **Role and capability logging**: roles created, renamed and deleted, and capabilities added or removed, including which plugin made the change. This was an experimental feature before.
+-   **Personal data erasure**: Tools → Erase Personal Data now anonymizes the person's entries in the log, and personal data exports include activity about the person by others. Both were experimental features before.
+-   **Find events for this page** in the actions menu of post and page events.
 -   Experimental — Option on your profile screen to open Simple History instead of the Dashboard after you log in.
 
 **Changed**
 
--   Changes to user roles and capabilities are now logged for everyone, including which plugin made the change. This was an experimental feature before.
--   Tools → Erase Personal Data now anonymizes the person's entries in the log, and personal data exports include activity about the person by others. Both were experimental features before.
 -   AI agents can read the event log through the WordPress Abilities API when you turn on the new "Let AI agents read the event log" setting under Settings → General (WordPress 6.9 and later). It no longer needs experimental features, so if you used it before, turn the setting on.
 -   Site Health events for a resolved issue now show what the issue was.
 -   Searching the log for a page's title also finds events for its child pages.
