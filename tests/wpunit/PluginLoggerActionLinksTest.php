@@ -12,7 +12,7 @@ use Simple_History\Loggers\Plugin_Logger;
  * Covers:
  * - GitHub-hosted plugins get a nonce-wrapped thickbox link to the GitHub
  *   info AJAX endpoint.
- * - plugin_updated / plugin_bulk_updated → "Changelog" thickbox.
+ * - plugin_updated / plugin_bulk_updated, and failed updates → "Changelog" thickbox.
  * - plugin_installed / plugin_activated / plugin_deactivated → "Plugin info".
  * - Always include the "All plugins" overview when the viewer has the cap
  *   appropriate for the destination (single-site: activate_plugins;
@@ -70,6 +70,38 @@ class PluginLoggerActionLinksTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertStringContainsString( 'plugin-install.php', $changelog['url'] );
 		$this->assertStringContainsString( 'section=changelog', $changelog['url'] );
 		$this->assertStringContainsString( 'plugin=akismet', $changelog['url'] );
+	}
+
+	/**
+	 * Failed bulk updates were logged as plugin_bulk_updated before issue 420
+	 * and showed Changelog then. Logging them as failed must not lose the link.
+	 *
+	 * @dataProvider failed_update_message_keys
+	 */
+	public function test_failed_update_shows_changelog_and_error_message_link( $message_key ) {
+		$row = $this->build_row( [
+			'_message_key'  => $message_key,
+			'plugin_slug'   => 'akismet',
+			'error_code'    => 'download_failed',
+			'error_message' => 'Download failed.',
+		] );
+
+		$links     = $this->logger->get_action_links( $row );
+		$changelog = $this->find_by_label( $links, 'Changelog' );
+
+		$this->assertNotNull( $changelog );
+		$this->assertStringContainsString( 'section=changelog', $changelog['url'] );
+		$this->assertStringContainsString( 'plugin=akismet', $changelog['url'] );
+		$this->assertContains( 'All plugins', wp_list_pluck( $links, 'label' ) );
+
+		$this->assertSame( 'Show error message', $this->logger->event_has_more_details( $row ) );
+	}
+
+	public function failed_update_message_keys() {
+		return [
+			'single' => [ 'plugin_update_failed' ],
+			'bulk'   => [ 'plugin_bulk_updated_failed' ],
+		];
 	}
 
 	public function test_plugin_activated_shows_plugin_info_and_overview() {
