@@ -802,8 +802,7 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 
 		$legacy_output = html_entity_decode( $this->logger->get_log_row_plain_text_output( $legacy_row ), ENT_QUOTES );
 
-		$this->assertStringContainsString( 'Basic Reader', $new_output );
-		$this->assertStringContainsString( $old_name, $new_output );
+		$this->assertSame( 'Renamed role "' . $old_name . '" to "Basic Reader" (subscriber)', $new_output );
 		$this->assertSame( $new_output, $legacy_output );
 	}
 

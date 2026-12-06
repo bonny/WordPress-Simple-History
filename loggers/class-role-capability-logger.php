@@ -159,7 +159,7 @@ class Role_Capability_Logger extends Logger {
 					'simple-history'
 				),
 				'role_display_name_changed' => _x(
-					'Changed display name for role "{role_slug}" from "{role_name_prev}" to "{role_name}"',
+					'Renamed role "{role_name_prev}" to "{role_name}" ({role_slug})',
 					'Role logger: role display name changed',
 					'simple-history'
 				),
