@@ -9,11 +9,12 @@ use function Simple_History\tests\get_latest_row;
 use function Simple_History\tests\get_latest_context;
 
 /**
- * Post_Logger names the parent of child posts in hierarchical post types.
+ * Post_Logger stores the parent of child posts in hierarchical post types.
  *
  * Sites often have many child pages with the same title, like a "Bilder"
- * page under every accommodation. The events for those pages read the same
- * unless the parent is named: `Updated page "Bilder" (in "Villa Solsidan")`.
+ * page under every accommodation. The parent's id and title are stored in the
+ * context (the message is unchanged), and a search for the parent's title
+ * finds the child page events.
  *
  * Run with:
  * docker compose run --rm php-cli vendor/bin/codecept run wpunit PostLoggerParentTitleTest
@@ -42,7 +43,7 @@ class PostLoggerParentTitleTest extends \Codeception\TestCase\WPTestCase {
 		parent::tearDown();
 	}
 
-	public function test_child_page_update_stores_and_shows_parent_title() {
+	public function test_child_page_update_stores_parent_and_keeps_message() {
 		$parent_id = $this->factory->post->create( [ 'post_type' => 'page', 'post_title' => 'Villa Solsidan' ] );
 		$child_id  = $this->factory->post->create(
 			[
@@ -60,31 +61,14 @@ class PostLoggerParentTitleTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( (string) $parent_id, $context['post_parent_id'] );
 		$this->assertSame( 'Villa Solsidan', $context['post_parent_title'] );
 
-		$this->assertSame(
-			'Updated page "Bilder" (in "Villa Solsidan")',
-			wp_strip_all_tags( $this->render_latest_row() )
-		);
-	}
-
-	public function test_child_page_message_keeps_the_edit_link() {
-		$parent_id = $this->factory->post->create( [ 'post_type' => 'page', 'post_title' => 'Villa Solsidan' ] );
-		$child_id  = $this->factory->post->create(
-			[
-				'post_type'   => 'page',
-				'post_title'  => 'Bilder',
-				'post_parent' => $parent_id,
-			]
-		);
-
-		wp_update_post( [ 'ID' => $child_id, 'post_content' => 'New pictures.' ] );
-
+		// The parent is stored only; the message reads as for any page.
 		$output = $this->render_latest_row();
 
-		$this->assertStringContainsString( 'post.php?post=' . $child_id, $output, 'Title still links to the child page' );
-		$this->assertStringContainsString( '</a> (in "Villa Solsidan")', $output, 'Parent is plain text after the link' );
+		$this->assertSame( 'Updated page "Bilder"', wp_strip_all_tags( $output ) );
+		$this->assertStringContainsString( 'post.php?post=' . $child_id, $output );
 	}
 
-	public function test_child_page_trash_and_delete_show_parent_title() {
+	public function test_child_page_trash_restore_and_delete_store_parent() {
 		$parent_id = $this->factory->post->create( [ 'post_type' => 'page', 'post_title' => 'Stuga Havsbris' ] );
 		$child_id  = $this->factory->post->create(
 			[
@@ -96,44 +80,22 @@ class PostLoggerParentTitleTest extends \Codeception\TestCase\WPTestCase {
 
 		wp_trash_post( $child_id );
 
-		$this->assertSame(
-			'Moved page "Bilder" (in "Stuga Havsbris") to the trash',
-			wp_strip_all_tags( $this->render_latest_row() )
-		);
+		$this->assertSame( 'Stuga Havsbris', $this->get_latest_context_map()['post_parent_title'] );
+		$this->assertSame( 'Moved page "Bilder" to the trash', wp_strip_all_tags( $this->render_latest_row() ) );
 
 		// Untrashing also logs a status change after the restore, so look up
 		// the restore event by its message key.
 		wp_untrash_post( $child_id );
 
-		$this->assertSame(
-			'Restored page "Bilder" (in "Stuga Havsbris") from trash',
-			wp_strip_all_tags( $this->render_latest_event_with_key( 'post_restored' ) )
-		);
+		$restored = $this->get_latest_event_with_key( 'post_restored' );
+
+		$this->assertSame( 'Stuga Havsbris', $restored->context['post_parent_title'] );
+		$this->assertSame( 'Restored page "Bilder" from trash', $this->logger->get_log_row_plain_text_output( $restored ) );
 
 		wp_delete_post( $child_id, true );
 
-		$this->assertSame(
-			'Deleted page "Bilder" (in "Stuga Havsbris")',
-			wp_strip_all_tags( $this->render_latest_row() )
-		);
-	}
-
-	public function test_parent_title_is_escaped() {
-		$parent_id = $this->factory->post->create( [ 'post_type' => 'page', 'post_title' => 'Villa <b>Solsidan</b>' ] );
-		$child_id  = $this->factory->post->create(
-			[
-				'post_type'   => 'page',
-				'post_title'  => 'Bilder',
-				'post_parent' => $parent_id,
-			]
-		);
-
-		wp_update_post( [ 'ID' => $child_id, 'post_content' => 'New pictures.' ] );
-
-		$output = $this->render_latest_row();
-
-		$this->assertStringNotContainsString( '<b>', $output );
-		$this->assertStringContainsString( '&lt;b&gt;Solsidan&lt;/b&gt;', $output );
+		$this->assertSame( 'Stuga Havsbris', $this->get_latest_context_map()['post_parent_title'] );
+		$this->assertSame( 'Deleted page "Bilder"', wp_strip_all_tags( $this->render_latest_row() ) );
 	}
 
 	public function test_top_level_page_is_unchanged() {
@@ -148,41 +110,6 @@ class PostLoggerParentTitleTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertArrayNotHasKey( 'post_parent_title', $context );
 
 		$this->assertSame( 'Updated page "Villa Solsidan"', wp_strip_all_tags( $this->render_latest_row() ) );
-	}
-
-	public function test_old_event_without_parent_key_renders_as_before() {
-		$parent_id = $this->factory->post->create( [ 'post_type' => 'page', 'post_title' => 'Villa Solsidan' ] );
-		$child_id  = $this->factory->post->create(
-			[
-				'post_type'   => 'page',
-				'post_title'  => 'Bilder',
-				'post_parent' => $parent_id,
-			]
-		);
-
-		// An event logged before the parent was stored: same page, no parent keys.
-		$row = (object) [
-			'logger'  => 'SimplePostLogger',
-			'message' => $this->logger->get_info()['messages']['post_updated'],
-			'context' => [
-				'_message_key' => 'post_updated',
-				'post_id'      => (string) $child_id,
-				'post_type'    => 'page',
-				'post_title'   => 'Bilder',
-			],
-		];
-
-		$output = $this->logger->get_log_row_plain_text_output( $row );
-
-		$this->assertSame( 'Updated page "Bilder"', wp_strip_all_tags( $output ) );
-		$this->assertStringContainsString( 'post.php?post=' . $child_id, $output );
-
-		// Deleted post: the stored message is used as is.
-		$row->context['_message_key'] = 'post_deleted';
-		$row->context['post_id']      = '999999';
-		$row->message                 = $this->logger->get_info()['messages']['post_deleted'];
-
-		$this->assertSame( 'Deleted page "Bilder"', $this->logger->get_log_row_plain_text_output( $row ) );
 	}
 
 	public function test_non_hierarchical_post_type_is_unaffected() {
@@ -235,12 +162,12 @@ class PostLoggerParentTitleTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * Render the latest event that has the given message key.
+	 * Latest event that has the given message key, with its context as a map.
 	 *
 	 * @param string $message_key Message key.
-	 * @return string
+	 * @return object
 	 */
-	private function render_latest_event_with_key( $message_key ) {
+	private function get_latest_event_with_key( $message_key ) {
 		global $wpdb;
 
 		$events_table   = $this->sh->get_events_table_name();
@@ -264,7 +191,7 @@ class PostLoggerParentTitleTest extends \Codeception\TestCase\WPTestCase {
 
 		$row->context = array_column( $context_rows, 'value', 'key' );
 
-		return $this->logger->get_log_row_plain_text_output( $row );
+		return $row;
 	}
 
 	/**

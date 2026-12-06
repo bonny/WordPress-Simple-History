@@ -118,7 +118,8 @@ class Post_Logger extends Logger {
 				'page_set_as_posts_page'     => __( 'Set {post_type} "{post_title}" as the posts page', 'simple-history' ),
 				'page_removed_as_posts_page' => __( 'Removed {post_type} "{post_title}" as the posts page', 'simple-history' ),
 			),
-			// Shown in the message of child posts, see get_message_with_parent().
+			// Stored for child posts, see add_post_parent_to_context(), so searching
+			// for a parent's title also finds the events of its child pages.
 			'searchable_context_keys' => array( 'post_parent_title' ),
 			'labels'                  => array(
 				'search' => array(
@@ -1222,42 +1223,6 @@ class Post_Logger extends Logger {
 	}
 
 	/**
-	 * Get the message template that also names the parent post.
-	 *
-	 * Used for events whose context has post_parent_title. Old events don't
-	 * have that key and keep their original message.
-	 *
-	 * @since 5.37.2
-	 *
-	 * @param string $message_key Message key of the event.
-	 * @param bool   $with_link   Whether the post title links to the edit screen.
-	 * @return string|null Message template, or null if the message key has no parent variant.
-	 */
-	protected function get_message_with_parent( $message_key, $with_link ) {
-		if ( $with_link ) {
-			$messages = [
-				'post_created' => __( 'Created {post_type} <a href="{edit_link}">"{post_title}"</a> (in "{post_parent_title}")', 'simple-history' ),
-				'post_updated' => __( 'Updated {post_type} <a href="{edit_link}">"{post_title}"</a> (in "{post_parent_title}")', 'simple-history' ),
-				'post_trashed' => __( 'Moved {post_type} <a href="{edit_link}">"{post_title}"</a> (in "{post_parent_title}") to the trash', 'simple-history' ),
-			];
-
-			if ( isset( $messages[ $message_key ] ) ) {
-				return $messages[ $message_key ];
-			}
-		}
-
-		$messages = [
-			'post_created'  => __( 'Created {post_type} "{post_title}" (in "{post_parent_title}")', 'simple-history' ),
-			'post_updated'  => __( 'Updated {post_type} "{post_title}" (in "{post_parent_title}")', 'simple-history' ),
-			'post_restored' => __( 'Restored {post_type} "{post_title}" (in "{post_parent_title}") from trash', 'simple-history' ),
-			'post_deleted'  => __( 'Deleted {post_type} "{post_title}" (in "{post_parent_title}")', 'simple-history' ),
-			'post_trashed'  => __( 'Moved {post_type} "{post_title}" (in "{post_parent_title}") to the trash', 'simple-history' ),
-		];
-
-		return $messages[ $message_key ] ?? null;
-	}
-
-	/**
 	 * Get an array of post types that should not be logged by this logger.
 	 *
 	 * @return Array with post type slugs to skip.
@@ -2139,18 +2104,6 @@ class Post_Logger extends Logger {
 			}
 		}
 
-		// Name the parent of child posts, so two child pages with the same
-		// title can be told apart. Events logged before the parent was stored
-		// have no post_parent_title and keep their message.
-		if ( ! empty( $context['post_parent_title'] ) && $message_key ) {
-			$with_link      = $post_is_available && $context['edit_link'];
-			$parent_message = $this->get_message_with_parent( $message_key, (bool) $with_link );
-
-			if ( $parent_message ) {
-				$message = $parent_message;
-			}
-		}
-
 		// For page role messages without edit link, add "replacing" info to the plain message.
 		if ( ! empty( $context['old_post_title'] ) ) {
 			if ( $message_key === 'page_set_as_homepage' && strpos( $message, 'old_post_title' ) === false ) {
@@ -2163,10 +2116,6 @@ class Post_Logger extends Logger {
 		$context['post_type']      = isset( $context['post_type'] ) ? esc_html( $context['post_type'] ) : '';
 		$context['post_title']     = isset( $context['post_title'] ) ? esc_html( $context['post_title'] ) : '';
 		$context['old_post_title'] = isset( $context['old_post_title'] ) ? esc_html( $context['old_post_title'] ) : '';
-
-		if ( isset( $context['post_parent_title'] ) ) {
-			$context['post_parent_title'] = esc_html( $context['post_parent_title'] );
-		}
 
 		return helpers::interpolate( $message, $context, $row );
 	}
