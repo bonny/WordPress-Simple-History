@@ -104,6 +104,7 @@ export const EVENT_FIELDS = [
 	'sticky_appended',
 	'backfilled',
 	'action_links',
+	'object_history_link',
 	'reactions',
 ];
 

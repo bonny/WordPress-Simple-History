@@ -1009,6 +1009,41 @@ class Simple_History {
 	}
 
 	/**
+	 * Get a link to the log filtered to the object a log row is about.
+	 *
+	 * Shown in the event's actions (⋯) menu, e.g. "Show all events for this page".
+	 *
+	 * @since 5.38.0
+	 *
+	 * @param object $row Log row object.
+	 * @return array{url: string, label: string}|null
+	 */
+	public function get_object_history_link( $row ) {
+		$logger = $this->get_instantiated_logger_by_slug( $row->logger );
+
+		$link = $logger === false ? null : $logger->get_object_history_link( $row );
+
+		/**
+		 * Filter the link to the log filtered to the object a log row is about.
+		 *
+		 * @since 5.38.0
+		 *
+		 * @param array|null $link Array with 'url' and 'label', or null for no link.
+		 * @param object     $row  Log row object.
+		 */
+		$link = apply_filters( 'simple_history/get_object_history_link', $link, $row );
+
+		if ( ! is_array( $link ) || empty( $link['url'] ) || empty( $link['label'] ) ) {
+			return null;
+		}
+
+		return [
+			'url'   => (string) $link['url'],
+			'label' => (string) $link['label'],
+		];
+	}
+
+	/**
 	 * Returns the HTML output for a log row, to be used in the GUI/Activity Feed.
 	 * This includes HTML for the header, the sender image, and the details.
 	 *
