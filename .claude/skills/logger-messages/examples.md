@@ -178,52 +178,29 @@ Format: **[Detected/Found] [What]**
 
 ---
 
-## Context Variables Examples
+## Placeholders
 
-### Good Usage with Placeholders
+Messages are `{placeholder}` templates in `get_info()`, filled from the context when the event is shown. Never `sprintf()` a message (see the rules in SKILL.md). Placeholders follow the context key prefix rule.
 
 ```php
-// Clear what the variables represent
-sprintf(
-    __( 'Updated post "%1$s"', 'simple-history' ),
-    $post_title
-);
-
-sprintf(
-    __( 'Changed role from %1$s to %2$s', 'simple-history' ),
-    $old_role,
-    $new_role
-);
-
-sprintf(
-    __( 'Uploaded file "%1$s" (%2$s)', 'simple-history' ),
-    $filename,
-    $filesize
-);
+'messages' => array(
+    /* translators: Keep the placeholder: {post_title} is the post title. */
+    'post_updated'      => __( 'Updated post "{post_title}"', 'simple-history' ),
+    /* translators: Keep the placeholders: {edited_user_login} is the user, {new_role} and {old_role} are roles. */
+    'user_role_updated' => _x( 'Changed role for user "{edited_user_login}" to "{new_role}" from "{old_role}"', 'User updates the role for a user', 'simple-history' ),
+    /* translators: Keep the placeholder: {media_filename} is the file name. */
+    'media_uploaded'    => __( 'Uploaded file "{media_filename}"', 'simple-history' ),
+),
 ```
 
-### Keep It Readable
-
-Even with placeholders, the message structure should be clear:
+Don't name the acting user in the message; the header shows who did it.
 
 ```php
-// Good - clear even without seeing values
-__( 'Activated plugin', 'simple-history' )
+// ❌ Bad - the header already says who
+'user_password_changed' => __( 'User {user_login} changed password for {target_user_login}', 'simple-history' )
 
-// Good - clear what the placeholder represents
-sprintf(
-    __( 'Updated %s from %s to %s', 'simple-history' ),
-    $setting_name,
-    $old_value,
-    $new_value
-)
-
-// Good - specific context included
-sprintf(
-    __( 'User %1$s changed password for %2$s', 'simple-history' ),
-    $admin_username,
-    $target_username
-)
+// ✅ Good
+'user_password_changed' => __( 'Changed password for user "{target_user_login}"', 'simple-history' )
 ```
 
 ---
@@ -381,7 +358,7 @@ For each message you write, ask:
 'user_created' => __( 'Created user', 'simple-history' )
 
 // ✅ Even Better (with specifics)
-'user_created' => __( 'Created user "{username}" with role {role}', 'simple-history' )
+'user_created' => __( 'Created user {created_user_login} with role {created_user_role}', 'simple-history' )
 ```
 
 ### Example 4: System Events
@@ -393,8 +370,11 @@ For each message you write, ask:
 // ✅ Good
 'files_changed' => __( 'Detected file modifications', 'simple-history' )
 
-// ✅ Even Better (with count)
-'files_changed' => __( 'Detected modifications in {count} files', 'simple-history' )
+// ❌ Don't put a raw count before a noun: "Detected modifications in 1 files"
+'files_changed' => __( 'Detected modifications in {files_count} files', 'simple-history' )
+
+// ✅ Better - keep the sentence count-free, list the files in event details
+'files_changed' => __( 'Detected modified files', 'simple-history' )
 ```
 
 ---
