@@ -274,6 +274,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Changed**
 
 -   Site Health events for a resolved issue now show what the issue was.
+-   Searching the log for a page's title also finds events for its child pages.
 
 **Fixed**
 
