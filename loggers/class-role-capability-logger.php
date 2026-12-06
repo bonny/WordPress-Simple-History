@@ -836,9 +836,17 @@ class Role_Capability_Logger extends Logger {
 			&& $cap_count <= self::MAX_CAPS_IN_DETAILS;
 
 		if ( $show_capabilities ) {
+			// Say in the label what happened to the listed capabilities, so a
+			// removed list is not read as the ones the role still has.
+			$caps_labels = [
+				'role_created'      => __( 'Capabilities', 'simple-history' ),
+				'role_caps_added'   => __( 'Added capabilities', 'simple-history' ),
+				'role_caps_removed' => __( 'Removed capabilities', 'simple-history' ),
+			];
+
 			$group->add_item(
 				// Value is set here, because older events store it under another key.
-				( new Event_Details_Item( 'role_capabilities', __( 'Capabilities', 'simple-history' ) ) )
+				( new Event_Details_Item( 'role_capabilities', $caps_labels[ $message_key ] ) )
 					->set_new_value( $context['role_capabilities'] )
 			);
 		}
