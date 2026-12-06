@@ -906,6 +906,20 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 						),
 					),
 				),
+				'object_history_link'        => array(
+					'description' => __( 'Link to the log filtered to the object the event is about, such as a post. Null when the event has none.', 'simple-history' ),
+					'type'        => array( 'object', 'null' ),
+					'readonly'    => true,
+					'properties'  => array(
+						'url'   => array(
+							'type'   => 'string',
+							'format' => 'uri',
+						),
+						'label' => array(
+							'type' => 'string',
+						),
+					),
+				),
 			),
 		);
 
@@ -1585,6 +1599,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 
 		if ( rest_is_field_included( 'action_links', $fields ) ) {
 			$data['action_links'] = $this->simple_history->get_action_links( $item );
+		}
+
+		if ( rest_is_field_included( 'object_history_link', $fields ) ) {
+			$data['object_history_link'] = $this->simple_history->get_object_history_link( $item );
 		}
 
 		// Wrap the data in a response object.

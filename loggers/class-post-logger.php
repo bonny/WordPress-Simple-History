@@ -2227,6 +2227,49 @@ class Post_Logger extends Logger {
 	}
 
 	/**
+	 * Get a link to the log filtered to this event's post.
+	 *
+	 * Works for deleted posts too, since the filter matches on the post id
+	 * stored in the event context, not on the post itself.
+	 *
+	 * @since 5.37.2
+	 *
+	 * @param object $row Log row object.
+	 * @return array{url: string, label: string}|null
+	 */
+	public function get_object_history_link( $row ) {
+		$context = $row->context ?? [];
+		$post_id = (int) ( $context['post_id'] ?? 0 );
+
+		if ( $post_id <= 0 ) {
+			return null;
+		}
+
+		// Read the post type from the context, not the post: this runs for
+		// every event in the list, and the post may be deleted.
+		$post_type = $context['post_type'] ?? '';
+
+		$post_type_obj = $post_type !== '' ? get_post_type_object( $post_type ) : null;
+
+		if ( $post_type_obj ) {
+			$type_label = strtolower( $post_type_obj->labels->singular_name );
+		} elseif ( $post_type !== '' ) {
+			$type_label = $post_type;
+		} else {
+			$type_label = __( 'post', 'simple-history' );
+		}
+
+		return [
+			'url'   => Helpers::get_post_history_url( $post_id ),
+			'label' => sprintf(
+				/* translators: %s: post type singular label, e.g. "page" or "post". */
+				__( 'Find events for this %s', 'simple-history' ),
+				$type_label
+			),
+		];
+	}
+
+	/**
 	 * Get the revision action link for an event.
 	 *
 	 * Two shapes, and the label distinguishes them so neither claims more than
