@@ -15,11 +15,10 @@ use Simple_History\Log_Query;
  * Registers Simple History with WordPress's personal-data privacy tools
  * (Tools → Export/Erase Personal Data).
  *
- * The exporter is always registered and always exports the user's own
- * (initiator) events. Two parts are gated behind experimental features for one
- * release cycle (see the design spec, "Release & lifecycle"): the eraser, and
- * the export of subject events (activity about the user performed by others,
- * which carries the third-party redaction surface).
+ * The exporter includes both the user's own (initiator) events and subject
+ * events (activity about the user performed by others, with third parties'
+ * identities redacted). The eraser anonymizes personal data in the user's own
+ * events and keeps the rows as audit records. Subject events are not erased.
  *
  * @since 5.29.0
  */
@@ -55,16 +54,7 @@ class Privacy_Data_Handler extends Service {
 		// Suggested privacy policy text, under Settings → Privacy → Policy Guide.
 		add_action( 'admin_init', array( $this, 'add_privacy_policy_content' ) );
 
-		// Exporter — always on. Read-only; zero behavioural risk.
 		add_filter( 'wp_privacy_personal_data_exporters', array( $this, 'register_exporter' ) );
-
-		// Eraser — gated behind experimental features for one release cycle.
-		// When off, WordPress's erasure simply skips Simple History (the
-		// pre-feature status quo); there is no half-built behaviour.
-		if ( ! Helpers::experimental_features_is_enabled() ) {
-			return;
-		}
-
 		add_filter( 'wp_privacy_personal_data_erasers', array( $this, 'register_eraser' ) );
 	}
 
@@ -131,9 +121,8 @@ class Privacy_Data_Handler extends Service {
 
 	/**
 	 * Export one page of the user's activity-log data: events they initiated
-	 * (full detail, always on) plus — when experimental features are enabled —
-	 * events where they are the subject of someone else's action (third-party
-	 * identity redacted, per GDPR Art. 15(4)).
+	 * (full detail) plus events where they are the subject of someone else's
+	 * action (third-party identity redacted, per GDPR Art. 15(4)).
 	 *
 	 * @param string $email_address Email from the privacy request.
 	 * @param int    $page          1-based page number.
@@ -200,20 +189,8 @@ class Privacy_Data_Handler extends Service {
 		$union  = "SELECT history_id, 1 AS is_init FROM {$contexts_table} WHERE `key` = %s AND value = %s";
 		$params = array( '_user_id', (string) $user->ID );
 
-		// Subject arm(s): events performed on the user (is_init = 0).
-		//
-		// Subject events (activity ABOUT the user, performed by others) are matched
-		// only when experimental features are enabled. Initiator events — the
-		// user's own activity, their own data with no third-party leak surface —
-		// are always exported. This keeps the safe compliance win always-on while
-		// the third-party redaction path gets more real-world testing behind the
-		// flag, mirroring the eraser's experimental gating.
-		$subject_clauses = array();
-		$subject_params  = array();
-
-		if ( Helpers::experimental_features_is_enabled() ) {
-			list( $subject_clauses, $subject_params ) = $this->build_subject_match( $user );
-		}
+		// Subject arm(s): events performed on the user by others (is_init = 0).
+		list( $subject_clauses, $subject_params ) = $this->build_subject_match( $user );
 
 		if ( ! empty( $subject_clauses ) ) {
 			$union .= " UNION ALL SELECT history_id, 0 AS is_init FROM {$contexts_table} WHERE " . implode( ' OR ', $subject_clauses );
@@ -596,6 +573,14 @@ class Privacy_Data_Handler extends Service {
 		$count = count( $rows );
 		$done  = $count < self::PAGE_SIZE;
 
+		// Log_Query caches its results, so the next call's page-1 query would
+		// get this batch again and the erasure would never be done. Logging the
+		// summary event below also clears the cache, but a filter can stop that
+		// event from being logged.
+		if ( $count > 0 ) {
+			Helpers::clear_cache();
+		}
+
 		$messages = array();
 
 		if ( $count > 0 ) {
@@ -678,7 +663,7 @@ class Privacy_Data_Handler extends Service {
 		// small sites a role like "administrator" is linkable to a specific person.
 		$keys_to_remove = array_merge(
 			array( '_user_login', '_user_email', 'server_http_user_agent', '_server_http_referer' ),
-			\Simple_History\Helpers::get_user_role_context_keys()
+			Helpers::get_user_role_context_keys()
 		);
 
 		// One query for all keys: an erasure can cover thousands of events.

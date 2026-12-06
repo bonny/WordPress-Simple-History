@@ -1,9 +1,9 @@
 const { test, expect } = require( './fixtures' );
 
-// The "Privacy & Data" settings tab (always registered) and the experimental
-// features overview. The erasure copy is gated behind the experimental-features
-// flag, so each test sets the flag deterministically via the dev-tools REST
-// endpoint (gated by SIMPLE_HISTORY_DEV) before asserting.
+// The "Privacy & Data" settings tab and the experimental features overview.
+// The eraser and the subject-event export used to be experimental, so each
+// test turns experimental features off via the dev-tools REST endpoint (gated
+// by SIMPLE_HISTORY_DEV) to check they no longer depend on the flag.
 
 const PRIVACY_TAB = '/wp-admin/admin.php?page=general_settings_subtab_privacy';
 const SETTINGS_PAGE = '/wp-admin/admin.php?page=simple_history_settings_page';
@@ -61,7 +61,7 @@ test.describe( 'Privacy & Data settings', () => {
 		}
 	} );
 
-	test( 'Privacy & Data tab shows the always-on export integration', async ( {
+	test( 'Privacy & Data tab describes export and erasure with experimental features off', async ( {
 		page,
 		requestUtils,
 	} ) => {
@@ -72,36 +72,15 @@ test.describe( 'Privacy & Data settings', () => {
 			page.getByRole( 'heading', { name: 'Compliance' } )
 		).toBeVisible();
 
-		// The export line is always shown.
-		await expect(
-			page.getByText( 'personal-data export tool', { exact: false } )
-		).toBeVisible();
+		const intro = page.locator( '.sh-SettingsSectionIntroduction' );
 
-		// With experimental features OFF, the erasure line is hidden.
-		await expect(
-			page.getByText( 'erasure tool', { exact: false } )
-		).toHaveCount( 0 );
+		await expect( intro ).toContainText( 'Tools → Export Personal Data' );
+		await expect( intro ).toContainText( 'Tools → Erase Personal Data' );
+		await expect( intro ).toContainText( 'performed by others' );
+		await expect( intro ).not.toContainText( 'Experimental' );
 	} );
 
-	test( 'erasure line appears, marked experimental, when experimental features are on', async ( {
-		page,
-		requestUtils,
-	} ) => {
-		await setExperimentalFeatures( requestUtils, true );
-		await page.goto( PRIVACY_TAB );
-
-		const erasure = page.getByText( 'erasure tool', { exact: false } );
-		await expect( erasure ).toBeVisible();
-		// It is flagged as experimental.
-		await expect( erasure ).toContainText( 'Experimental' );
-
-		// The always-on export line is still present too.
-		await expect(
-			page.getByText( 'personal-data export tool', { exact: false } )
-		).toBeVisible();
-	} );
-
-	test( 'the eraser is listed in the experimental features overview', async ( {
+	test( 'the experimental features overview no longer lists the privacy tools', async ( {
 		page,
 		requestUtils,
 	} ) => {
@@ -119,6 +98,6 @@ test.describe( 'Privacy & Data settings', () => {
 			page.getByText( 'Personal-data erasure: anonymize', {
 				exact: false,
 			} )
-		).toBeVisible();
+		).toHaveCount( 0 );
 	} );
 } );

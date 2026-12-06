@@ -298,31 +298,22 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * The Compliance section output always mentions the export tool, and only
-	 * mentions erasure when experimental features are enabled.
+	 * The Compliance section describes both the export and the erasure tool,
+	 * with experimental features off. Neither is experimental any more.
 	 */
-	public function test_compliance_section_text_is_conditional() {
+	public function test_compliance_section_mentions_export_and_erasure() {
 		$service = Simple_History::get_instance()->get_service( \Simple_History\Services\Privacy_Settings_Page::class );
 
-		// Experimental OFF — export mentioned, erasure not.
 		add_filter( 'simple_history/experimental_features_enabled', '__return_false', 99 );
 		ob_start();
 		$service->render_compliance_section();
-		$off = ob_get_clean();
+		$output = strtolower( ob_get_clean() );
 		remove_filter( 'simple_history/experimental_features_enabled', '__return_false', 99 );
 
-		$this->assertStringContainsString( 'export', strtolower( $off ) );
-		$this->assertStringNotContainsString( 'erasure', strtolower( $off ) );
-
-		// Experimental ON — erasure also mentioned.
-		add_filter( 'simple_history/experimental_features_enabled', '__return_true', 99 );
-		ob_start();
-		$service->render_compliance_section();
-		$on = ob_get_clean();
-		remove_filter( 'simple_history/experimental_features_enabled', '__return_true', 99 );
-
-		$this->assertStringContainsString( 'erasure', strtolower( $on ) );
-		$this->assertStringContainsString( 'export', strtolower( $on ) );
+		$this->assertStringContainsString( 'export personal data', $output );
+		$this->assertStringContainsString( 'erase personal data', $output );
+		$this->assertStringContainsString( 'performed by others', $output );
+		$this->assertStringNotContainsString( 'experimental', $output );
 	}
 
 	/**
@@ -358,8 +349,6 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	 * grouped separately, with the actor's identity/IP/user-agent removed.
 	 */
 	public function test_export_includes_subject_events_redacted() {
-		$this->enable_experimental_features();
-
 		$actor_login = 'actor-' . uniqid();
 		$actor_id    = $this->factory->user->create( array( 'role' => 'administrator', 'user_login' => $actor_login, 'user_email' => $actor_login . '@example.com' ) );
 
@@ -412,13 +401,13 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * With experimental features OFF (the default), the export is initiator-only:
-	 * the requester's own events are exported, but events ABOUT them performed by
-	 * others (subject events) are excluded. The subject-export path — and its
-	 * third-party redaction surface — is gated behind experimental features.
+	 * With experimental features OFF (the default), the export holds both the
+	 * requester's own events and events ABOUT them performed by others (subject
+	 * events). The subject export used to be experimental.
 	 */
-	public function test_subject_events_excluded_from_export_when_experimental_off() {
-		// Do NOT enable experimental features — assert the default-off behavior.
+	public function test_subject_events_exported_when_experimental_off() {
+		add_filter( 'simple_history/experimental_features_enabled', '__return_false', 99 );
+
 		$actor_id = $this->factory->user->create( array( 'role' => 'administrator', 'user_email' => 'actoroff-' . uniqid() . '@example.com' ) );
 
 		$subject_login = 'subjoff-' . uniqid();
@@ -445,7 +434,7 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$ids = wp_list_pluck( $result['data'], 'item_id' );
 
 		$this->assertContains( 'sh-event-' . $own_event_id, $ids, 'Initiator events must always export.' );
-		$this->assertNotContains( 'sh-event-' . $subject_event_id, $ids, 'Subject events must be excluded when experimental features are off.' );
+		$this->assertContains( 'sh-event-' . $subject_event_id, $ids, 'Subject events must export with experimental features off.' );
 	}
 
 	/**
@@ -479,8 +468,6 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	 * Failed-login events targeting the user (by username) are included as subject events.
 	 */
 	public function test_export_includes_failed_login_subject_event() {
-		$this->enable_experimental_features();
-
 		$login = 'victim-' . uniqid();
 		$email = $login . '@example.com';
 		$uid   = $this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $login, 'user_email' => $email ) );
@@ -502,8 +489,6 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	 * HTML-entity-encoded forms), while the requester's own identifier remains.
 	 */
 	public function test_subject_message_redacts_third_party_identity() {
-		$this->enable_experimental_features();
-
 		$req_login = 'reqto-' . uniqid();
 		$req_email = $req_login . '@example.com';
 		$this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $req_login, 'user_email' => $req_email ) );
@@ -557,8 +542,6 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	 * previously leaked because redaction only covered login/email keys.)
 	 */
 	public function test_subject_message_redacts_third_party_display_name() {
-		$this->enable_experimental_features();
-
 		$req_login = 'reqdn-' . uniqid();
 		$req_email = $req_login . '@example.com';
 		$this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $req_login, 'user_email' => $req_email ) );
@@ -593,8 +576,6 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	 * third-party login as a substring (the old blind str_ireplace did).
 	 */
 	public function test_subject_message_does_not_corrupt_unrelated_text() {
-		$this->enable_experimental_features();
-
 		$req_login = 'reqsub-' . uniqid();
 		$req_email = $req_login . '@example.com';
 		$this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $req_login, 'user_email' => $req_email ) );
@@ -822,18 +803,6 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * Helper: turn experimental features ON for the current test. Subject-event
-	 * export (activity about the user performed by others) is gated behind this
-	 * flag — only initiator events export when it is off. The priority-99 filter
-	 * is removed in tearDown.
-	 *
-	 * @return void
-	 */
-	private function enable_experimental_features() {
-		add_filter( 'simple_history/experimental_features_enabled', '__return_true', 99 );
-	}
-
-	/**
 	 * Export must be complete regardless of who (or what context) runs it —
 	 * it must not be filtered by the current user's logger-read permissions.
 	 */
@@ -853,40 +822,68 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * The eraser is NOT registered when experimental features are off.
+	 * The eraser is registered with experimental features off. It used to be
+	 * experimental.
 	 */
-	public function test_eraser_not_registered_when_experimental_off() {
+	public function test_eraser_registered_when_experimental_off() {
 		add_filter( 'simple_history/experimental_features_enabled', '__return_false', 99 );
 
-		// Re-run loaded() to re-evaluate the gate with the filter applied.
+		// Re-run loaded() so registration happens with the filter applied.
 		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
 		remove_filter( 'wp_privacy_personal_data_erasers', [ $service, 'register_eraser' ] );
-		$service->loaded();
-
-		$this->assertFalse(
-			has_filter( 'wp_privacy_personal_data_erasers', [ $service, 'register_eraser' ] ),
-			'Eraser must not be registered when experimental features are off.'
-		);
-
-		remove_filter( 'simple_history/experimental_features_enabled', '__return_false', 99 );
-	}
-
-	/**
-	 * The eraser IS registered when experimental features are on.
-	 */
-	public function test_eraser_registered_when_experimental_on() {
-		add_filter( 'simple_history/experimental_features_enabled', '__return_true', 99 );
-
-		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
 		$service->loaded();
 
 		$this->assertNotFalse(
 			has_filter( 'wp_privacy_personal_data_erasers', [ $service, 'register_eraser' ] ),
-			'Eraser must be registered when experimental features are on.'
+			'Eraser must be registered when experimental features are off.'
 		);
 
-		remove_filter( 'simple_history/experimental_features_enabled', '__return_true', 99 );
-		remove_filter( 'wp_privacy_personal_data_erasers', [ $service, 'register_eraser' ] );
+		$erasers = apply_filters( 'wp_privacy_personal_data_erasers', array() );
+		$this->assertArrayHasKey( 'simple-history', $erasers );
+	}
+
+	/**
+	 * Erasing a user with more events than one page finishes, and scrubs every
+	 * event, even when the erasure summary event is not logged.
+	 *
+	 * Each batch re-queries page 1 and relies on the scrubbed events dropping
+	 * out of it. Log_Query caches its results, and logging the summary event is
+	 * what used to clear that cache. With logging turned off by a filter, page 1
+	 * came back from the cache unchanged, and with a persistent object cache the
+	 * erasure never reported done.
+	 */
+	public function test_erasure_of_heavy_user_terminates_when_summary_not_logged() {
+		$email   = 'heavy-' . uniqid() . '@example.com';
+		$user_id = $this->factory->user->create( array( 'role' => 'editor', 'user_email' => $email ) );
+
+		for ( $i = 0; $i < 250; $i++ ) {
+			$this->log_event_as_user( $user_id, 'Heavy user event ' . $i );
+		}
+
+		add_filter( 'simple_history/log/do_log', '__return_false' );
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$calls   = 0;
+
+		do {
+			++$calls;
+			$result = $service->erase_user_data( $email, $calls );
+		} while ( ! $result['done'] && $calls < 10 );
+
+		remove_filter( 'simple_history/log/do_log', '__return_false' );
+
+		$this->assertTrue( $result['done'], 'Erasure must report done.' );
+		$this->assertSame( 3, $calls, '250 events in batches of 100 take three calls.' );
+
+		$query_result = ( new \Simple_History\Log_Query() )->query(
+			array(
+				'user'                       => $user_id,
+				'ungrouped'                  => true,
+				'ignore_logger_capabilities' => true,
+			)
+		);
+
+		$this->assertSame( 0, (int) $query_result['total_row_count'], 'No event may still point at the erased user.' );
 	}
 
 	/**
@@ -939,8 +936,6 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	 * "concerning you" message while the requester's own identifier survives.
 	 */
 	public function test_subject_key_registered_via_filter_is_redacted() {
-		$this->enable_experimental_features();
-
 		$req_login = 'filtreq-' . uniqid();
 		$req_email = $req_login . '@example.com';
 		$this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $req_login, 'user_email' => $req_email ) );
