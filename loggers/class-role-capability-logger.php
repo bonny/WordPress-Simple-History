@@ -12,8 +12,6 @@ use Simple_History\Log_Initiators;
  *
  * Monitors the wp_user_roles option for changes, detecting when roles
  * are created, deleted, or have their capabilities modified.
- *
- * Requires experimental features to be enabled.
  */
 class Role_Capability_Logger extends Logger {
 	/**

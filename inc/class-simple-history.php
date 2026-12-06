@@ -540,6 +540,7 @@ class Simple_History {
 			Loggers\Options_Logger::class,
 			Loggers\Plugin_Logger::class,
 			Loggers\Post_Logger::class,
+			Loggers\Role_Capability_Logger::class,
 			Loggers\Site_Editor_Logger::class,
 			Loggers\Theme_Logger::class,
 			Loggers\User_Logger::class,
@@ -549,7 +550,6 @@ class Simple_History {
 
 		// Experimental loggers, only loaded when experimental features are enabled.
 		if ( Helpers::experimental_features_is_enabled() ) {
-			$loggers[] = Loggers\Role_Capability_Logger::class;
 			$loggers[] = Loggers\Mail_Failure_Logger::class;
 		}
 

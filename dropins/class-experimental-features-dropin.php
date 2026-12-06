@@ -78,7 +78,6 @@ class Experimental_Features_Dropin extends Dropin {
 				<?php esc_html_e( 'View current experimental features', 'simple-history' ); ?>
 			</summary>
 			<ul class="description" style="margin-top: 0.5em; list-style: disc; padding-left: 1.5em;">
-				<li><?php esc_html_e( 'Role & Capability change logging', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'Failed email logging', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'Failed application password logins are logged', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'WP-CLI events show the SSH connection they came from', 'simple-history' ); ?></li>

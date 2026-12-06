@@ -44,18 +44,12 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 	public function setUp(): void {
 		parent::setUp();
 
-		// Enable experimental features so the logger is registered.
-		update_option( 'simple_history_experimental_features_enabled', '1' );
-
 		$this->sh = Simple_History::get_instance();
 		$this->logger = $this->sh->get_instantiated_logger_by_slug( 'SimpleRoleCapabilityLogger' );
 
-		// If the logger wasn't loaded at boot (experimental flag wasn't set yet),
-		// instantiate and load it manually for this test run.
-		if ( ! $this->logger instanceof Role_Capability_Logger ) {
-			$this->logger = new Role_Capability_Logger( $this->sh );
-			$this->logger->loaded();
-		}
+		// The logger is the one loaded at boot and lives across tests, so
+		// start each test without changes left over from an earlier one.
+		$this->reset_logger_state();
 
 		$this->admin_user_id = $this->factory->user->create(
 			[
@@ -95,7 +89,14 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 	private function flush_logger() {
 		$this->logger->on_shutdown_log_role_changes();
 
-		// Reset internal state via reflection so the next test starts fresh.
+		$this->reset_logger_state();
+	}
+
+	/**
+	 * Reset the logger's internal state via reflection, so the next
+	 * change starts from a clean baseline.
+	 */
+	private function reset_logger_state() {
 		$reflection = new ReflectionClass( $this->logger );
 
 		$initial = $reflection->getProperty( 'initial_roles' );
@@ -118,6 +119,20 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertNotNull( $this->logger, 'Role Capability Logger should be instantiated' );
 		$this->assertInstanceOf( Role_Capability_Logger::class, $this->logger );
 		$this->assertEquals( 'SimpleRoleCapabilityLogger', $this->logger->get_slug() );
+	}
+
+	/**
+	 * The logger is a regular core logger: it is registered with
+	 * experimental features turned off.
+	 */
+	public function test_logger_is_registered_without_experimental_features() {
+		add_filter( 'simple_history/experimental_features_enabled', '__return_false', 99 );
+
+		$core_loggers = $this->sh->get_core_loggers();
+
+		remove_filter( 'simple_history/experimental_features_enabled', '__return_false', 99 );
+
+		$this->assertContains( Role_Capability_Logger::class, $core_loggers );
 	}
 
 	/**
