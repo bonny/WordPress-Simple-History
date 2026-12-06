@@ -134,10 +134,12 @@ class Role_Capability_Logger extends Logger {
 	 */
 	public function get_info() {
 		return array(
-			'name'        => __( 'Role & Capability Logger', 'simple-history' ),
-			'description' => __( 'Logs changes to user roles and capabilities', 'simple-history' ),
-			'capability'  => 'manage_options',
-			'messages'    => array(
+			'name'                    => __( 'Role & Capability Logger', 'simple-history' ),
+			'description'             => __( 'Logs changes to user roles and capabilities', 'simple-history' ),
+			'capability'              => 'manage_options',
+			// Renames logged before 5.38.0 stored the names under these keys.
+			'searchable_context_keys' => array( 'old_name', 'new_name' ),
+			'messages'                => array(
 				'role_created'              => _x(
 					'Created role "{role_name}" ({role_slug}) with {role_cap_count} capabilities',
 					'Role logger: role created',
@@ -164,7 +166,7 @@ class Role_Capability_Logger extends Logger {
 					'simple-history'
 				),
 			),
-			'labels'      => array(
+			'labels'                  => array(
 				'search' => array(
 					'label'     => _x( 'Roles & Capabilities', 'Role logger: search', 'simple-history' ),
 					'label_all' => _x( 'All role and capability changes', 'Role logger: search', 'simple-history' ),
@@ -767,8 +769,10 @@ class Role_Capability_Logger extends Logger {
 	/**
 	 * Get action links for a role event.
 	 *
-	 * Links to the users that have the role, while the role exists, and to
-	 * the list of all users. A deleted role only gets the list of all users.
+	 * One link, to the users that have the role, and only when the event
+	 * changed what those users can do and the role still exists. "Who is
+	 * affected?" is the question after such a change. Renames, deleted roles
+	 * and a generic "All users" link answer nothing, so they get no link.
 	 *
 	 * @param object $row Log row.
 	 * @return array<int, array{url: string, label: string, action: string}>
@@ -778,26 +782,23 @@ class Role_Capability_Logger extends Logger {
 			return [];
 		}
 
-		$context      = $row->context ?? array();
-		$message_key  = $context['_message_key'] ?? '';
-		$role_slug    = (string) ( $context['role_slug'] ?? '' );
-		$action_links = [];
+		$context     = $row->context ?? array();
+		$message_key = $context['_message_key'] ?? '';
+		$role_slug   = (string) ( $context['role_slug'] ?? '' );
 
-		if ( $message_key !== 'role_deleted' && $role_slug !== '' && get_role( $role_slug ) !== null ) {
-			$action_links[] = [
+		$messages_with_link = [ 'role_created', 'role_caps_added', 'role_caps_removed' ];
+
+		if ( ! in_array( $message_key, $messages_with_link, true ) || $role_slug === '' || get_role( $role_slug ) === null ) {
+			return [];
+		}
+
+		return [
+			[
 				'url'    => add_query_arg( 'role', rawurlencode( $role_slug ), admin_url( 'users.php' ) ),
 				'label'  => __( 'Users with this role', 'simple-history' ),
 				'action' => 'view',
-			];
-		}
-
-		$action_links[] = [
-			'url'    => admin_url( 'users.php' ),
-			'label'  => __( 'All users', 'simple-history' ),
-			'action' => 'view',
+			],
 		];
-
-		return $action_links;
 	}
 
 	/**
@@ -836,9 +837,17 @@ class Role_Capability_Logger extends Logger {
 			&& $cap_count <= self::MAX_CAPS_IN_DETAILS;
 
 		if ( $show_capabilities ) {
+			// Say in the label what happened to the listed capabilities, so a
+			// removed list is not read as the ones the role still has.
+			$caps_labels = [
+				'role_created'      => __( 'Capabilities', 'simple-history' ),
+				'role_caps_added'   => __( 'Added capabilities', 'simple-history' ),
+				'role_caps_removed' => __( 'Removed capabilities', 'simple-history' ),
+			];
+
 			$group->add_item(
 				// Value is set here, because older events store it under another key.
-				( new Event_Details_Item( 'role_capabilities', __( 'Capabilities', 'simple-history' ) ) )
+				( new Event_Details_Item( 'role_capabilities', $caps_labels[ $message_key ] ) )
 					->set_new_value( $context['role_capabilities'] )
 			);
 		}

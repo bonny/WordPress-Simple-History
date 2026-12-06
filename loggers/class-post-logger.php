@@ -1195,7 +1195,7 @@ class Post_Logger extends Logger {
 	 * page under every venue. The parent title is what tells those events apart.
 	 * Only the direct parent is stored, not the full path.
 	 *
-	 * @since 5.37.2
+	 * @since 5.38.0
 	 *
 	 * @param array         $context Context to add to.
 	 * @param \WP_Post|null $post    The post the event is about.
@@ -2232,7 +2232,7 @@ class Post_Logger extends Logger {
 	 * Works for deleted posts too, since the filter matches on the post id
 	 * stored in the event context, not on the post itself.
 	 *
-	 * @since 5.37.2
+	 * @since 5.38.0
 	 *
 	 * @param object $row Log row object.
 	 * @return array{url: string, label: string}|null

@@ -37,7 +37,7 @@ class SimpleOptionsLoggerCest
             [
                 'field' => '#new_admin_email',
                 'fill' => 'par.thernstrom@gmail.com',
-                // Since 5.37.2 a requested change has its own event. The
+                // Since 5.38.0 a requested change has its own event. The
                 // address only changes once the confirmation link is used.
                 'expected' => 'Requested change of administration email address to "par.thernstrom@gmail.com"',
                 'expectedContext' => [

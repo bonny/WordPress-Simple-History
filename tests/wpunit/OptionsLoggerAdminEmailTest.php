@@ -243,6 +243,25 @@ class OptionsLoggerAdminEmailTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( admin_url( 'options-general.php' ), $links[0]['url'] );
 	}
 
+	/**
+	 * The admin email messages render from the logger's registered, and so
+	 * translated, template, not from the English text stored with the event.
+	 */
+	public function test_admin_email_message_uses_registered_template() {
+		$row = (object) array(
+			'message' => 'Stored English text for {admin_email_new}',
+			'context' => array(
+				'_message_key'    => 'admin_email_change_requested',
+				'admin_email_new' => 'new@example.com',
+			),
+		);
+
+		$output = wp_strip_all_tags( $this->logger->get_log_row_plain_text_output( $row ) );
+
+		$this->assertStringStartsWith( 'Requested change of administration email address to', $output );
+		$this->assertStringContainsString( 'new@example.com', $output );
+	}
+
 	public function test_messages_are_registered() {
 		$messages = $this->logger->get_info()['messages'];
 

@@ -96,13 +96,28 @@ class StartPageServiceTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( '', ob_get_clean() );
 	}
 
-	public function test_profile_field_hidden_when_experimental_off() {
+	public function test_no_hooks_when_experimental_off() {
 		$this->experimental_off();
-		wp_set_current_user( $this->admin_id );
 
-		ob_start();
-		$this->service->output_profile_field( get_userdata( $this->admin_id ) );
-		$this->assertSame( '', ob_get_clean() );
+		$service = new Start_Page_Service( Simple_History::get_instance() );
+		$service->loaded();
+
+		$this->assertFalse( has_action( 'personal_options', [ $service, 'output_profile_field' ] ) );
+		$this->assertFalse( has_action( 'personal_options_update', [ $service, 'save_profile_field' ] ) );
+		$this->assertFalse( has_filter( 'login_redirect', [ $service, 'maybe_redirect_to_history' ] ) );
+	}
+
+	public function test_hooks_added_when_experimental_on() {
+		$service = new Start_Page_Service( Simple_History::get_instance() );
+		$service->loaded();
+
+		$this->assertSame( 10, has_action( 'personal_options', [ $service, 'output_profile_field' ] ) );
+		$this->assertSame( 10, has_action( 'personal_options_update', [ $service, 'save_profile_field' ] ) );
+		$this->assertSame( 10, has_filter( 'login_redirect', [ $service, 'maybe_redirect_to_history' ] ) );
+
+		remove_action( 'personal_options', [ $service, 'output_profile_field' ] );
+		remove_action( 'personal_options_update', [ $service, 'save_profile_field' ] );
+		remove_filter( 'login_redirect', [ $service, 'maybe_redirect_to_history' ], 10 );
 	}
 
 	public function test_redirects_to_history_when_opted_in() {
@@ -130,13 +145,6 @@ class StartPageServiceTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	public function test_no_redirect_when_not_opted_in() {
-		$this->assertSame( admin_url(), $this->redirect_for( $this->admin_id ) );
-	}
-
-	public function test_no_redirect_when_experimental_off() {
-		update_user_meta( $this->admin_id, Start_Page_Service::USER_META_KEY, '1' );
-		$this->experimental_off();
-
 		$this->assertSame( admin_url(), $this->redirect_for( $this->admin_id ) );
 	}
 

@@ -35,7 +35,9 @@ The verb is supplied by the **icon** + link styling. The label encodes the desti
 
 ## How Many Links
 
-One to three per event; four is the most (post events: Edit, View or Preview, Revisions, All posts). Add only links someone scanning the log would follow. Too many links drown the message (issue 303, "Action links too dominant").
+Zero to three per event; four is the most (post events: Edit, View or Preview, Revisions, All posts). Add only links someone scanning the log would follow. Too many links drown the message (issue 303, "Action links too dominant").
+
+**No links is a fine answer.** Every event does not need a link. Before adding one, name the question it answers for someone reading this event ("who does this change affect?", "what does the post look like now?"). If you can't, leave it out. Role events (5.38.0, 2026-12-06) are the example: they had "Users with this role" and "All users" on every event. Now only capability changes and role creation keep "Users with this role", because that answers who is affected. Renames and deleted roles get no link, and "All users" went everywhere, because it was the same page from every event.
 
 ## Overview / Destination Links
 
@@ -49,11 +51,13 @@ In addition to per-item links (Edit/View/Preview the specific thing this event i
 | Media           | All media                           | `upload.php`                |
 | Comments        | All comments                        | `edit-comments.php`         |
 
+Only add one when the list is the natural next stop for *this* item (a post's post type list, the plugins screen after a plugin event). A generic list that is the same from every event of a logger, and unrelated to what changed, is noise: role events dropped "All users" for that reason.
+
 **Why include them:**
 
 -   **Admin shortcut.** From an event card the user often wants to "go act on the related thing" — the overview link saves the trip through the left nav.
 -   **REST / CLI / agent consumers.** Action links also appear in the REST response. Consumers outside wp-admin (CLI, dashboards, AI agents) can't fall back on the admin menu at all; the overview link is the only navigable hand-off into wp-admin they get.
--   **Delete events.** When the item no longer exists, the per-item link is dead. Always include the overview link on delete events — it's the only useful destination. (Post and Media loggers do this: even when the per-post/per-attachment block is suppressed for `post_deleted` / `attachment_deleted`, the overview link still renders.)
+-   **Delete events.** When the item no longer exists, the per-item link is dead. Include the overview link on delete events when the list still says something about the deleted item — it's the only useful destination. (Posts and media: yes. A deleted role: no, the users list says nothing about it.) (Post and Media loggers do this: even when the per-post/per-attachment block is suppressed for `post_deleted` / `attachment_deleted`, the overview link still renders.)
 
 **Label pattern: `All <plural>`** — bare noun per the Label Wording rule. For post types use the registered plural label (e.g. `strtolower( $post_type_obj->labels->name )`) so custom post types render correctly. Cap-check against the destination's required capability (`list_users`, `activate_plugins`, `$post_type_obj->cap->edit_posts`, `upload_files`, etc.), not the logger's general capability.
 

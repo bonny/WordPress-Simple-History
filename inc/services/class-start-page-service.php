@@ -66,10 +66,6 @@ class Start_Page_Service extends Service {
 	 * @param WP_User $profile_user User whose profile is shown.
 	 */
 	public function output_profile_field( $profile_user ) {
-		if ( ! Helpers::experimental_features_is_enabled() ) {
-			return;
-		}
-
 		if ( ! $profile_user instanceof WP_User ) {
 			return;
 		}
@@ -151,10 +147,6 @@ class Start_Page_Service extends Service {
 	 * @return string
 	 */
 	public function maybe_redirect_to_history( $redirect_to, $requested_redirect_to, $user ) {
-		if ( ! Helpers::experimental_features_is_enabled() ) {
-			return $redirect_to;
-		}
-
 		if ( ! $user instanceof WP_User ) {
 			return $redirect_to;
 		}
