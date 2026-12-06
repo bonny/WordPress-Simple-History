@@ -7,7 +7,7 @@ use Simple_History\Simple_History;
 use Simple_History\Helpers;
 
 /**
- * Tests for the object history link: the "Show all events for this page"
+ * Tests for the object history link: the "Find events for this page"
  * item in an event's actions menu.
  *
  * Covers Post_Logger::get_object_history_link(), the default on other
@@ -46,7 +46,7 @@ class ObjectHistoryLinkTest extends \Codeception\TestCase\WPTestCase {
 		);
 
 		$this->assertIsArray( $link );
-		$this->assertSame( 'Show all events for this page', $link['label'] );
+		$this->assertSame( 'Find events for this page', $link['label'] );
 		$this->assertSame( Helpers::get_post_history_url( $post_id ), $link['url'] );
 		$this->assertStringContainsString( 'context=post_id:' . $post_id, $link['url'] );
 	}
@@ -66,7 +66,7 @@ class ObjectHistoryLinkTest extends \Codeception\TestCase\WPTestCase {
 		);
 
 		$this->assertIsArray( $link );
-		$this->assertSame( 'Show all events for this post', $link['label'] );
+		$this->assertSame( 'Find events for this post', $link['label'] );
 		$this->assertStringContainsString( 'context=post_id:987654', $link['url'] );
 	}
 
@@ -83,7 +83,7 @@ class ObjectHistoryLinkTest extends \Codeception\TestCase\WPTestCase {
 			)
 		);
 
-		$this->assertSame( 'Show all events for this gone_cpt', $link['label'] );
+		$this->assertSame( 'Find events for this gone_cpt', $link['label'] );
 	}
 
 	public function test_post_event_without_post_id_gets_no_link() {
@@ -123,11 +123,11 @@ class ObjectHistoryLinkTest extends \Codeception\TestCase\WPTestCase {
 		$add = function () {
 			return [
 				'url'   => 'https://example.org/wp-admin/admin.php?page=x',
-				'label' => 'Show all events for this user',
+				'label' => 'Find events for this user',
 			];
 		};
 		add_filter( 'simple_history/get_object_history_link', $add );
-		$this->assertSame( 'Show all events for this user', $this->sh->get_object_history_link( $row )['label'] );
+		$this->assertSame( 'Find events for this user', $this->sh->get_object_history_link( $row )['label'] );
 		remove_filter( 'simple_history/get_object_history_link', $add );
 
 		$malformed = function () {
@@ -170,7 +170,7 @@ class ObjectHistoryLinkTest extends \Codeception\TestCase\WPTestCase {
 		}
 
 		$this->assertNotNull( $post_event, 'Post event found in REST response' );
-		$this->assertSame( 'Show all events for this page', $post_event['object_history_link']['label'] );
+		$this->assertSame( 'Find events for this page', $post_event['object_history_link']['label'] );
 		$this->assertStringContainsString( 'context=post_id:' . $post_id, $post_event['object_history_link']['url'] );
 
 		$this->assertNotNull( $other_event, 'Non-post event found in REST response' );

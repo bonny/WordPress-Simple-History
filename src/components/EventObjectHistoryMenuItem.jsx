@@ -3,7 +3,7 @@ import { search } from '@wordpress/icons';
 
 /**
  * Menu item that opens the log filtered to the object the event is about,
- * for example "Show all events for this page".
+ * for example "Find events for this page".
  *
  * The server decides which events get one and builds both the URL and the
  * label (see Logger::get_object_history_link()), so this renders nothing

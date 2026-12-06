@@ -2229,7 +2229,7 @@ class Post_Logger extends Logger {
 	 * Works for deleted posts too, since the filter matches on the post id
 	 * stored in the event context, not on the post itself.
 	 *
-	 * @since 5.38.0
+	 * @since 5.37.2
 	 *
 	 * @param object $row Log row object.
 	 * @return array{url: string, label: string}|null
@@ -2242,11 +2242,9 @@ class Post_Logger extends Logger {
 			return null;
 		}
 
+		// Read the post type from the context, not the post: this runs for
+		// every event in the list, and the post may be deleted.
 		$post_type = $context['post_type'] ?? '';
-
-		if ( $post_type === '' ) {
-			$post_type = (string) get_post_type( $post_id );
-		}
 
 		$post_type_obj = $post_type !== '' ? get_post_type_object( $post_type ) : null;
 
@@ -2262,7 +2260,7 @@ class Post_Logger extends Logger {
 			'url'   => Helpers::get_post_history_url( $post_id ),
 			'label' => sprintf(
 				/* translators: %s: post type singular label, e.g. "page" or "post". */
-				__( 'Show all events for this %s', 'simple-history' ),
+				__( 'Find events for this %s', 'simple-history' ),
 				$type_label
 			),
 		];
