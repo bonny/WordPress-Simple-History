@@ -4,6 +4,7 @@ namespace Simple_History\Loggers;
 
 use Simple_History\Event_Details\Event_Details_Group;
 use Simple_History\Event_Details\Event_Details_Item;
+use Simple_History\Helpers;
 
 /**
  * Logger to detect modifications to WordPress core files
@@ -39,7 +40,9 @@ class Core_Files_Logger extends Logger {
 			'description' => __( 'Detects modifications to WordPress core files by checking file integrity against official checksums', 'simple-history' ),
 			'capability'  => 'manage_options',
 			'messages'    => [
+				/* translators: Keep the placeholder: {file_count} is the number of files. */
 				'core_files_modified'     => __( 'Detected modifications to {file_count} WordPress core files', 'simple-history' ),
+				/* translators: Keep the placeholder: {file_count} is the number of files. */
 				'core_files_restored'     => __( 'Verified integrity restored for {file_count} WordPress core files', 'simple-history' ),
 				'core_files_check_failed' => __( 'Could not check WordPress core files integrity: {error_message}', 'simple-history' ),
 			],
@@ -56,6 +59,66 @@ class Core_Files_Logger extends Logger {
 				],
 			],
 		];
+	}
+
+	/**
+	 * Get the message with the file count in singular or plural form.
+	 *
+	 * The registered messages are the plural form. Here the count picks the
+	 * right form, so one file reads "1 WordPress core file", and languages
+	 * with more than two plural forms get theirs.
+	 *
+	 * @param string|null $message_key Message key of the event.
+	 * @param int         $file_count  Number of files.
+	 * @return string|null Message template, or null if the message has no count.
+	 */
+	private function get_message_for_file_count( $message_key, $file_count ) {
+		switch ( $message_key ) {
+			case 'core_files_modified':
+				/* translators: Keep the placeholder: {file_count} is the number of files. */
+				return _n(
+					'Detected modifications to {file_count} WordPress core file',
+					'Detected modifications to {file_count} WordPress core files',
+					$file_count,
+					'simple-history'
+				);
+
+			case 'core_files_restored':
+				/* translators: Keep the placeholder: {file_count} is the number of files. */
+				return _n(
+					'Verified integrity restored for {file_count} WordPress core file',
+					'Verified integrity restored for {file_count} WordPress core files',
+					$file_count,
+					'simple-history'
+				);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Output the event message, with singular or plural file count.
+	 *
+	 * @param object $row Log row.
+	 * @return string
+	 */
+	public function get_log_row_plain_text_output( $row ) {
+		$message_key = $row->context['_message_key'] ?? null;
+
+		if ( ! isset( $row->context['file_count'] ) ) {
+			return parent::get_log_row_plain_text_output( $row );
+		}
+
+		$message = $this->get_message_for_file_count( $message_key, (int) $row->context['file_count'] );
+
+		if ( $message === null ) {
+			return parent::get_log_row_plain_text_output( $row );
+		}
+
+		$html = esc_html( Helpers::interpolate( $message, $row->context, $row ) );
+
+		/** This filter is documented in loggers/class-logger.php */
+		return apply_filters( 'simple_history/row_plain_text_output', $html, $row );
 	}
 
 	/**
