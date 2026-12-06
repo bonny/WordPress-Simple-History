@@ -134,10 +134,12 @@ class Role_Capability_Logger extends Logger {
 	 */
 	public function get_info() {
 		return array(
-			'name'        => __( 'Role & Capability Logger', 'simple-history' ),
-			'description' => __( 'Logs changes to user roles and capabilities', 'simple-history' ),
-			'capability'  => 'manage_options',
-			'messages'    => array(
+			'name'                    => __( 'Role & Capability Logger', 'simple-history' ),
+			'description'             => __( 'Logs changes to user roles and capabilities', 'simple-history' ),
+			'capability'              => 'manage_options',
+			// Renames logged before 5.38.0 stored the names under these keys.
+			'searchable_context_keys' => array( 'old_name', 'new_name' ),
+			'messages'                => array(
 				'role_created'              => _x(
 					'Created role "{role_name}" ({role_slug}) with {role_cap_count} capabilities',
 					'Role logger: role created',
@@ -164,7 +166,7 @@ class Role_Capability_Logger extends Logger {
 					'simple-history'
 				),
 			),
-			'labels'      => array(
+			'labels'                  => array(
 				'search' => array(
 					'label'     => _x( 'Roles & Capabilities', 'Role logger: search', 'simple-history' ),
 					'label_all' => _x( 'All role and capability changes', 'Role logger: search', 'simple-history' ),
