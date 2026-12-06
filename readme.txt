@@ -271,13 +271,13 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 ### 5.38.0 (December 2026)
 
-Changes to user roles and capabilities are now logged on every site, and erasing a person's data also anonymizes their entries in the log. Also new: find every event for a page from its menu, and failed plugin updates are logged as failed.
+Changes to user roles and capabilities are now logged on every site, and Tools → Erase Personal Data now also covers the log. Also new: find every event for a page from its menu, and failed plugin updates are logged as failed.
 [Screenshots and details in the release post](https://simple-history.com/2026/simple-history-5-38-0-released/)
 
 **Added**
 
 -   **Role and capability logging**: roles created, renamed and deleted, and capabilities added or removed, including which plugin made the change. This was an experimental feature before.
--   **Personal data erasure**: Tools → Erase Personal Data now anonymizes the person's entries in the log, and personal data exports include activity about the person by others. Both were experimental features before.
+-   **Personal data erasure**: Tools → Erase Personal Data removes the person's name, email address, IP address and browser details from log entries for things they did, and their email address from other entries about them. The entries themselves are kept. Personal data exports include activity about the person by others, and people without an account, like commenters, are found by email. This was an experimental feature before.
 -   **Find events for this page** in the actions menu of post and page events.
 -   Experimental — Option on your profile screen to open Simple History instead of the Dashboard after you log in.
 
