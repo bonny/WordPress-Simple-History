@@ -1099,6 +1099,8 @@ class Privacy_Data_Handler extends Service {
 	 * - Any other value that is exactly the requester's email, login, display
 	 *   name, first name or last name (whole value, case ignored, 3 characters
 	 *   or longer, so short common words are left alone).
+	 * - Next to their own commenter email: the commenter name and website, and
+	 *   the commenter IP is set to `0.0.0.x`.
 	 *
 	 * The initiator user id is set to 0 and every stored IP address to
 	 * `0.0.0.x`. Values that belong to someone else stay, so an admin's own
@@ -1163,6 +1165,15 @@ class Privacy_Data_Handler extends Service {
 			}
 
 			$keys_to_remove[] = $key;
+
+			if ( $key !== 'comment_author_email' ) {
+				continue;
+			}
+
+			// The requester's own comment: their name and website go too, and
+			// the commenter IP is masked like the request IP.
+			$keys_to_remove = array_merge( $keys_to_remove, self::PAIRED_CONTEXT_KEYS['comment_author_email'] );
+			$ip_keys[]      = 'comment_author_IP';
 		}
 
 		$this->delete_context_keys( $history_id, $keys_to_remove );

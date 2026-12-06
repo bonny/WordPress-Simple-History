@@ -1097,6 +1097,18 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 			)
 		);
 
+		// A comment the requester posted while logged in, under another name.
+		$comment_event_id = $this->log_event_as_actor(
+			$user_id,
+			'Posted a comment',
+			array(
+				'comment_author'       => 'Nickname Here',
+				'comment_author_email' => $email,
+				'comment_author_url'   => 'https://example.com/me',
+				'comment_author_IP'    => '198.51.100.x',
+			)
+		);
+
 		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
 		$service->erase_user_data( $email, 1 );
 
@@ -1105,6 +1117,12 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertArrayNotHasKey( 'custom_login', $context );
 		$this->assertArrayNotHasKey( 'custom_display', $context );
 		$this->assertArrayNotHasKey( 'custom_first', $context );
+
+		$comment = $this->read_context( $comment_event_id );
+		$this->assertArrayNotHasKey( 'comment_author_email', $comment );
+		$this->assertArrayNotHasKey( 'comment_author', $comment );
+		$this->assertArrayNotHasKey( 'comment_author_url', $comment );
+		$this->assertSame( '0.0.0.x', $comment['comment_author_IP'] );
 
 		// Under 3 characters, so not swept.
 		$this->assertSame( 'Al', $context['custom_last'] );
