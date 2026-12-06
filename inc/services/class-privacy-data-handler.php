@@ -38,6 +38,22 @@ class Privacy_Data_Handler extends Service {
 	private const PAGE_SIZE = 100;
 
 	/**
+	 * Values shorter than this are never removed by the value sweep, so a
+	 * short name like "Al" doesn't wipe unrelated values.
+	 *
+	 * @var int
+	 */
+	private const SWEEP_MIN_LENGTH = 3;
+
+	/**
+	 * Context keys the value sweep never touches, since the event needs them
+	 * to render. `_user_id` is zeroed separately.
+	 *
+	 * @var string[]
+	 */
+	private const SWEEP_PROTECTED_KEYS = array( '_message_key', '_initiator', '_occasionsID', '_user_id' );
+
+	/**
 	 * Memoized subject context keys (the result of the filterable map), so the
 	 * filter runs once per request instead of once per exported subject event.
 	 *
@@ -564,10 +580,11 @@ class Privacy_Data_Handler extends Service {
 	 * @return array{items_removed:bool,items_retained:bool,messages:array,done:bool}
 	 */
 	public function erase_user_data( $email_address, $page = 1 ) {
+		$user = get_user_by( 'email', $email_address );
 		$rows = $this->get_user_event_rows( $email_address, 1 );
 
 		foreach ( $rows as $row ) {
-			$this->anonymize_event( $row->id );
+			$this->scrub_initiator_event( (int) $row->id, $user );
 		}
 
 		$count = count( $rows );
@@ -641,22 +658,45 @@ class Privacy_Data_Handler extends Service {
 	}
 
 	/**
-	 * Anonymize all PII in a single event's context, in place.
+	 * Remove the requester's details from one event they performed, in place.
 	 *
-	 * Removes login/email/user-agent/referer, zeroes the initiator user id,
-	 * and fully anonymizes every stored IP-address key. The event row itself
-	 * is preserved as an audit record. Idempotent.
+	 * What is removed:
+	 *
+	 * - The initiator's login, email, role keys, user agent and referer.
+	 * - Every identity key (login, email and name keys) and subject id key whose
+	 *   value is the requester's: the id, or the login or email compared
+	 *   without case. Loggers store these next to the underscore keys, for
+	 *   example `user_login` and `user_email` on a login event.
+	 * - Any other value that is exactly the requester's email, login, display
+	 *   name, first name or last name (whole value, case ignored, 3 characters
+	 *   or longer, so short common words are left alone).
+	 *
+	 * The initiator user id is set to 0 and every stored IP address to
+	 * `0.0.0.x`. Values that belong to someone else stay, so an admin's own
+	 * event about another user keeps that user's details. The event row is
+	 * kept. Running it twice changes nothing more.
 	 *
 	 * IP keys covered: `_server_remote_addr` (exact) and proxy-header variants
 	 * stored as `_server_http_*_N` (REGEXP `^_server_http_.+_[0-9]+$`).
 	 *
-	 * @param int $history_id Event id.
+	 * @param int      $history_id Event id.
+	 * @param \WP_User $user       The requester.
 	 * @return void
 	 */
-	private function anonymize_event( $history_id ) {
+	private function scrub_initiator_event( $history_id, $user ) {
 		global $wpdb;
 
 		$contexts_table = \Simple_History\Simple_History::get_instance()->get_contexts_table_name();
+
+		// Read the whole context once and decide in PHP, so this works the same
+		// on MySQL/MariaDB and SQLite (no REGEXP dependency).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$context_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT `key`, value FROM {$contexts_table} WHERE history_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$history_id
+			)
+		);
 
 		// Initiator identity + device/network keys removed entirely. The role
 		// keys (`_user_role`, `_user_role_2` and up) are included because on
@@ -666,18 +706,37 @@ class Privacy_Data_Handler extends Service {
 			Helpers::get_user_role_context_keys()
 		);
 
-		// One query for all keys: an erasure can cover thousands of events.
-		$key_placeholders = implode( ', ', array_fill( 0, count( $keys_to_remove ), '%s' ) );
+		$identity_keys = $this->get_identity_context_keys();
+		$subject_keys  = $this->get_subject_context_keys();
+		$own_ids       = array( $this->normalize_value( $user->user_login ), $this->normalize_value( $user->user_email ) );
+		$own_values    = $this->get_sweep_values( $user );
+		$ip_keys       = array();
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- one %s per key in $key_placeholders, matched by the spread.
-			$wpdb->prepare(
-				"DELETE FROM {$contexts_table} WHERE history_id = %d AND `key` IN ( {$key_placeholders} )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-				$history_id,
-				...$keys_to_remove
-			)
-		);
+		foreach ( $context_rows as $context_row ) {
+			$key   = (string) $context_row->key;
+			$value = $this->normalize_value( $context_row->value );
+
+			if ( $this->is_ip_context_key( $key ) ) {
+				$ip_keys[] = $key;
+				continue;
+			}
+
+			if ( in_array( $key, self::SWEEP_PROTECTED_KEYS, true ) || $value === '' ) {
+				continue;
+			}
+
+			$is_own_id       = in_array( $key, $subject_keys['id'], true ) && $value === (string) $user->ID;
+			$is_own_identity = in_array( $key, $identity_keys, true ) && in_array( $value, $own_ids, true );
+			$is_own_value    = in_array( $value, $own_values, true );
+
+			if ( ! $is_own_id && ! $is_own_identity && ! $is_own_value ) {
+				continue;
+			}
+
+			$keys_to_remove[] = $key;
+		}
+
+		$this->delete_context_keys( $history_id, $keys_to_remove );
 
 		// Initiator user id zeroed (kept as a key so the row stays well-formed).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -692,24 +751,116 @@ class Privacy_Data_Handler extends Service {
 			array( '%d', '%s' )
 		);
 
-		// Fully anonymize every stored IP key (main + proxy-header variants).
-		// Fetch all context keys for the event and filter in PHP so this works
-		// identically on MySQL/MariaDB and SQLite (no REGEXP dependency).
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$all_keys = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT `key` FROM {$contexts_table} WHERE history_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$history_id
-			)
+		$this->mask_ip_keys( $history_id, $ip_keys );
+	}
+
+	/**
+	 * The requester's values that the sweep removes wherever they appear as a
+	 * whole context value: email, login, display name, first and last name.
+	 * Lowercased, and values under 3 characters left out.
+	 *
+	 * @param \WP_User $user The requester.
+	 * @return string[]
+	 */
+	private function get_sweep_values( $user ) {
+		$values = array(
+			$user->user_email,
+			$user->user_login,
+			$user->display_name,
+			$user->first_name,
+			$user->last_name,
 		);
 
-		foreach ( $all_keys as $key ) {
-			$is_ip_key = $key === '_server_remote_addr' || preg_match( '/^_server_http_.+_[0-9]+$/', $key );
+		$values = array_map( array( $this, 'normalize_value' ), $values );
 
-			if ( ! $is_ip_key ) {
-				continue;
+		$values = array_filter(
+			$values,
+			static function ( $value ) {
+				return self::string_length( $value ) >= self::SWEEP_MIN_LENGTH;
 			}
+		);
 
+		return array_values( array_unique( $values ) );
+	}
+
+	/**
+	 * Trim and lowercase a context value for comparison.
+	 *
+	 * Only ASCII letters are lowercased, since mbstring may be missing.
+	 *
+	 * @param mixed $value Value.
+	 * @return string
+	 */
+	private function normalize_value( $value ) {
+		return strtolower( trim( (string) $value ) );
+	}
+
+	/**
+	 * String length in characters, without needing mbstring.
+	 *
+	 * @param string $value Value.
+	 * @return int
+	 */
+	private static function string_length( $value ) {
+		$count = preg_match_all( '/./us', $value );
+
+		return $count === false ? strlen( $value ) : $count;
+	}
+
+	/**
+	 * Whether a context key holds a request IP address: `_server_remote_addr`
+	 * or a proxy-header variant stored as `_server_http_*_N`.
+	 *
+	 * @param string $key Context key.
+	 * @return bool
+	 */
+	private function is_ip_context_key( $key ) {
+		return $key === '_server_remote_addr' || preg_match( '/^_server_http_.+_[0-9]+$/', $key ) === 1;
+	}
+
+	/**
+	 * Delete the given context keys from one event, in one query.
+	 *
+	 * @param int      $history_id Event id.
+	 * @param string[] $keys       Context keys.
+	 * @return void
+	 */
+	private function delete_context_keys( $history_id, $keys ) {
+		global $wpdb;
+
+		$keys = array_values( array_unique( $keys ) );
+
+		if ( empty( $keys ) ) {
+			return;
+		}
+
+		$contexts_table   = \Simple_History\Simple_History::get_instance()->get_contexts_table_name();
+		$key_placeholders = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- one %s per key in $key_placeholders, matched by the spread.
+			$wpdb->prepare(
+				"DELETE FROM {$contexts_table} WHERE history_id = %d AND `key` IN ( {$key_placeholders} )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+				$history_id,
+				...$keys
+			)
+		);
+	}
+
+	/**
+	 * Set the given IP context keys of one event to `0.0.0.x`.
+	 *
+	 * @param int      $history_id Event id.
+	 * @param string[] $keys       Context keys holding IP addresses.
+	 * @return void
+	 */
+	private function mask_ip_keys( $history_id, $keys ) {
+		global $wpdb;
+
+		$contexts_table = \Simple_History\Simple_History::get_instance()->get_contexts_table_name();
+
+		foreach ( array_unique( $keys ) as $key ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->update(
 				$contexts_table,

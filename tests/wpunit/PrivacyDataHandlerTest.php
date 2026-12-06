@@ -175,7 +175,7 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	/**
 	 * Scrubbing removes/masks PII keys but keeps the event and non-PII context.
 	 */
-	public function test_anonymize_event_scrubs_pii_keeps_rest() {
+	public function test_scrub_initiator_event_removes_details_keeps_rest() {
 		$user_id = $this->factory->user->create( [ 'role' => 'administrator', 'user_email' => 'scrub-' . uniqid() . '@example.com' ] );
 		( new WP_User( $user_id ) )->add_role( 'editor' );
 		wp_set_current_user( $user_id );
@@ -193,9 +193,9 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$event_id = $logger->last_insert_id;
 
 		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
-		$method  = new ReflectionMethod( $service, 'anonymize_event' );
+		$method  = new ReflectionMethod( $service, 'scrub_initiator_event' );
 		$method->setAccessible( true );
-		$method->invoke( $service, $event_id );
+		$method->invoke( $service, $event_id, new WP_User( $user_id ) );
 
 		$context = $this->read_context( $event_id );
 
@@ -225,7 +225,7 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	/**
 	 * Running the scrub twice is a stable no-op.
 	 */
-	public function test_anonymize_event_is_idempotent() {
+	public function test_scrub_initiator_event_is_idempotent() {
 		$user_id = $this->factory->user->create( [ 'role' => 'administrator', 'user_email' => 'idem-' . uniqid() . '@example.com' ] );
 		wp_set_current_user( $user_id );
 
@@ -233,11 +233,11 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$event_id = $logger->last_insert_id;
 
 		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
-		$method  = new ReflectionMethod( $service, 'anonymize_event' );
+		$method  = new ReflectionMethod( $service, 'scrub_initiator_event' );
 		$method->setAccessible( true );
 
-		$method->invoke( $service, $event_id );
-		$method->invoke( $service, $event_id );
+		$method->invoke( $service, $event_id, new WP_User( $user_id ) );
+		$method->invoke( $service, $event_id, new WP_User( $user_id ) );
 
 		$context = $this->read_context( $event_id );
 		$this->assertSame( '0', $context['_user_id'] );
@@ -979,5 +979,150 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertStringNotContainsString( $third_party, $message, 'A third party named via a filter-registered subject key must be redacted.' );
 		$this->assertStringContainsString( '[redacted]', $message, 'Redaction marker should be present.' );
 		$this->assertStringContainsString( $req_login, $message, 'Requester own identifier must remain.' );
+	}
+
+	/**
+	 * Erasing removes the plain `user_id`, `user_email` and `user_login` keys
+	 * the User logger stores on a login event, next to the underscore keys.
+	 */
+	public function test_erase_removes_login_event_identity_keys() {
+		$login   = 'loginerase-' . uniqid();
+		$email   = $login . '@example.com';
+		$user_id = $this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $login, 'user_email' => $email ) );
+
+		wp_set_current_user( 0 );
+		do_action( 'wp_login', $login, new WP_User( $user_id ) );
+
+		$event_id = $this->get_latest_event_id_by_context( 'user_login', $login );
+		$this->assertGreaterThan( 0, $event_id, 'The login event must be logged.' );
+
+		$before = $this->read_context( $event_id );
+		$this->assertSame( $email, $before['user_email'] );
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$service->erase_user_data( $email, 1 );
+
+		$context = $this->read_context( $event_id );
+		$this->assertArrayNotHasKey( 'user_email', $context );
+		$this->assertArrayNotHasKey( 'user_login', $context );
+		$this->assertArrayNotHasKey( 'user_id', $context );
+		$this->assertArrayNotHasKey( '_user_login', $context );
+		$this->assertArrayNotHasKey( '_user_email', $context );
+		$this->assertSame( '0', $context['_user_id'] );
+	}
+
+	/**
+	 * An admin's own event about another user keeps that other user's details
+	 * when the admin's data is erased. Their own self-edit loses both sets.
+	 */
+	public function test_erase_keeps_other_users_data_in_own_events() {
+		$admin_login = 'adminerase-' . uniqid();
+		$admin_email = $admin_login . '@example.com';
+		$admin_id    = $this->factory->user->create( array( 'role' => 'administrator', 'user_login' => $admin_login, 'user_email' => $admin_email ) );
+
+		$other_login = 'otheruser-' . uniqid();
+		$other_email = $other_login . '@example.com';
+		$other_id    = $this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $other_login, 'user_email' => $other_email ) );
+
+		$other_event_id = $this->log_event_as_actor(
+			$admin_id,
+			'Edited the profile for user {edited_user_login}',
+			array(
+				'edited_user_id'    => $other_id,
+				'edited_user_login' => $other_login,
+				'edited_user_email' => $other_email,
+			)
+		);
+
+		$self_event_id = $this->log_event_as_actor(
+			$admin_id,
+			'Edited your profile',
+			array(
+				'edited_user_id'    => $admin_id,
+				'edited_user_login' => strtoupper( $admin_login ),
+				'edited_user_email' => strtoupper( $admin_email ),
+			)
+		);
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$service->erase_user_data( $admin_email, 1 );
+
+		$other_context = $this->read_context( $other_event_id );
+		$this->assertSame( (string) $other_id, $other_context['edited_user_id'] );
+		$this->assertSame( $other_login, $other_context['edited_user_login'] );
+		$this->assertSame( $other_email, $other_context['edited_user_email'] );
+		$this->assertArrayNotHasKey( '_user_login', $other_context );
+
+		// Matched without case.
+		$self_context = $this->read_context( $self_event_id );
+		$this->assertArrayNotHasKey( 'edited_user_id', $self_context );
+		$this->assertArrayNotHasKey( 'edited_user_login', $self_context );
+		$this->assertArrayNotHasKey( 'edited_user_email', $self_context );
+	}
+
+	/**
+	 * The value sweep removes any context value that is exactly the
+	 * requester's email, login, display name, first or last name, ignoring
+	 * case, and leaves partial matches, other values and short values alone.
+	 */
+	public function test_erase_sweeps_values_that_equal_requester_details() {
+		$login   = 'sweeper-' . uniqid();
+		$email   = $login . '@example.com';
+		$user_id = $this->factory->user->create(
+			array(
+				'role'         => 'editor',
+				'user_login'   => $login,
+				'user_email'   => $email,
+				'display_name' => 'Sweep Display Name',
+				'first_name'   => 'Sweepfirst',
+				'last_name'    => 'Al',
+			)
+		);
+
+		$event_id = $this->log_event_as_actor(
+			$user_id,
+			'Did a thing',
+			array(
+				'custom_email'   => strtoupper( $email ),
+				'custom_login'   => $login,
+				'custom_display' => 'sweep display name',
+				'custom_first'   => ' Sweepfirst ',
+				'custom_last'    => 'Al',
+				'custom_partial' => 'Sweep Display Name and more',
+				'post_title'     => 'Hello world',
+			)
+		);
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$service->erase_user_data( $email, 1 );
+
+		$context = $this->read_context( $event_id );
+		$this->assertArrayNotHasKey( 'custom_email', $context );
+		$this->assertArrayNotHasKey( 'custom_login', $context );
+		$this->assertArrayNotHasKey( 'custom_display', $context );
+		$this->assertArrayNotHasKey( 'custom_first', $context );
+
+		// Under 3 characters, so not swept.
+		$this->assertSame( 'Al', $context['custom_last'] );
+		$this->assertSame( 'Sweep Display Name and more', $context['custom_partial'] );
+		$this->assertSame( 'Hello world', $context['post_title'] );
+	}
+
+	/**
+	 * Helper: id of the most recent event with the given context key and value.
+	 *
+	 * @param string $key   Context key.
+	 * @param string $value Context value.
+	 * @return int Event id, or 0.
+	 */
+	private function get_latest_event_id_by_context( $key, $value ) {
+		global $wpdb;
+		$contexts = Simple_History::get_instance()->get_contexts_table_name();
+
+		$id = $wpdb->get_var(
+			$wpdb->prepare( "SELECT history_id FROM {$contexts} WHERE `key` = %s AND value = %s ORDER BY history_id DESC LIMIT 1", $key, $value )
+		);
+
+		return $id ? (int) $id : 0;
 	}
 }
