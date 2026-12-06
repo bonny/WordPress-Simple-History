@@ -119,6 +119,7 @@ class Simple_History_Logger extends Logger {
 			'simple_history_show_in_admin_bar'             => __( 'Show in admin bar', 'simple-history' ),
 			'simple_history_experimental_features_enabled' => __( 'Experimental features enabled', 'simple-history' ),
 			'simple_history_reactions_enabled'             => __( 'Reactions', 'simple-history' ),
+			'simple_history_abilities_enabled'             => __( 'AI agents can read the event log', 'simple-history' ),
 			'simple_history_email_report_enabled'          => __( 'Email report enabled', 'simple-history' ),
 			'simple_history_email_report_recipients'       => __( 'Email report recipients', 'simple-history' ),
 			'simple_history_email_report_include_admin'    => __( 'Email report to site admin', 'simple-history' ),
@@ -151,6 +152,7 @@ class Simple_History_Logger extends Logger {
 			'simple_history_show_in_admin_bar',
 			'simple_history_experimental_features_enabled',
 			'simple_history_reactions_enabled',
+			'simple_history_abilities_enabled',
 			'simple_history_email_report_enabled',
 		];
 
