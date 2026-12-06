@@ -890,6 +890,50 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Erasing a user with more events than one page finishes, and scrubs every
+	 * event, even when the erasure summary event is not logged.
+	 *
+	 * Each batch re-queries page 1 and relies on the scrubbed events dropping
+	 * out of it. Log_Query caches its results, and logging the summary event is
+	 * what used to clear that cache. With logging turned off by a filter, page 1
+	 * came back from the cache unchanged, and with a persistent object cache the
+	 * erasure never reported done.
+	 */
+	public function test_erasure_of_heavy_user_terminates_when_summary_not_logged() {
+		$email   = 'heavy-' . uniqid() . '@example.com';
+		$user_id = $this->factory->user->create( array( 'role' => 'editor', 'user_email' => $email ) );
+
+		for ( $i = 0; $i < 250; $i++ ) {
+			$this->log_event_as_user( $user_id, 'Heavy user event ' . $i );
+		}
+
+		add_filter( 'simple_history/log/do_log', '__return_false' );
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$calls   = 0;
+
+		do {
+			++$calls;
+			$result = $service->erase_user_data( $email, $calls );
+		} while ( ! $result['done'] && $calls < 10 );
+
+		remove_filter( 'simple_history/log/do_log', '__return_false' );
+
+		$this->assertTrue( $result['done'], 'Erasure must report done.' );
+		$this->assertSame( 3, $calls, '250 events in batches of 100 take three calls.' );
+
+		$query_result = ( new \Simple_History\Log_Query() )->query(
+			array(
+				'user'                       => $user_id,
+				'ungrouped'                  => true,
+				'ignore_logger_capabilities' => true,
+			)
+		);
+
+		$this->assertSame( 0, (int) $query_result['total_row_count'], 'No event may still point at the erased user.' );
+	}
+
+	/**
 	 * GUARDRAIL (structural): every context key that can match a *third party's*
 	 * event into a person's subject export by a person-identifying value — i.e.
 	 * the `login` and `email` subject-key groups — MUST also be in the redaction

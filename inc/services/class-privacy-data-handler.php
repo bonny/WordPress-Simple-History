@@ -596,6 +596,14 @@ class Privacy_Data_Handler extends Service {
 		$count = count( $rows );
 		$done  = $count < self::PAGE_SIZE;
 
+		// Log_Query caches its results, so the next call's page-1 query would
+		// get this batch again and the erasure would never be done. Logging the
+		// summary event below also clears the cache, but a filter can stop that
+		// event from being logged.
+		if ( $count > 0 ) {
+			Helpers::clear_cache();
+		}
+
 		$messages = array();
 
 		if ( $count > 0 ) {
