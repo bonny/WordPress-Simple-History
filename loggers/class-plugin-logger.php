@@ -374,6 +374,7 @@ class Plugin_Logger extends Logger {
 			unset( $this->update_downloads[ $plugin_main_file_path ] );
 
 			$plugin_data = [];
+
 			if ( file_exists( WP_PLUGIN_DIR . '/' . $plugin_main_file_path ) ) {
 				$plugin_data = get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin_main_file_path, true, false );
 			}
@@ -427,9 +428,12 @@ class Plugin_Logger extends Logger {
 	/**
 	 * Remove the parts of a package URL that can hold secrets before it is logged.
 	 *
-	 * Premium plugins often put a license key or a signed token in the query string
-	 * of their download URL, and user:password can be in the authority part.
-	 * Keeps scheme, host, port and path. A local file path is returned without query too.
+	 * Premium plugins put a license key or a signed token in the query string
+	 * of their download URL, or in the path (EDD Software Licensing uses
+	 * /edd-sl/package_download/<token>), and user:password can be in the
+	 * authority part. So only WordPress.org downloads, which hold no secrets,
+	 * keep their path; other URLs keep scheme, host and port. A local file
+	 * path is returned without query.
 	 *
 	 * @param string $package Package URL or file path.
 	 * @return string
@@ -457,7 +461,14 @@ class Plugin_Logger extends Logger {
 			$url .= ':' . $parts['port'];
 		}
 
-		return $url . ( $parts['path'] ?? '' );
+		$is_local_path   = ! isset( $parts['host'] );
+		$is_wordpressorg = isset( $parts['host'] ) && strtolower( $parts['host'] ) === 'downloads.wordpress.org';
+
+		if ( $is_local_path || $is_wordpressorg ) {
+			return $url . ( $parts['path'] ?? '' );
+		}
+
+		return $url;
 	}
 
 	/**

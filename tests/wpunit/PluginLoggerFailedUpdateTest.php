@@ -20,6 +20,11 @@ class PluginLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 
 	private const FAKE_PACKAGE = 'https://downloads.example.invalid/sh-probe-update-plugin.2.0.0.zip';
 
+	/**
+	 * What is logged for FAKE_PACKAGE: the host only, since it is not WordPress.org.
+	 */
+	private const FAKE_PACKAGE_HOST = 'https://downloads.example.invalid';
+
 	/** @var string */
 	private $plugin_dir;
 
@@ -93,7 +98,7 @@ class PluginLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertStringContainsString( 'Download failed.', $context['error_message'] );
 		$this->assertStringContainsString( 'Fake host is unreachable.', $context['error_message'] );
 		$this->assertSame( '2.0.0', $context['plugin_new_version'] );
-		$this->assertSame( self::FAKE_PACKAGE, $context['plugin_update_info_package'] );
+		$this->assertSame( self::FAKE_PACKAGE_HOST, $context['plugin_update_info_package'] );
 		$this->assertArrayNotHasKey( 'plugin_prev_version', $context );
 	}
 
@@ -198,7 +203,7 @@ class PluginLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( $latest_id, $this->latest_event_id() );
 	}
 
-	public function test_package_url_is_logged_without_query_string() {
+	public function test_package_url_is_logged_without_query_or_path() {
 		$this->offer_update( self::FAKE_PACKAGE . '?license_key=secret&token=x#frag' );
 
 		$upgrader = new Plugin_Upgrader( new WP_Ajax_Upgrader_Skin() );
@@ -208,7 +213,27 @@ class PluginLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 
 		$context = $this->context_to_assoc( get_latest_context() );
 		$this->assertSame( 'plugin_bulk_updated_failed', $context['_message_key'] );
-		$this->assertSame( self::FAKE_PACKAGE, $context['plugin_update_info_package'] );
+		$this->assertSame( self::FAKE_PACKAGE_HOST, $context['plugin_update_info_package'] );
+	}
+
+	/**
+	 * Tokens in the path, like EDD Software Licensing's, are not logged.
+	 * WordPress.org downloads keep their path, since it holds no secret.
+	 */
+	public function test_package_url_path_is_kept_only_for_wordpress_org() {
+		$method = new \ReflectionMethod( $this->get_logger(), 'get_package_url_without_secrets' );
+		$method->setAccessible( true );
+
+		$cases = [
+			'https://vendor.example/edd-sl/package_download/MTYwOmFiYzEyMw==' => 'https://vendor.example',
+			'https://user:pass@vendor.example:8443/dl/plugin.zip?key=1'     => 'https://vendor.example:8443',
+			'https://downloads.wordpress.org/plugin/simple-history.5.38.0.zip' => 'https://downloads.wordpress.org/plugin/simple-history.5.38.0.zip',
+			'/tmp/plugin.zip?x=1'                                             => '/tmp/plugin.zip',
+		];
+
+		foreach ( $cases as $package => $expected ) {
+			$this->assertSame( $expected, $method->invoke( $this->get_logger(), $package ), $package );
+		}
 	}
 
 	public function test_single_update_failure_without_plugin_name_falls_back_to_slug() {
