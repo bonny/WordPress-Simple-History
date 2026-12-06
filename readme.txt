@@ -290,6 +290,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 -   Changes to the administration email address in Settings → General are now logged, including the confirmation and the cancel.
 -   Role changes made through the REST API, for example from apps and integrations, are now logged with the right roles.
 -   Erasing a person's data could keep running without finishing on sites with a persistent object cache.
+-   Event messages with a count use the singular for one item, like "1 capability", "1 WordPress core file" and "Removed 1 event".
 
 **Security**
 
