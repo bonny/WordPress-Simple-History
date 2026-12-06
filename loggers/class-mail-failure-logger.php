@@ -4,6 +4,7 @@ namespace Simple_History\Loggers;
 
 use Simple_History\Event_Details\Event_Details_Group;
 use Simple_History\Event_Details\Event_Details_Item;
+use Simple_History\Helpers;
 use Simple_History\Services\Mail_Failure_Tracker;
 
 /**
@@ -75,6 +76,7 @@ class Mail_Failure_Logger extends Logger {
 					'Failed email logger: email failed',
 					'simple-history'
 				),
+				/* translators: Keep the placeholder: {mail_skipped_count} is the number of failed emails. */
 				'mail_send_failures_skipped' => _x(
 					'Failed to send {mail_skipped_count} more emails that were not logged one by one',
 					'Failed email logger: summary of failures not logged individually',
@@ -93,6 +95,38 @@ class Mail_Failure_Logger extends Logger {
 				),
 			),
 		);
+	}
+
+	/**
+	 * Output the event message, with singular or plural email count.
+	 *
+	 * The registered summary message is the plural form. Here the count picks
+	 * the right form, so one skipped failure reads "1 more email", and
+	 * languages with more than two plural forms get theirs.
+	 *
+	 * @param object $row Log row.
+	 * @return string
+	 */
+	public function get_log_row_plain_text_output( $row ) {
+		$message_key = $row->context['_message_key'] ?? null;
+
+		if ( $message_key !== 'mail_send_failures_skipped' || ! isset( $row->context['mail_skipped_count'] ) ) {
+			return parent::get_log_row_plain_text_output( $row );
+		}
+
+		/* translators: Keep the placeholder: {mail_skipped_count} is the number of failed emails. */
+		$message = _nx(
+			'Failed to send {mail_skipped_count} more email that was not logged individually',
+			'Failed to send {mail_skipped_count} more emails that were not logged one by one',
+			(int) $row->context['mail_skipped_count'],
+			'Failed email logger: summary of failures not logged individually',
+			'simple-history'
+		);
+
+		$html = esc_html( Helpers::interpolate( $message, $row->context, $row ) );
+
+		/** This filter is documented in loggers/class-logger.php */
+		return apply_filters( 'simple_history/row_plain_text_output', $html, $row );
 	}
 
 	/**

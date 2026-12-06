@@ -229,6 +229,49 @@ class MailFailureLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( 0, $this->count_events( 'mail_send_failures_skipped' ) );
 	}
 
+	/**
+	 * The summary says "1 more email" for one skipped failure and "N more emails" for more.
+	 */
+	public function test_summary_message_uses_singular_and_plural_email_count() {
+		$expected = [
+			1 => 'Failed to send 1 more email that was not logged individually',
+			4 => 'Failed to send 4 more emails that were not logged one by one',
+		];
+
+		foreach ( $expected as $skipped => $message ) {
+			for ( $i = 0; $i < Mail_Failure_Logger::MAX_LOGGED_PER_WINDOW + $skipped; $i++ ) {
+				do_action( 'wp_mail_failed', $this->make_error() );
+			}
+
+			do_action( Mail_Failure_Logger::CRON_HOOK );
+
+			$row = (object) [
+				'message' => 'Stored message',
+				'context' => $this->get_latest_logger_context(),
+			];
+
+			$this->assertSame( 'mail_send_failures_skipped', $row->context['_message_key'] );
+			$this->assertSame(
+				$message,
+				html_entity_decode( $this->logger->get_log_row_plain_text_output( $row ), ENT_QUOTES )
+			);
+		}
+	}
+
+	/**
+	 * A single failed email keeps its message.
+	 */
+	public function test_failed_email_message_is_unchanged() {
+		do_action( 'wp_mail_failed', $this->make_error() );
+
+		$row = (object) [
+			'message' => 'Stored message',
+			'context' => $this->get_latest_logger_context(),
+		];
+
+		$this->assertSame( 'Failed to send an email', $this->logger->get_log_row_plain_text_output( $row ) );
+	}
+
 	public function test_failure_after_window_ended_writes_summary_then_logs() {
 		update_option(
 			Mail_Failure_Logger::OPTION_WINDOW,

@@ -39,7 +39,9 @@ class Simple_History_Logger extends Logger {
 			'messages'    => array(
 				'modified_settings'               => _x( 'Modified settings', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				'regenerated_rss_feed_secret'     => _x( 'Regenerated RSS feed secret', 'Logger: SimpleHistoryLogger', 'simple-history' ),
+				/* translators: Keep the placeholder: {num_rows_deleted} is the number of removed rows. */
 				'cleared_log'                     => _x( 'Cleared the log for Simple History ({num_rows_deleted} rows were removed)', 'Logger: SimpleHistoryLogger', 'simple-history' ),
+				/* translators: Keep the placeholders: {num_rows} is the number of removed events, {days} the number of days the log is kept. */
 				'purged_events'                   => _x( 'Removed {num_rows} events that were older than {days} days', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				'auto_backfill_completed'         => _x( 'Populated (backfilled) your history with {posts_imported} posts and {users_imported} users from the last {days_back} days', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				'manual_backfill_completed'       => _x( 'Manual backfill created {post_events} post events and {user_events} user events', 'Logger: SimpleHistoryLogger', 'simple-history' ),
@@ -71,6 +73,63 @@ class Simple_History_Logger extends Logger {
 				),
 			),
 		];
+	}
+
+	/**
+	 * Get the message with the row or event count in singular or plural form.
+	 *
+	 * The registered messages are the plural form. Here the count picks the
+	 * right form, so one removed event reads "1 event", and languages with
+	 * more than two plural forms get theirs.
+	 *
+	 * @param string|null $message_key Message key of the event.
+	 * @param array       $context     Event context.
+	 * @return string|null Message template, or null if the message has no count.
+	 */
+	private function get_message_for_count( $message_key, $context ) {
+		if ( $message_key === 'cleared_log' && isset( $context['num_rows_deleted'] ) ) {
+			/* translators: Keep the placeholder: {num_rows_deleted} is the number of removed rows. */
+			return _nx(
+				'Cleared the log for Simple History ({num_rows_deleted} row was removed)',
+				'Cleared the log for Simple History ({num_rows_deleted} rows were removed)',
+				(int) $context['num_rows_deleted'],
+				'Logger: SimpleHistoryLogger',
+				'simple-history'
+			);
+		}
+
+		if ( $message_key === 'purged_events' && isset( $context['num_rows'] ) ) {
+			/* translators: Keep the placeholders: {num_rows} is the number of removed events, {days} the number of days the log is kept. */
+			return _nx(
+				'Removed {num_rows} event that was older than {days} days',
+				'Removed {num_rows} events that were older than {days} days',
+				(int) $context['num_rows'],
+				'Logger: SimpleHistoryLogger',
+				'simple-history'
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Output the event message, with singular or plural count.
+	 *
+	 * @param object $row Log row.
+	 * @return string
+	 */
+	public function get_log_row_plain_text_output( $row ) {
+		$message_key = $row->context['_message_key'] ?? null;
+		$message     = $this->get_message_for_count( $message_key, $row->context ?? [] );
+
+		if ( $message === null ) {
+			return parent::get_log_row_plain_text_output( $row );
+		}
+
+		$html = esc_html( Helpers::interpolate( $message, $row->context, $row ) );
+
+		/** This filter is documented in loggers/class-logger.php */
+		return apply_filters( 'simple_history/row_plain_text_output', $html, $row );
 	}
 
 	/**
