@@ -179,8 +179,6 @@ class Role_Capability_Logger extends Logger {
 	 * right form, so one capability reads "1 capability", and languages with
 	 * more than two plural forms get theirs.
 	 *
-	 * @since 5.37.2
-	 *
 	 * @param string $message_key Message key of the event.
 	 * @param int    $cap_count   Number of capabilities.
 	 * @return string|null Message template, or null if the message has no count.
@@ -189,28 +187,31 @@ class Role_Capability_Logger extends Logger {
 		switch ( $message_key ) {
 			case 'role_created':
 				/* translators: Keep the placeholders: {role_name} and {role_slug} are the role, {cap_count} the number of capabilities. */
-				return _n(
+				return _nx(
 					'Created role "{role_name}" ({role_slug}) with {cap_count} capability',
 					'Created role "{role_name}" ({role_slug}) with {cap_count} capabilities',
 					$cap_count,
+					'Role logger: role created',
 					'simple-history'
 				);
 
 			case 'role_caps_added':
 				/* translators: Keep the placeholders: {cap_count} is the number of capabilities, {role_name} the role. */
-				return _n(
+				return _nx(
 					'Added {cap_count} capability to role "{role_name}"',
 					'Added {cap_count} capabilities to role "{role_name}"',
 					$cap_count,
+					'Role logger: capabilities added to role',
 					'simple-history'
 				);
 
 			case 'role_caps_removed':
 				/* translators: Keep the placeholders: {cap_count} is the number of capabilities, {role_name} the role. */
-				return _n(
+				return _nx(
 					'Removed {cap_count} capability from role "{role_name}"',
 					'Removed {cap_count} capabilities from role "{role_name}"',
 					$cap_count,
+					'Role logger: capabilities removed from role',
 					'simple-history'
 				);
 		}
