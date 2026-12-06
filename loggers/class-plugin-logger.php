@@ -55,6 +55,23 @@ class Plugin_Logger extends Logger {
 	public $package_results = [];
 
 	/**
+	 * Plugin updates that got as far as downloading the package, with plugin main file as key.
+	 * An update that is here but not in $package_results failed before it was
+	 * installed, for example when the download or unzip failed (issue 420).
+	 *
+	 * [
+	 *   'plugin-slug/plugin-file.php' => [
+	 *     'upgrader'    => \WP_Upgrader,
+	 *     'package'     => string,
+	 *     'new_version' => string,
+	 *   ]
+	 * ]
+	 *
+	 * @var array
+	 */
+	protected $update_downloads = [];
+
+	/**
 	 * Used to collect information about a plugin (using get_plugin_data()) before it is deleted.
 	 * Plugin info is stored with plugin file as the key.
 	 *
@@ -261,6 +278,145 @@ class Plugin_Logger extends Logger {
 		// Capture individual plugin install/update errors. These errors are not included in the final
 		// upgrader response during bulk updates, so this is the only way to get them.
 		add_filter( 'upgrader_install_package_result', [ $this, 'on_upgrader_install_package_result' ], 10, 2 );
+
+		// Remember which plugin updates started downloading. An update that fails at
+		// download or unzip never reaches upgrader_install_package_result, and a
+		// single (non bulk) update that fails there never fires upgrader_process_complete.
+		add_filter( 'upgrader_pre_download', [ $this, 'on_upgrader_pre_download' ], 10, 4 );
+		add_action( 'shutdown', [ $this, 'log_single_updates_failed_before_install' ] );
+	}
+
+	/**
+	 * Remember that a plugin update is about to download its package.
+	 * Fired from WP_Upgrader::download_package(), once per plugin.
+	 *
+	 * @param false|string|\WP_Error $reply      Whether to bail without returning the package. Returned unchanged.
+	 * @param string                 $package    The package file name or URL.
+	 * @param \WP_Upgrader           $upgrader   The WP_Upgrader instance.
+	 * @param array                  $hook_extra Extra arguments passed to hooked filters.
+	 * @return false|string|\WP_Error
+	 */
+	public function on_upgrader_pre_download( $reply, $package, $upgrader = null, $hook_extra = [] ) {
+		if ( ! $upgrader instanceof \Plugin_Upgrader || ! is_array( $hook_extra ) || empty( $hook_extra['plugin'] ) ) {
+			return $reply;
+		}
+
+		// Plugin installs have no 'plugin' key, but be explicit: only updates.
+		if ( isset( $hook_extra['action'] ) && $hook_extra['action'] !== 'update' ) {
+			return $reply;
+		}
+
+		$plugin_main_file_path = $hook_extra['plugin'];
+
+		// The update_plugins transient is cleared before upgrader_process_complete fires,
+		// so read the version being updated to now.
+		$update_plugins = get_site_transient( 'update_plugins' );
+		$new_version    = $update_plugins->response[ $plugin_main_file_path ]->new_version ?? '';
+
+		// A new attempt: forget the result of any earlier attempt in this request.
+		unset( $this->package_results[ $plugin_main_file_path ] );
+
+		$this->update_downloads[ $plugin_main_file_path ] = [
+			'upgrader'    => $upgrader,
+			'package'     => is_string( $package ) ? $package : '',
+			'new_version' => is_string( $new_version ) ? $new_version : '',
+		];
+
+		return $reply;
+	}
+
+	/**
+	 * Get the error for a plugin update that stopped before the package was installed.
+	 *
+	 * The upgrader does not keep the error, only the skin may have it:
+	 * the AJAX skin ("Update now" on the plugins screen) collects errors, and the
+	 * automatic updates skin collects messages. Other skins only print them, so
+	 * fall back to the upgrader's generic "Plugin update failed." string.
+	 *
+	 * @param \WP_Upgrader $upgrader        Upgrader instance.
+	 * @param bool         $skin_is_for_one Whether the skin handled only this plugin. When it handled
+	 *                                      several, its errors can't be told apart, so use the generic one.
+	 * @return \WP_Error
+	 */
+	private function get_error_from_upgrader_skin( $upgrader, $skin_is_for_one = true ) {
+		$skin = $skin_is_for_one ? ( $upgrader->skin ?? null ) : null;
+
+		if ( $skin instanceof \WP_Ajax_Upgrader_Skin && $skin->get_errors()->has_errors() ) {
+			return $skin->get_errors();
+		}
+
+		if ( $skin instanceof \Automatic_Upgrader_Skin ) {
+			$messages = $skin->get_upgrade_messages();
+
+			if ( ! empty( $messages ) ) {
+				return new \WP_Error( 'update_failed', wp_strip_all_tags( (string) end( $messages ) ) );
+			}
+		}
+
+		$message = $upgrader->strings['process_failed'] ?? __( 'Plugin update failed.', 'simple-history' );
+
+		return new \WP_Error( 'update_failed', $message );
+	}
+
+	/**
+	 * Log single (non bulk) plugin updates that failed before the package was installed.
+	 *
+	 * When the download or unzip fails, Plugin_Upgrader::upgrade() returns without
+	 * firing upgrader_process_complete, so nothing else logs the failure.
+	 * Runs on shutdown, when the request is done with any updates.
+	 */
+	public function log_single_updates_failed_before_install() {
+		foreach ( $this->update_downloads as $plugin_main_file_path => $download ) {
+			if ( $download['upgrader']->bulk || isset( $this->package_results[ $plugin_main_file_path ] ) ) {
+				continue;
+			}
+
+			unset( $this->update_downloads[ $plugin_main_file_path ] );
+
+			$plugin_data = [];
+			if ( file_exists( WP_PLUGIN_DIR . '/' . $plugin_main_file_path ) ) {
+				$plugin_data = get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin_main_file_path, true, false );
+			}
+
+			$context = [
+				'plugin_slug'        => dirname( $plugin_main_file_path ),
+				'plugin_name'        => $plugin_data['Name'] ?? '',
+				'plugin_title'       => $plugin_data['Title'] ?? '',
+				'plugin_description' => $plugin_data['Description'] ?? '',
+				'plugin_author'      => $plugin_data['Author'] ?? '',
+				'plugin_version'     => $plugin_data['Version'] ?? '',
+				'plugin_url'         => $plugin_data['PluginURI'] ?? '',
+				'plugin_was_active'  => is_plugin_active( $plugin_main_file_path ) ? '1' : '0',
+			];
+
+			$context = $this->add_update_download_context( $context, $download );
+			$context = $this->add_first_error_context( $context, $this->get_error_from_upgrader_skin( $download['upgrader'] ) );
+
+			$this->info_message(
+				'plugin_update_failed',
+				$context
+			);
+		}
+	}
+
+	/**
+	 * Add the package URL and the version that was being installed
+	 * to the context of an update that failed before it was installed.
+	 *
+	 * @param array $context  Context array.
+	 * @param array $download Entry from $update_downloads.
+	 * @return array Modified context array.
+	 */
+	private function add_update_download_context( $context, $download ) {
+		if ( empty( $context['plugin_update_info_package'] ) && $download['package'] !== '' ) {
+			$context['plugin_update_info_package'] = $download['package'];
+		}
+
+		if ( $download['new_version'] !== '' ) {
+			$context['plugin_new_version'] = $download['new_version'];
+		}
+
+		return $context;
 	}
 
 	/**
@@ -1071,6 +1227,48 @@ class Plugin_Logger extends Logger {
 
 			$package_result = $this->package_results[ $plugin_main_file_path ]['result'] ?? null;
 			$plugin_errors  = $package_result->errors ?? [];
+			$download       = $this->update_downloads[ $plugin_main_file_path ] ?? null;
+
+			unset( $this->update_downloads[ $plugin_main_file_path ] );
+
+			// bulk_upgrade() fires upgrader_process_complete for every plugin it was given,
+			// including the ones it never installed. When its loop ran (update_count is set
+			// there) a plugin without an install result was either skipped as up to date
+			// or failed before install, at download or unzip (issue 420).
+			// Updaters that fire the action themselves keep the old behaviour.
+			$bulk_loop_ran = ! empty( $plugin_upgrader_instance->update_count );
+
+			if ( $bulk_loop_ran && ! isset( $this->package_results[ $plugin_main_file_path ] ) ) {
+				// The AJAX skin collects errors for its one plugin, so they are this plugin's.
+				$skin_is_for_one = count( $plugins_updated ) === 1;
+				$skin_has_errors = $skin_is_for_one
+					&& $plugin_upgrader_instance->skin instanceof \WP_Ajax_Upgrader_Skin
+					&& $plugin_upgrader_instance->skin->get_errors()->has_errors();
+
+				// Neither downloaded nor any error: skipped because already up to date.
+				if ( ! $download && ! $skin_has_errors ) {
+					continue;
+				}
+
+				// The stored versions are from an earlier update, since upgrader_pre_install never fired.
+				unset( $context['plugin_prev_version'] );
+
+				if ( $download ) {
+					$context = $this->add_update_download_context( $context, $download );
+				}
+
+				$error = $this->get_error_from_upgrader_skin( $plugin_upgrader_instance, $skin_is_for_one );
+
+				$context['plugin_errors'] = $error->errors;
+				$context                  = $this->add_first_error_context( $context, $error );
+
+				$this->warning_message(
+					'plugin_bulk_updated_failed',
+					$context
+				);
+
+				continue;
+			}
 
 			if ( count( $plugin_errors ) > 0 ) {
 				$context['plugin_errors'] = $plugin_errors;
@@ -1709,6 +1907,14 @@ class Plugin_Logger extends Logger {
 
 		$context['error_code']    = $result->get_error_code();
 		$context['error_message'] = $result->get_error_message();
+
+		// Download failures keep the reason in the error data, for example
+		// "Download failed." + "A valid URL was not provided.". Append it like the upgrader skins do.
+		$error_data = $result->get_error_data();
+
+		if ( is_string( $error_data ) && $error_data !== '' ) {
+			$context['error_message'] .= ' ' . wp_strip_all_tags( $error_data );
+		}
 
 		return $context;
 	}
