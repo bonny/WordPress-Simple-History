@@ -788,7 +788,7 @@ class Privacy_Data_Handler extends Service {
 			return array(
 				'items_removed'  => false,
 				'items_retained' => true,
-				'messages'       => array( __( 'Simple History kept its log entries for this person unchanged.', 'simple-history' ) ),
+				'messages'       => array( __( 'Simple History is set to keep its log unchanged for erasure requests, so no log entries were changed.', 'simple-history' ) ),
 				'done'           => true,
 			);
 		}
@@ -1267,6 +1267,39 @@ class Privacy_Data_Handler extends Service {
 	}
 
 	/**
+	 * Get the logger's current untranslated template for an event.
+	 *
+	 * @param string $logger_slug Logger slug from the events table.
+	 * @param int    $history_id  Event id.
+	 * @return string The template, or an empty string when unknown.
+	 */
+	private function get_current_message_template( $logger_slug, $history_id ) {
+		global $wpdb;
+
+		$logger = \Simple_History\Simple_History::get_instance()->get_instantiated_logger_by_slug( $logger_slug );
+
+		if ( ! $logger instanceof \Simple_History\Loggers\Logger ) {
+			return '';
+		}
+
+		$contexts_table = \Simple_History\Simple_History::get_instance()->get_contexts_table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$message_key = (string) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT value FROM {$contexts_table} WHERE history_id = %d AND `key` = '_message_key'", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$history_id
+			)
+		);
+
+		if ( $message_key === '' ) {
+			return '';
+		}
+
+		return (string) $logger->get_untranslated_message( $message_key );
+	}
+
+	/**
 	 * Remove the given context keys from one event.
 	 *
 	 * A key used as a `{placeholder}` in the event's stored message gets the
@@ -1293,12 +1326,21 @@ class Privacy_Data_Handler extends Service {
 		$events_table   = $simple_history->get_events_table_name();
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$message = (string) $wpdb->get_var(
+		$event = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT message FROM {$events_table} WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT logger, message FROM {$events_table} WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$history_id
 			)
 		);
+
+		$message = $event ? (string) $event->message : '';
+
+		// Loggers render from their current template, which can have
+		// placeholders an older stored message lacks. Check both, so a key
+		// the log still shows gets the marker instead of a raw {key}.
+		if ( $event ) {
+			$message .= $this->get_current_message_template( (string) $event->logger, $history_id );
+		}
 
 		$delete = array();
 

@@ -1443,6 +1443,47 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * An older event whose stored message lacks a placeholder that the
+	 * logger's current template has still gets "[removed]" for that key,
+	 * since the log renders from the current template.
+	 */
+	public function test_erase_checks_current_template_for_placeholders() {
+		global $wpdb;
+
+		$email = 'oldtemplate-' . uniqid() . '@example.com';
+		$name  = 'Old Template Guest ' . uniqid();
+
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator', 'user_email' => 'mod-' . uniqid() . '@example.com' ) );
+		wp_set_current_user( $admin_id );
+
+		$comments_logger = Simple_History::get_instance()->get_instantiated_logger_by_slug( 'SimpleCommentsLogger' );
+		$comments_logger->info_message(
+			'comment_status_approve',
+			array(
+				'comment_post_title'   => 'A post',
+				'comment_author'       => $name,
+				'comment_author_email' => $email,
+			)
+		);
+		$event_id = $comments_logger->last_insert_id;
+
+		// Simulate a template from an older version, without the email.
+		$wpdb->update(
+			Simple_History::get_instance()->get_events_table_name(),
+			array( 'message' => 'Approved a comment to "{comment_post_title}" by {comment_author}' ),
+			array( 'id' => $event_id )
+		);
+
+		Simple_History::get_instance()->get_service( Privacy_Data_Handler::class )->erase_user_data( $email, 1 );
+
+		$this->assertSame( '[removed]', $this->read_context( $event_id )['comment_author_email'] );
+
+		$message = wp_strip_all_tags( Simple_History::get_instance()->get_log_row_plain_text_output( $this->get_row( $event_id ) ) );
+		$this->assertStringNotContainsString( '{', $message, 'No raw placeholder in: ' . $message );
+		$this->assertStringNotContainsString( $email, $message );
+	}
+
+	/**
 	 * Helper: load one event as a Log_Query row.
 	 *
 	 * @param int $event_id Event id.
@@ -1563,7 +1604,7 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$expected = array(
 			'items_removed'  => false,
 			'items_retained' => true,
-			'messages'       => array( 'Simple History kept its log entries for this person unchanged.' ),
+			'messages'       => array( 'Simple History is set to keep its log unchanged for erasure requests, so no log entries were changed.' ),
 			'done'           => true,
 		);
 		$this->assertSame( $expected, $result );
