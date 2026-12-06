@@ -269,6 +269,16 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 > Experimental entries are gated behind the "Experimental features" checkbox under Simple History → Settings. Tick it to try them, then share feedback so we know what to ship for everyone.
 
+### Unreleased
+
+**Changed**
+
+-   Site Health events for a resolved issue now show what the issue was.
+
+**Fixed**
+
+-   Changes to the administration email address in Settings → General are now logged, including the confirmation and the cancel.
+
 ### 5.37.1 (December 2026)
 
 Logins with Kadence Security two-factor authentication are logged again, and failed plugin updates show why they failed. Also fixed: WP-CLI core updates logged as automatic, and missing images on Bedrock sites.
