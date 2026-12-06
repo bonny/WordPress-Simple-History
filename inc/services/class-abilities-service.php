@@ -201,7 +201,7 @@ class Abilities_Service extends Service {
 		 * ```
 		 *
 		 * @since 5.31.0
-		 * @since 5.38.0 Defaults to the "AI agents" setting instead of true, and no longer needs experimental features.
+		 * @since 5.37.2 Defaults to the "AI agents" setting instead of true, and no longer needs experimental features.
 		 *
 		 * @param bool $enabled Whether to register abilities. Default is the setting value.
 		 */
