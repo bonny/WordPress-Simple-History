@@ -86,6 +86,7 @@ class Experimental_Features_Dropin extends Dropin {
 				<li><?php esc_html_e( 'Personal-data erasure: anonymize a user\'s activity-log entries from Tools → Erase Personal Data', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'Personal-data export includes activity by others about the person, with the other people\'s names and emails redacted', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'Read-only Abilities API access to the event log (WordPress 6.9 and later)', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'Open Simple History after login, a personal option on each user\'s profile screen', 'simple-history' ); ?></li>
 			</ul>
 		</details>
 		<?php
