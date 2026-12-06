@@ -832,6 +832,81 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Role events link to the users with the role and to all users.
+	 */
+	public function test_action_links_for_existing_role() {
+		foreach ( [ 'role_created', 'role_caps_added', 'role_caps_removed', 'role_display_name_changed' ] as $message_key ) {
+			$row = (object) [
+				'context' => [
+					'_message_key' => $message_key,
+					'role_slug'    => 'editor',
+					'role_name'    => 'Editor',
+				],
+			];
+
+			$links = $this->logger->get_action_links( $row );
+
+			$this->assertSame(
+				[
+					[
+						'url'    => admin_url( 'users.php?role=editor' ),
+						'label'  => 'Users with this role',
+						'action' => 'view',
+					],
+					[
+						'url'    => admin_url( 'users.php' ),
+						'label'  => 'All users',
+						'action' => 'view',
+					],
+				],
+				$links,
+				$message_key
+			);
+		}
+	}
+
+	/**
+	 * A deleted role, or one that no longer exists, only links to all users.
+	 */
+	public function test_action_links_without_role() {
+		$rows = [
+			[
+				'_message_key' => 'role_deleted',
+				'role_slug'    => 'editor',
+				'role_name'    => 'Editor',
+			],
+			[
+				'_message_key' => 'role_caps_added',
+				'role_slug'    => 'test_role_that_is_gone',
+				'role_name'    => 'Gone',
+			],
+		];
+
+		foreach ( $rows as $context ) {
+			$links = $this->logger->get_action_links( (object) [ 'context' => $context ] );
+
+			$this->assertSame( [ 'All users' ], wp_list_pluck( $links, 'label' ), $context['_message_key'] );
+		}
+	}
+
+	/**
+	 * Users who cannot list users get no links.
+	 */
+	public function test_action_links_need_list_users() {
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'editor' ] ) );
+
+		$row = (object) [
+			'context' => [
+				'_message_key' => 'role_caps_added',
+				'role_slug'    => 'editor',
+				'role_name'    => 'Editor',
+			],
+		];
+
+		$this->assertSame( [], $this->logger->get_action_links( $row ) );
+	}
+
+	/**
 	 * Test search labels exist.
 	 */
 	public function test_search_labels() {

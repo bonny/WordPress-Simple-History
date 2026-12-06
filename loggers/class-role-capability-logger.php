@@ -765,6 +765,42 @@ class Role_Capability_Logger extends Logger {
 	}
 
 	/**
+	 * Get action links for a role event.
+	 *
+	 * Links to the users that have the role, while the role exists, and to
+	 * the list of all users. A deleted role only gets the list of all users.
+	 *
+	 * @param object $row Log row.
+	 * @return array<int, array{url: string, label: string, action: string}>
+	 */
+	public function get_action_links( $row ) {
+		if ( ! current_user_can( 'list_users' ) ) {
+			return [];
+		}
+
+		$context      = $row->context ?? array();
+		$message_key  = $context['_message_key'] ?? '';
+		$role_slug    = (string) ( $context['role_slug'] ?? '' );
+		$action_links = [];
+
+		if ( $message_key !== 'role_deleted' && $role_slug !== '' && get_role( $role_slug ) !== null ) {
+			$action_links[] = [
+				'url'    => add_query_arg( 'role', rawurlencode( $role_slug ), admin_url( 'users.php' ) ),
+				'label'  => __( 'Users with this role', 'simple-history' ),
+				'action' => 'view',
+			];
+		}
+
+		$action_links[] = [
+			'url'    => admin_url( 'users.php' ),
+			'label'  => __( 'All users', 'simple-history' ),
+			'action' => 'view',
+		];
+
+		return $action_links;
+	}
+
+	/**
 	 * Get output for the log row details.
 	 *
 	 * Shows capabilities list and plugin context when available.
