@@ -81,13 +81,14 @@ Group findings into three tiers and present to the user. Don't pick — let the 
 Follow the normal `local-issues` workflow:
 
 1. `obsidian property:set ... status=1-in-progress`
-2. Implement the change
-3. Verify by running the steps in the issue
-4. Run linters and relevant tests
-5. Commit (per `git-commits` skill)
-6. `obsidian property:set ... status=8-done` and `review=pending`
-7. Append a `> [!agent]` block summarising what changed and how the user can verify
-8. If anything visible changed: before/after screenshots in the note's `## Screenshots` section with `### Before` / `### After` headings (see "Screenshots in the issue note" in the **local-issues** skill). Take the before shots before changing any code.
+2. If the change is visible: take the **before** screenshots now, on the unchanged code
+3. Implement the change
+4. Verify by running the steps in the issue
+5. Run linters and relevant tests
+6. Commit (per `git-commits` skill)
+7. If the change is visible: take the **after** screenshots, and put both sets in the note's `## Screenshots` section with `### Before` / `### After` headings (see "Screenshots in the issue note" in the **local-issues** skill)
+8. Append a `> [!agent]` block summarising what changed and how the user can verify
+9. Last: `obsidian property:set ... status=8-done` and `review=pending`, so an issue never shows as ready for review before its note is complete
 
 If the user says "do them all" or "knock them out", work through one at a time, marking each done before starting the next. Do **not** batch into a single commit — one issue, one commit, so review can happen per-issue.
 
