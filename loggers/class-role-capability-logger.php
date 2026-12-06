@@ -767,8 +767,10 @@ class Role_Capability_Logger extends Logger {
 	/**
 	 * Get action links for a role event.
 	 *
-	 * Links to the users that have the role, while the role exists, and to
-	 * the list of all users. A deleted role only gets the list of all users.
+	 * One link, to the users that have the role, and only when the event
+	 * changed what those users can do and the role still exists. "Who is
+	 * affected?" is the question after such a change. Renames, deleted roles
+	 * and a generic "All users" link answer nothing, so they get no link.
 	 *
 	 * @param object $row Log row.
 	 * @return array<int, array{url: string, label: string, action: string}>
@@ -778,26 +780,23 @@ class Role_Capability_Logger extends Logger {
 			return [];
 		}
 
-		$context      = $row->context ?? array();
-		$message_key  = $context['_message_key'] ?? '';
-		$role_slug    = (string) ( $context['role_slug'] ?? '' );
-		$action_links = [];
+		$context     = $row->context ?? array();
+		$message_key = $context['_message_key'] ?? '';
+		$role_slug   = (string) ( $context['role_slug'] ?? '' );
 
-		if ( $message_key !== 'role_deleted' && $role_slug !== '' && get_role( $role_slug ) !== null ) {
-			$action_links[] = [
+		$messages_with_link = [ 'role_created', 'role_caps_added', 'role_caps_removed' ];
+
+		if ( ! in_array( $message_key, $messages_with_link, true ) || $role_slug === '' || get_role( $role_slug ) === null ) {
+			return [];
+		}
+
+		return [
+			[
 				'url'    => add_query_arg( 'role', rawurlencode( $role_slug ), admin_url( 'users.php' ) ),
 				'label'  => __( 'Users with this role', 'simple-history' ),
 				'action' => 'view',
-			];
-		}
-
-		$action_links[] = [
-			'url'    => admin_url( 'users.php' ),
-			'label'  => __( 'All users', 'simple-history' ),
-			'action' => 'view',
+			],
 		];
-
-		return $action_links;
 	}
 
 	/**

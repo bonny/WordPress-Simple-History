@@ -832,10 +832,10 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * Role events link to the users with the role and to all users.
+	 * Events that change what the role's users can do link to those users.
 	 */
 	public function test_action_links_for_existing_role() {
-		foreach ( [ 'role_created', 'role_caps_added', 'role_caps_removed', 'role_display_name_changed' ] as $message_key ) {
+		foreach ( [ 'role_created', 'role_caps_added', 'role_caps_removed' ] as $message_key ) {
 			$row = (object) [
 				'context' => [
 					'_message_key' => $message_key,
@@ -844,8 +844,6 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 				],
 			];
 
-			$links = $this->logger->get_action_links( $row );
-
 			$this->assertSame(
 				[
 					[
@@ -853,23 +851,23 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 						'label'  => 'Users with this role',
 						'action' => 'view',
 					],
-					[
-						'url'    => admin_url( 'users.php' ),
-						'label'  => 'All users',
-						'action' => 'view',
-					],
 				],
-				$links,
+				$this->logger->get_action_links( $row ),
 				$message_key
 			);
 		}
 	}
 
 	/**
-	 * A deleted role, or one that no longer exists, only links to all users.
+	 * Renames, deleted roles and roles that no longer exist get no links.
 	 */
 	public function test_action_links_without_role() {
 		$rows = [
+			[
+				'_message_key' => 'role_display_name_changed',
+				'role_slug'    => 'editor',
+				'role_name'    => 'Editor',
+			],
 			[
 				'_message_key' => 'role_deleted',
 				'role_slug'    => 'editor',
@@ -883,9 +881,7 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		];
 
 		foreach ( $rows as $context ) {
-			$links = $this->logger->get_action_links( (object) [ 'context' => $context ] );
-
-			$this->assertSame( [ 'All users' ], wp_list_pluck( $links, 'label' ), $context['_message_key'] );
+			$this->assertSame( [], $this->logger->get_action_links( (object) [ 'context' => $context ] ), $context['_message_key'] );
 		}
 	}
 
