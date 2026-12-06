@@ -1748,7 +1748,7 @@ class Plugin_Logger extends Logger {
 					'label'  => _x( 'Plugin info', 'plugin logger: plugin info thickbox title view all info', 'simple-history' ),
 					'action' => 'view',
 				];
-			} elseif ( $plugin_slug && in_array( $message_key, [ 'plugin_updated', 'plugin_bulk_updated', 'plugin_downgraded', 'plugin_reinstalled' ], true ) ) {
+			} elseif ( $plugin_slug && in_array( $message_key, [ 'plugin_updated', 'plugin_bulk_updated', 'plugin_downgraded', 'plugin_reinstalled', 'plugin_update_failed', 'plugin_bulk_updated_failed' ], true ) ) {
 				$changelog_path = "plugin-install.php?tab=plugin-information&plugin={$plugin_slug}&section=changelog&TB_iframe=true&width=772&height=550";
 
 				$action_links[] = [
