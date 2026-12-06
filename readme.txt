@@ -271,15 +271,29 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 ### Unreleased
 
+**Added**
+
+-   "Find events for this page" in the actions menu of post and page events.
+-   Experimental — Option on your profile screen to open Simple History instead of the Dashboard after you log in.
+
 **Changed**
 
+-   Changes to user roles and capabilities are now logged for everyone, including which plugin made the change. This was an experimental feature before.
+-   Tools → Erase Personal Data now anonymizes the person's entries in the log, and personal data exports include activity about the person by others. Both were experimental features before.
+-   AI agents can read the event log through the WordPress Abilities API when you turn on the new "Let AI agents read the event log" setting under Settings → General (WordPress 6.9 and later). It no longer needs experimental features, so if you used it before, turn the setting on.
 -   Site Health events for a resolved issue now show what the issue was.
 -   Searching the log for a page's title also finds events for its child pages.
 
 **Fixed**
 
+-   Plugin updates that fail while downloading or unzipping are logged as failed, with the error message and a link to the changelog. They were logged as successful updates, or not at all.
 -   Changes to the administration email address in Settings → General are now logged, including the confirmation and the cancel.
 -   Role changes made through the REST API, for example from apps and integrations, are now logged with the right roles.
+-   Erasing a person's data could keep running without finishing on sites with a persistent object cache.
+
+**Security**
+
+-   Plugin update events no longer store license keys that premium plugins put in their download address.
 
 ### 5.37.1 (December 2026)
 
