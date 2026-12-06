@@ -675,7 +675,7 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
 		$service->erase_user_data( $subject_email, 1 );
 
-		$summary_id = $this->get_latest_event_id_by_message( 'Anonymized personal data in Simple History for a privacy erasure request' );
+		$summary_id = $this->get_latest_event_id_by_message( 'Removed personal details from the log for a personal data erasure request' );
 		$this->assertGreaterThan( 0, $summary_id, 'Summary event must be logged.' );
 
 		$this->assertSame( 'wp_user', $this->get_event_initiator( $summary_id ) );
@@ -699,7 +699,7 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
 		$service->erase_user_data( $subject_email, 1 );
 
-		$summary_id = $this->get_latest_event_id_by_message( 'Anonymized personal data in Simple History for a privacy erasure request' );
+		$summary_id = $this->get_latest_event_id_by_message( 'Removed personal details from the log for a personal data erasure request' );
 		$this->assertGreaterThan( 0, $summary_id, 'Summary event must be logged.' );
 
 		$this->assertSame( 'wp', $this->get_event_initiator( $summary_id ), 'No-user erasure must be attributed to WordPress, not a phantom user.' );
@@ -1370,6 +1370,78 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertArrayNotHasKey( 'edited_user_login', $edit );
 		$this->assertArrayNotHasKey( 'edited_user_id', $edit );
 		$this->assertArrayNotHasKey( 'user_login_to', $this->read_context( $login_only_event_id ) );
+	}
+
+	/**
+	 * Helper: create a user without logging the account creation, so event
+	 * counts in a test are exact.
+	 *
+	 * @param array $args User args.
+	 * @return int User id.
+	 */
+	private function create_user_without_logging( $args ) {
+		add_filter( 'simple_history/log/do_log', '__return_false' );
+		$user_id = $this->factory->user->create( $args );
+		remove_filter( 'simple_history/log/do_log', '__return_false' );
+
+		return $user_id;
+	}
+
+	/**
+	 * The erasure messages name what was removed, with singular and plural
+	 * forms, and never say "anonymized".
+	 */
+	public function test_erase_messages_singular_and_plural() {
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+
+		$admin_id = $this->create_user_without_logging( array( 'role' => 'administrator', 'user_email' => 'msgadmin-' . uniqid() . '@example.com' ) );
+
+		// One own event and one event by someone else.
+		$login   = 'msgone-' . uniqid();
+		$email   = $login . '@example.com';
+		$user_id = $this->create_user_without_logging( array( 'role' => 'subscriber', 'user_login' => $login, 'user_email' => $email ) );
+		$this->log_event_as_user( $user_id, 'One own event' );
+		$this->log_event_as_actor( $admin_id, 'Edited {edited_user_login}', array( 'edited_user_login' => $login, 'edited_user_email' => $email ) );
+
+		$result = $service->erase_user_data( $email, 1 );
+
+		$this->assertSame(
+			array(
+				'Simple History removed the name, email address, IP address and browser details from 1 log entry. The entry is kept as an audit record.',
+				'Simple History removed the email address from 1 log entry about something others did. The entry is kept as an audit record.',
+			),
+			$result['messages']
+		);
+
+		// Two own events and two events by someone else.
+		$login   = 'msgtwo-' . uniqid();
+		$email   = $login . '@example.com';
+		$user_id = $this->create_user_without_logging( array( 'role' => 'subscriber', 'user_login' => $login, 'user_email' => $email ) );
+		$this->log_event_as_user( $user_id, 'First own event' );
+		$this->log_event_as_user( $user_id, 'Second own event' );
+		$this->log_event_as_actor( $admin_id, 'Edited {edited_user_login}', array( 'edited_user_login' => $login, 'edited_user_email' => $email ) );
+		$this->log_event_as_actor( $admin_id, 'Edited {edited_user_login} again', array( 'edited_user_login' => $login, 'edited_user_email' => $email ) );
+
+		$result = $service->erase_user_data( $email, 1 );
+
+		$this->assertSame(
+			array(
+				'Simple History removed the name, email address, IP address and browser details from 2 log entries. The entries are kept as audit records.',
+				'Simple History removed the email address from 2 log entries about something others did. The entries are kept as audit records.',
+			),
+			$result['messages']
+		);
+
+		// Without an account, every match gets the full message.
+		$guest_email = 'msgguest-' . uniqid() . '@example.com';
+		$this->log_comment_event( 0, 'Message Guest', $guest_email, '203.0.113.x' );
+
+		$result = $service->erase_user_data( $guest_email, 1 );
+
+		$this->assertSame(
+			array( 'Simple History removed the name, email address, IP address and browser details from 1 log entry. The entry is kept as an audit record.' ),
+			$result['messages']
+		);
 	}
 
 	/**

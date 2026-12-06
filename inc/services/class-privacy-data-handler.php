@@ -15,10 +15,17 @@ use Simple_History\Log_Query;
  * Registers Simple History with WordPress's personal-data privacy tools
  * (Tools → Export/Erase Personal Data).
  *
- * The exporter includes both the user's own (initiator) events and subject
- * events (activity about the user performed by others, with third parties'
- * identities redacted). The eraser anonymizes personal data in the user's own
- * events and keeps the rows as audit records. Subject events are not erased.
+ * The exporter includes the person's own (initiator) events and subject
+ * events (activity about them performed by others). Other people's
+ * identities are redacted in both. People without an account are found by
+ * email, for example as commenters.
+ *
+ * The eraser keeps every log entry as an audit record and removes some
+ * details from them. From the person's own events: their name, username,
+ * email address, role, IP address, user agent and referer. From events
+ * others performed on them: their email address (login and user id stay
+ * unless a filter says otherwise). The comment text and other content of
+ * an event are not changed.
  *
  * @since 5.29.0
  */
@@ -736,9 +743,8 @@ class Privacy_Data_Handler extends Service {
 	}
 
 	/**
-	 * Anonymize one batch of the user's activity-log events.
-	 *
-	 * Scrubs PII while preserving the event rows as an audit record.
+	 * Remove the requester's details from one batch of log entries, keeping
+	 * the entries as audit records.
 	 *
 	 * Works in two steps, each always fetching the FIRST page and ignoring the
 	 * incoming `$page`: scrubbed events drop out of the query that found them,
@@ -804,10 +810,10 @@ class Privacy_Data_Handler extends Service {
 
 		if ( $details_count > 0 ) {
 			$messages[] = sprintf(
-				/* translators: %d: number of activity-log entries anonymized. */
+				/* translators: %d: number of log entries. */
 				_n(
-					'Simple History anonymized the personal data in %d activity-log entry. The entry is retained as an audit record with personal data removed.',
-					'Simple History anonymized the personal data in %d activity-log entries. The entries are retained as an audit record with personal data removed.',
+					'Simple History removed the name, email address, IP address and browser details from %d log entry. The entry is kept as an audit record.',
+					'Simple History removed the name, email address, IP address and browser details from %d log entries. The entries are kept as audit records.',
 					$details_count,
 					'simple-history'
 				),
@@ -1054,7 +1060,7 @@ class Privacy_Data_Handler extends Service {
 		}
 
 		SimpleLogger()->info(
-			'Anonymized personal data in Simple History for a privacy erasure request',
+			'Removed personal details from the log for a personal data erasure request',
 			$context
 		);
 	}
