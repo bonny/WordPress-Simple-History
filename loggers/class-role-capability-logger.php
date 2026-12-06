@@ -173,6 +173,77 @@ class Role_Capability_Logger extends Logger {
 	}
 
 	/**
+	 * Get the message with the capability count in singular or plural form.
+	 *
+	 * The registered messages are the plural form. Here the count picks the
+	 * right form, so one capability reads "1 capability", and languages with
+	 * more than two plural forms get theirs.
+	 *
+	 * @since 5.37.2
+	 *
+	 * @param string $message_key Message key of the event.
+	 * @param int    $cap_count   Number of capabilities.
+	 * @return string|null Message template, or null if the message has no count.
+	 */
+	private function get_message_for_cap_count( $message_key, $cap_count ) {
+		switch ( $message_key ) {
+			case 'role_created':
+				/* translators: Keep the placeholders: {role_name} and {role_slug} are the role, {cap_count} the number of capabilities. */
+				return _n(
+					'Created role "{role_name}" ({role_slug}) with {cap_count} capability',
+					'Created role "{role_name}" ({role_slug}) with {cap_count} capabilities',
+					$cap_count,
+					'simple-history'
+				);
+
+			case 'role_caps_added':
+				/* translators: Keep the placeholders: {cap_count} is the number of capabilities, {role_name} the role. */
+				return _n(
+					'Added {cap_count} capability to role "{role_name}"',
+					'Added {cap_count} capabilities to role "{role_name}"',
+					$cap_count,
+					'simple-history'
+				);
+
+			case 'role_caps_removed':
+				/* translators: Keep the placeholders: {cap_count} is the number of capabilities, {role_name} the role. */
+				return _n(
+					'Removed {cap_count} capability from role "{role_name}"',
+					'Removed {cap_count} capabilities from role "{role_name}"',
+					$cap_count,
+					'simple-history'
+				);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Output the event message, with singular or plural capability count.
+	 *
+	 * @param object $row Log row.
+	 * @return string
+	 */
+	public function get_log_row_plain_text_output( $row ) {
+		$message_key = $row->context['_message_key'] ?? null;
+
+		if ( ! isset( $row->context['cap_count'] ) ) {
+			return parent::get_log_row_plain_text_output( $row );
+		}
+
+		$message = $this->get_message_for_cap_count( $message_key, (int) $row->context['cap_count'] );
+
+		if ( $message === null ) {
+			return parent::get_log_row_plain_text_output( $row );
+		}
+
+		$html = esc_html( Helpers::interpolate( $message, $row->context, $row ) );
+
+		/** This filter is documented in loggers/class-logger.php */
+		return apply_filters( 'simple_history/row_plain_text_output', $html, $row );
+	}
+
+	/**
 	 * Called when logger is loaded.
 	 */
 	public function loaded() {

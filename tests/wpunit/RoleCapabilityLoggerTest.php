@@ -66,6 +66,16 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		remove_role( 'test_role' );
 		remove_role( 'test_role_2' );
 		remove_role( 'test_empty_role' );
+		remove_role( 'test_one_role' );
+		remove_role( 'test_two_role' );
+		remove_role( 'test_zero_role' );
+		remove_role( 'test_deleted_role' );
+
+		$editor = get_role( 'editor' );
+
+		foreach ( [ 'test_one_cap', 'test_many_cap_a', 'test_many_cap_b', 'test_many_cap_c' ] as $cap ) {
+			$editor->remove_cap( $cap );
+		}
 
 		unset( $_SERVER['REQUEST_METHOD'], $_GET['_wpnonce'] );
 		remove_filter( 'wp_doing_cron', '__return_true' );
@@ -628,6 +638,97 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Messages say "1 capability" for one and "N capabilities" for more or none.
+	 */
+	public function test_message_uses_singular_and_plural_capability_count() {
+		$role = get_role( 'editor' );
+
+		// One capability added and removed.
+		$role->add_cap( 'test_one_cap' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Added 1 capability to role "Editor"',
+			$this->render_latest_message()
+		);
+
+		$role->remove_cap( 'test_one_cap' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Removed 1 capability from role "Editor"',
+			$this->render_latest_message()
+		);
+
+		// Several capabilities added and removed in one request.
+		$role->add_cap( 'test_many_cap_a' );
+		$role->add_cap( 'test_many_cap_b' );
+		$role->add_cap( 'test_many_cap_c' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Added 3 capabilities to role "Editor"',
+			$this->render_latest_message()
+		);
+
+		$role->remove_cap( 'test_many_cap_a' );
+		$role->remove_cap( 'test_many_cap_b' );
+		$role->remove_cap( 'test_many_cap_c' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Removed 3 capabilities from role "Editor"',
+			$this->render_latest_message()
+		);
+
+		// Created roles with one, several and no capabilities.
+		add_role( 'test_one_role', 'One Role', [ 'read' => true ] );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Created role "One Role" (test_one_role) with 1 capability',
+			$this->render_latest_message()
+		);
+
+		add_role( 'test_two_role', 'Two Role', [ 'read' => true, 'edit_posts' => true ] );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Created role "Two Role" (test_two_role) with 2 capabilities',
+			$this->render_latest_message()
+		);
+
+		add_role( 'test_zero_role', 'Zero Role', [] );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Created role "Zero Role" (test_zero_role) with 0 capabilities',
+			$this->render_latest_message()
+		);
+
+		remove_role( 'test_one_role' );
+		remove_role( 'test_two_role' );
+		remove_role( 'test_zero_role' );
+		$this->flush_logger();
+	}
+
+	/**
+	 * Messages without a capability count are unchanged.
+	 */
+	public function test_message_without_capability_count_is_unchanged() {
+		add_role( 'test_deleted_role', 'Deleted Role', [ 'read' => true ] );
+		$this->flush_logger();
+
+		remove_role( 'test_deleted_role' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Deleted role "Deleted Role" (test_deleted_role)',
+			$this->render_latest_message()
+		);
+	}
+
+	/**
 	 * Test search labels exist.
 	 */
 	public function test_search_labels() {
@@ -666,6 +767,18 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		}
 
 		return $row;
+	}
+
+	/**
+	 * The latest event's message as the log shows it, with HTML entities
+	 * decoded so tests can compare against plain quotes.
+	 *
+	 * @return string
+	 */
+	private function render_latest_message() {
+		$output = $this->logger->get_log_row_plain_text_output( $this->get_latest_row_with_context() );
+
+		return html_entity_decode( $output, ENT_QUOTES );
 	}
 
 	/**
