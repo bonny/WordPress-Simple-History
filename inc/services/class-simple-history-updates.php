@@ -460,10 +460,9 @@ class Simple_History_Updates extends Service {
 	 */
 	public function on_plugin_updated_details_5_38_0( $extra_details ) {
 		$new_features = [
-			__( 'Changes to user roles and capabilities are now logged on every site, with the capabilities that were added or removed.', 'simple-history' ),
-			__( 'Tools → Erase Personal Data now covers the log too. It removes the person\'s name, email address, IP address and browser details from events for things they did. The events themselves are kept.', 'simple-history' ),
-			__( 'Find every event for a page from the menu on its events in the log.', 'simple-history' ),
-			__( 'Failed plugin updates are logged as failed, with the error message.', 'simple-history' ),
+			__( 'Tools → Erase Personal Data now also removes personal details, like email and IP addresses, from the log. The events themselves are kept.', 'simple-history' ),
+			__( 'Changes to user roles and capabilities are logged, with the capabilities that were added or removed.', 'simple-history' ),
+			__( 'Post and page events have a "Find events for this page" item in their ⋯ menu.', 'simple-history' ),
 		];
 
 		$release_link = 'https://simple-history.com/2026/simple-history-5-38-0-released/';
