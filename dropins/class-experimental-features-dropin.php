@@ -82,6 +82,7 @@ class Experimental_Features_Dropin extends Dropin {
 				<li><?php esc_html_e( 'Failed application password logins are logged', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'WP-CLI events show the SSH connection they came from', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'History column and "View history" link in the post and page lists', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'Open Simple History after login, a personal option on each user\'s profile screen', 'simple-history' ); ?></li>
 			</ul>
 		</details>
 		<?php
