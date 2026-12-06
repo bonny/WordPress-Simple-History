@@ -38,10 +38,28 @@ class PrivacyPolicyContentTest extends \Codeception\TestCase\WPTestCase {
 		remove_filter( 'simple_history/privacy/anonymize_ip_address', '__return_false' );
 	}
 
-	public function test_content_promises_no_erasure() {
+	public function test_content_covers_actions_others_performed() {
 		$content = Privacy_Data_Handler::get_privacy_policy_content();
 
-		$this->assertStringNotContainsString( 'erase', strtolower( $content ) );
+		$this->assertStringContainsString( 'actions you performed and for actions others performed on your account', $content );
+	}
+
+	/**
+	 * The text promises little about erasure. It never says "anonymized", and
+	 * "erase" appears only in one optional, bracketed paragraph that names
+	 * what is removed and says the entries are kept.
+	 */
+	public function test_content_mentions_erasure_only_in_optional_paragraph() {
+		$content = Privacy_Data_Handler::get_privacy_policy_content();
+
 		$this->assertStringNotContainsString( 'anonymi', strtolower( $content ) );
+
+		$this->assertSame( 1, preg_match_all( '#<p>(\[Optional: If you ask us to erase your data,[^\]]*\])</p>#', $content, $matches ) );
+		$this->assertStringContainsString( 'The entries themselves are kept', $matches[1][0] );
+
+		$without_optional = str_replace( $matches[0][0], '', $content );
+
+		$this->assertStringNotContainsString( 'erase', strtolower( $without_optional ) );
+		$this->assertStringNotContainsString( 'all personal data', strtolower( $content ) );
 	}
 }

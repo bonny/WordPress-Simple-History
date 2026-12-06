@@ -73,10 +73,13 @@ class Privacy_Settings_Page extends Service {
 				<?php esc_html_e( 'Simple History is registered with WordPress\'s personal-data tools, Tools → Export Personal Data and Tools → Erase Personal Data.', 'simple-history' ); ?>
 			</p>
 			<p>
-				<?php esc_html_e( 'An export includes the activity the person performed, and activity about them performed by others, for example an admin editing their profile or failed logins to their account. Other people\'s names and email addresses are left out of that second part.', 'simple-history' ); ?>
+				<?php esc_html_e( 'An export includes the activity the person performed, and activity about them performed by others, for example an admin editing their profile or failed logins to their account. Other people\'s names and email addresses are left out.', 'simple-history' ); ?>
 			</p>
 			<p>
-				<?php esc_html_e( 'An erasure removes the person\'s username, email address, role, IP address and browser details from the activity they performed. The log entries stay, so the log still shows what happened.', 'simple-history' ); ?>
+				<?php esc_html_e( 'An erasure removes the person\'s name, username, email address, role, IP address and browser details from the activity they performed, and their email address from activity about them by others. The log entries are kept, so the log still shows what happened.', 'simple-history' ); ?>
+			</p>
+			<p>
+				<?php esc_html_e( 'An erasure can\'t be undone. If the log might be needed as evidence, export it first under Simple History → Export & Tools.', 'simple-history' ); ?>
 			</p>
 		</div>
 		<?php
