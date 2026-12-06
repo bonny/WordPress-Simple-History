@@ -103,10 +103,10 @@ class Post_Logger extends Logger {
 	 */
 	public function get_info() {
 		return [
-			'name'        => __( 'Post Logger', 'simple-history' ),
-			'description' => __( 'Logs the creation and modification of posts and pages', 'simple-history' ),
-			'capability'  => 'edit_pages',
-			'messages'    => array(
+			'name'                    => __( 'Post Logger', 'simple-history' ),
+			'description'             => __( 'Logs the creation and modification of posts and pages', 'simple-history' ),
+			'capability'              => 'edit_pages',
+			'messages'                => array(
 				'post_created'               => __( 'Created {post_type} "{post_title}"', 'simple-history' ),
 				'post_updated'               => __( 'Updated {post_type} "{post_title}"', 'simple-history' ),
 				'post_restored'              => __( 'Restored {post_type} "{post_title}" from trash', 'simple-history' ),
@@ -118,7 +118,10 @@ class Post_Logger extends Logger {
 				'page_set_as_posts_page'     => __( 'Set {post_type} "{post_title}" as the posts page', 'simple-history' ),
 				'page_removed_as_posts_page' => __( 'Removed {post_type} "{post_title}" as the posts page', 'simple-history' ),
 			),
-			'labels'      => array(
+			// Stored for child posts, see add_post_parent_to_context(), so searching
+			// for a parent's title also finds the events of its child pages.
+			'searchable_context_keys' => array( 'post_parent_title' ),
+			'labels'                  => array(
 				'search' => array(
 					'label'     => _x( 'Posts & Pages', 'Post logger: search', 'simple-history' ),
 					'label_all' => _x( 'All posts & pages activity', 'Post logger: search', 'simple-history' ),
@@ -302,14 +305,13 @@ class Post_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
-			'post_trashed',
-			[
-				'post_id'    => $post->ID,
-				'post_type'  => $post->post_type,
-				'post_title' => $post->post_title,
-			]
-		);
+		$context = [
+			'post_id'    => $post->ID,
+			'post_type'  => $post->post_type,
+			'post_title' => $post->post_title,
+		];
+
+		$this->info_message( 'post_trashed', $this->add_post_parent_to_context( $context, $post ) );
 	}
 
 	/**
@@ -432,6 +434,8 @@ class Post_Logger extends Logger {
 			'post_type'  => get_post_type( $post ),
 			'post_title' => get_the_title( $post ),
 		);
+
+		$context = $this->add_post_parent_to_context( $context, $post );
 
 		$this->info_message( 'post_trashed', $context );
 	}
@@ -705,6 +709,8 @@ class Post_Logger extends Logger {
 		$context['post_type']         = get_post_type( $post );
 		$context['post_title']        = get_the_title( $post );
 		$context['post_modified_gmt'] = $post->post_modified_gmt;
+
+		$context = $this->add_post_parent_to_context( $context, $post );
 
 		/**
 		 * Filter to control logging. Same filter maybe_log_post_change() applies.
@@ -1049,6 +1055,8 @@ class Post_Logger extends Logger {
 			'post_title' => get_the_title( $post ),
 		);
 
+		$context = $this->add_post_parent_to_context( $context, $post );
+
 		$this->info_message( 'post_deleted', $context );
 	}
 
@@ -1068,6 +1076,8 @@ class Post_Logger extends Logger {
 			'post_type'  => get_post_type( $post ),
 			'post_title' => get_the_title( $post ),
 		);
+
+		$context = $this->add_post_parent_to_context( $context, $post );
 
 		$this->info_message( 'post_updated', $context );
 	}
@@ -1089,6 +1099,8 @@ class Post_Logger extends Logger {
 			'post_title' => get_the_title( $post ),
 		);
 
+		$context = $this->add_post_parent_to_context( $context, $post );
+
 		$this->info_message( 'post_created', $context );
 	}
 
@@ -1103,14 +1115,13 @@ class Post_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
-			'post_restored',
-			array(
-				'post_id'    => $post_id,
-				'post_type'  => get_post_type( $post ),
-				'post_title' => get_the_title( $post ),
-			)
+		$context = array(
+			'post_id'    => $post_id,
+			'post_type'  => get_post_type( $post ),
+			'post_title' => get_the_title( $post ),
 		);
+
+		$this->info_message( 'post_restored', $this->add_post_parent_to_context( $context, $post ) );
 	}
 
 	/**
@@ -1168,14 +1179,47 @@ class Post_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
-			'post_deleted',
-			array(
-				'post_id'    => $post_id,
-				'post_type'  => get_post_type( $post ),
-				'post_title' => get_the_title( $post ),
-			)
+		$context = array(
+			'post_id'    => $post_id,
+			'post_type'  => get_post_type( $post ),
+			'post_title' => get_the_title( $post ),
 		);
+
+		$this->info_message( 'post_deleted', $this->add_post_parent_to_context( $context, $post ) );
+	}
+
+	/**
+	 * Add the direct parent of a hierarchical post to the context.
+	 *
+	 * Sites often have many child pages with the same title, like a "Gallery"
+	 * page under every venue. The parent title is what tells those events apart.
+	 * Only the direct parent is stored, not the full path.
+	 *
+	 * @since 5.37.2
+	 *
+	 * @param array         $context Context to add to.
+	 * @param \WP_Post|null $post    The post the event is about.
+	 * @return array Context, with post_parent_id and post_parent_title when the post has a parent.
+	 */
+	protected function add_post_parent_to_context( $context, $post ) {
+		if ( ! $post instanceof \WP_Post || empty( $post->post_parent ) ) {
+			return $context;
+		}
+
+		if ( ! is_post_type_hierarchical( $post->post_type ) ) {
+			return $context;
+		}
+
+		$parent = get_post( $post->post_parent );
+
+		if ( ! $parent instanceof \WP_Post ) {
+			return $context;
+		}
+
+		$context['post_parent_id']    = $parent->ID;
+		$context['post_parent_title'] = get_the_title( $parent );
+
+		return $context;
 	}
 
 	/**
@@ -1373,6 +1417,8 @@ class Post_Logger extends Logger {
 			'post_title' => get_the_title( $post ),
 		);
 
+		$context = $this->add_post_parent_to_context( $context, $post );
+
 		// A revision saved earlier in this request belongs to this event. Consumed
 		// rather than only read, so a second change to the same post within one
 		// request cannot inherit the first one's revision.
@@ -1459,16 +1505,15 @@ class Post_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
-			'post_updated',
-			[
-				'post_id'          => $post->ID,
-				'post_type'        => get_post_type( $post ),
-				'post_title'       => get_the_title( $post ),
-				'post_prev_status' => $old_status,
-				'post_new_status'  => $new_status,
-			]
-		);
+		$context = [
+			'post_id'          => $post->ID,
+			'post_type'        => get_post_type( $post ),
+			'post_title'       => get_the_title( $post ),
+			'post_prev_status' => $old_status,
+			'post_new_status'  => $new_status,
+		];
+
+		$this->info_message( 'post_updated', $this->add_post_parent_to_context( $context, $post ) );
 	}
 
 	/**
