@@ -54,6 +54,17 @@ class Privacy_Data_Handler extends Service {
 	private const SWEEP_PROTECTED_KEYS = array( '_message_key', '_initiator', '_occasionsID', '_user_id' );
 
 	/**
+	 * Email context keys mapped to the keys stored next to them about the same
+	 * person: a commenter's email and their name and website.
+	 *
+	 * @var array<string,string[]>
+	 */
+	private const PAIRED_CONTEXT_KEYS = array(
+		'comment_author_email' => array( 'comment_author', 'comment_author_url' ),
+		'_user_email'          => array( '_user_login' ),
+	);
+
+	/**
 	 * Memoized subject context keys (the result of the filterable map), so the
 	 * filter runs once per request instead of once per exported subject event.
 	 *
@@ -165,6 +176,7 @@ class Privacy_Data_Handler extends Service {
 		if ( ! empty( $roles ) ) {
 			$page_ids = array_keys( $roles );
 			$rows     = $this->get_event_rows_by_ids( $page_ids );
+			$own      = $this->get_own_identifiers( $email_address, $user );
 
 			foreach ( $page_ids as $id ) {
 				if ( ! isset( $rows[ $id ] ) ) {
@@ -172,9 +184,9 @@ class Privacy_Data_Handler extends Service {
 				}
 
 				if ( $roles[ $id ] === 'subject' ) {
-					$export_items[] = $this->build_subject_export_item( $rows[ $id ], $user );
+					$export_items[] = $this->build_subject_export_item( $rows[ $id ], $own );
 				} else {
-					$export_items[] = $this->build_initiator_export_item( $rows[ $id ] );
+					$export_items[] = $this->build_initiator_export_item( $rows[ $id ], $own );
 				}
 			}
 		}
@@ -332,17 +344,59 @@ class Privacy_Data_Handler extends Service {
 	}
 
 	/**
-	 * Build a full export item for an event the requester initiated.
+	 * Build an export item for an event the requester initiated: their own IP
+	 * address and user agent are included, and other people named in the
+	 * message are redacted the same way as in subject events.
 	 *
-	 * @param object $row Log_Query row.
+	 * @param object   $row Log_Query row.
+	 * @param string[] $own The requester's own identifiers, lowercased.
 	 * @return array
 	 */
-	private function build_initiator_export_item( $row ) {
+	private function build_initiator_export_item( $row, $own ) {
 		return array(
 			'group_id'    => self::GROUP_ID,
 			'group_label' => __( 'Simple History activity log', 'simple-history' ),
 			'item_id'     => 'sh-event-' . $row->id,
-			'data'        => $this->build_export_item_data( $row ),
+			'data'        => $this->build_export_item_data( $row, $own ),
+		);
+	}
+
+	/**
+	 * The requester's own identifiers, lowercased: the request email and, for
+	 * a user, their id, login, email, display name, nicename, first and last
+	 * name. Redaction keeps these and replaces everyone else's.
+	 *
+	 * @param string        $email_address Email from the privacy request.
+	 * @param \WP_User|null $user          The requester's account, if any.
+	 * @return string[]
+	 */
+	private function get_own_identifiers( $email_address, $user ) {
+		$own = array( $email_address );
+
+		if ( $user instanceof \WP_User ) {
+			$own = array_merge(
+				$own,
+				array(
+					$user->ID,
+					$user->user_login,
+					$user->user_email,
+					$user->display_name,
+					$user->user_nicename,
+					$user->first_name,
+					$user->last_name,
+				)
+			);
+		}
+
+		$own = array_map( array( $this, 'normalize_value' ), $own );
+
+		return array_values(
+			array_filter(
+				array_unique( $own ),
+				static function ( $v ) {
+					return $v !== '';
+				}
+			)
 		);
 	}
 
@@ -351,11 +405,37 @@ class Privacy_Data_Handler extends Service {
 	 * subject of someone else's action. Omits the actor's IP/user-agent and
 	 * redacts any third-party login/email from the message (GDPR Art. 15(4)).
 	 *
-	 * @param object   $row  Log_Query row.
-	 * @param \WP_User $user The requester.
+	 * @param object   $row Log_Query row.
+	 * @param string[] $own The requester's own identifiers, lowercased.
 	 * @return array
 	 */
-	private function build_subject_export_item( $row, $user ) {
+	private function build_subject_export_item( $row, $own ) {
+		$message = $this->render_redacted_message( $row, $own );
+
+		$data   = $this->build_common_fields( $row );
+		$data[] = array(
+			'name'  => __( 'Action concerning you', 'simple-history' ),
+			'value' => $message,
+		);
+
+		return array(
+			'group_id'    => self::GROUP_ID . '-subject',
+			'group_label' => __( 'Simple History — activity concerning you (performed by others)', 'simple-history' ),
+			'item_id'     => 'sh-event-' . $row->id,
+			'data'        => $data,
+		);
+	}
+
+	/**
+	 * Render an event's plain-text message with every third party's
+	 * identifiers replaced by "[redacted]" and the requester's own kept
+	 * (GDPR Art. 15(4)).
+	 *
+	 * @param object   $row Log_Query row.
+	 * @param string[] $own The requester's own identifiers, lowercased.
+	 * @return string
+	 */
+	private function render_redacted_message( $row, $own ) {
 		// Redact third-party identifiers in the CONTEXT before rendering, so the
 		// message interpolates "[redacted]" in place of each other person's
 		// placeholder. This covers logins, emails AND display names, and avoids
@@ -370,7 +450,7 @@ class Privacy_Data_Handler extends Service {
 		// never the live name. A logger that interpolated a freshly-fetched
 		// display name/email instead of the context placeholder would bypass
 		// this redaction — don't do that in a logger meant for subject events.
-		$redacted_row = $this->redact_third_party_context( $row, $user );
+		$redacted_row = $this->redact_third_party_context( $row, $own );
 
 		$message = \Simple_History\Simple_History::get_instance()->get_log_row_plain_text_output( $redacted_row );
 		$message = html_entity_decode( wp_strip_all_tags( $message ), ENT_QUOTES );
@@ -378,20 +458,9 @@ class Privacy_Data_Handler extends Service {
 		// Defence in depth: scrub any third-party email a logger baked literally
 		// into the message text. Emails are distinctive enough to replace without
 		// corrupting surrounding words.
-		$message = $this->redact_literal_emails( $message, $row->context, $user );
+		$message = $this->redact_literal_emails( $message, $row->context, $own );
 
-		$data   = $this->build_common_fields( $row );
-		$data[] = array(
-			'name'  => __( 'Action concerning you', 'simple-history' ),
-			'value' => $message,
-		);
-
-		return array(
-			'group_id'    => self::GROUP_ID . '-subject',
-			'group_label' => __( 'Simple History — activity concerning you (performed by others)', 'simple-history' ),
-			'item_id'     => 'sh-event-' . $row->id,
-			'data'        => $data,
-		);
+		return $message;
 	}
 
 	/**
@@ -429,34 +498,37 @@ class Privacy_Data_Handler extends Service {
 	 * the actual identity placeholders are masked — surrounding message text is
 	 * never corrupted.
 	 *
-	 * @param object   $row  Log_Query row.
-	 * @param \WP_User $user The requester.
+	 * The values stored with a key in PAIRED_CONTEXT_KEYS count as the
+	 * requester's own when the email key next to them is theirs, so a
+	 * commenter's own name is kept in their export.
+	 *
+	 * @param object   $row Log_Query row.
+	 * @param string[] $own The requester's own identifiers, lowercased.
 	 * @return object Cloned row with a redacted context.
 	 */
-	private function redact_third_party_context( $row, $user ) {
+	private function redact_third_party_context( $row, $own ) {
 		$context = is_array( $row->context ) ? $row->context : array();
 
-		$own = array_filter(
-			array(
-				(string) $user->ID,
-				(string) $user->user_login,
-				(string) $user->user_email,
-				(string) $user->display_name,
-				(string) $user->user_nicename,
-				(string) $user->first_name,
-				(string) $user->last_name,
-			),
-			static function ( $v ) {
-				return $v !== '';
+		foreach ( self::PAIRED_CONTEXT_KEYS as $email_key => $paired_keys ) {
+			if ( ! isset( $context[ $email_key ] ) || ! in_array( $this->normalize_value( $context[ $email_key ] ), $own, true ) ) {
+				continue;
 			}
-		);
+
+			foreach ( $paired_keys as $paired_key ) {
+				if ( ! isset( $context[ $paired_key ] ) ) {
+					continue;
+				}
+
+				$own[] = $this->normalize_value( $context[ $paired_key ] );
+			}
+		}
 
 		foreach ( $this->get_identity_context_keys() as $key ) {
 			if ( ! isset( $context[ $key ] ) ) {
 				continue;
 			}
 
-			$value = (string) $context[ $key ];
+			$value = $this->normalize_value( $context[ $key ] );
 
 			if ( $value === '' || in_array( $value, $own, true ) ) {
 				continue;
@@ -473,7 +545,7 @@ class Privacy_Data_Handler extends Service {
 
 	/**
 	 * Context keys whose values name a person (login, email, or display name).
-	 * Used to redact third parties from subject-event messages.
+	 * Used to redact third parties from exported messages.
 	 *
 	 * @return string[]
 	 */
@@ -484,7 +556,7 @@ class Privacy_Data_Handler extends Service {
 			array( '_user_login', '_user_email' ),
 			$subject['login'],
 			$subject['email'],
-			array( 'user_display_name', 'display_name', 'first_name', 'last_name', 'created_user_first_name', 'created_user_last_name', 'user_names', 'nickname' )
+			array( 'user_display_name', 'display_name', 'first_name', 'last_name', 'created_user_first_name', 'created_user_last_name', 'user_names', 'nickname', 'comment_author', 'comment_author_email', 'comment_author_url' )
 		);
 
 		return array_values( array_unique( $keys ) );
@@ -497,12 +569,11 @@ class Privacy_Data_Handler extends Service {
 	 *
 	 * @param string   $message Rendered message.
 	 * @param array    $context Event context (original, un-redacted).
-	 * @param \WP_User $user    The requester.
+	 * @param string[] $own     The requester's own identifiers, lowercased.
 	 * @return string
 	 */
-	private function redact_literal_emails( $message, $context, $user ) {
-		$context   = is_array( $context ) ? $context : array();
-		$own_email = strtolower( (string) $user->user_email );
+	private function redact_literal_emails( $message, $context, $own ) {
+		$context = is_array( $context ) ? $context : array();
 
 		foreach ( $context as $value ) {
 			$value = (string) $value;
@@ -511,7 +582,7 @@ class Privacy_Data_Handler extends Service {
 				continue;
 			}
 
-			if ( strtolower( $value ) === $own_email ) {
+			if ( in_array( $this->normalize_value( $value ), $own, true ) ) {
 				continue;
 			}
 
@@ -524,18 +595,17 @@ class Privacy_Data_Handler extends Service {
 	/**
 	 * Build the name/value field list for a single exported event.
 	 *
-	 * @param object $row Log_Query row object.
+	 * @param object   $row Log_Query row object.
+	 * @param string[] $own The requester's own identifiers, lowercased.
 	 * @return array<int,array{name:string,value:string}>
 	 */
-	private function build_export_item_data( $row ) {
+	private function build_export_item_data( $row, $own ) {
 		$context = is_array( $row->context ) ? $row->context : array();
-
-		$message = \Simple_History\Simple_History::get_instance()->get_log_row_plain_text_output( $row );
 
 		$data   = $this->build_common_fields( $row );
 		$data[] = array(
 			'name'  => __( 'Message', 'simple-history' ),
-			'value' => wp_strip_all_tags( $message ),
+			'value' => $this->render_redacted_message( $row, $own ),
 		);
 		$data[] = array(
 			'name'  => __( 'IP address', 'simple-history' ),

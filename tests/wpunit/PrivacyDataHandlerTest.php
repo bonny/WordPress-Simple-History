@@ -1109,6 +1109,80 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * The requester's own events are redacted too: another user or a
+	 * commenter named in the message is replaced, while the requester's own
+	 * name, IP address and user agent stay.
+	 */
+	public function test_initiator_export_redacts_third_parties() {
+		$admin_login = 'initadmin-' . uniqid();
+		$admin_email = $admin_login . '@example.com';
+		$admin_id    = $this->factory->user->create( array( 'role' => 'administrator', 'user_login' => $admin_login, 'user_email' => $admin_email ) );
+
+		$other_login = 'initother-' . uniqid();
+		$other_email = $other_login . '@example.com';
+
+		$edit_event_id = $this->log_event_as_actor(
+			$admin_id,
+			'User {_user_login} edited {edited_user_login} ({edited_user_email})',
+			array(
+				'edited_user_id'         => 12345,
+				'edited_user_login'      => $other_login,
+				'edited_user_email'      => $other_email,
+				'_server_remote_addr'    => '203.0.113.45',
+				'server_http_user_agent' => 'Mozilla/5.0 (TestAgent)',
+			)
+		);
+
+		$commenter_email = 'commenter-' . uniqid() . '@example.com';
+
+		$comment_event_id = $this->log_event_as_actor(
+			$admin_id,
+			'Approved a comment by {comment_author} ({comment_author_email}), raw ' . $commenter_email,
+			array(
+				'comment_author'       => 'Commenter Person',
+				'comment_author_email' => $commenter_email,
+			)
+		);
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$result  = $service->export_user_data( $admin_email, 1 );
+
+		$edit_item    = $this->find_item( $result, $edit_event_id );
+		$comment_item = $this->find_item( $result, $comment_event_id );
+
+		$this->assertSame( 'simple-history', $edit_item['group_id'] );
+
+		$edit_fields = wp_list_pluck( $edit_item['data'], 'value', 'name' );
+		$this->assertStringNotContainsString( $other_login, $edit_fields['Message'] );
+		$this->assertStringNotContainsString( $other_email, $edit_fields['Message'] );
+		$this->assertStringContainsString( '[redacted]', $edit_fields['Message'] );
+		$this->assertStringContainsString( $admin_login, $edit_fields['Message'], 'The requester\'s own login stays.' );
+		$this->assertSame( 'Mozilla/5.0 (TestAgent)', $edit_fields['User agent'] );
+		$this->assertNotSame( '', $edit_fields['IP address'] );
+
+		$comment_blob = wp_json_encode( $comment_item );
+		$this->assertStringNotContainsString( 'Commenter Person', $comment_blob );
+		$this->assertStringNotContainsString( $commenter_email, $comment_blob );
+	}
+
+	/**
+	 * Helper: find an export item by event id.
+	 *
+	 * @param array $result   Export result.
+	 * @param int   $event_id Event id.
+	 * @return array|null
+	 */
+	private function find_item( $result, $event_id ) {
+		foreach ( $result['data'] as $item ) {
+			if ( $item['item_id'] === 'sh-event-' . $event_id ) {
+				return $item;
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * Helper: id of the most recent event with the given context key and value.
 	 *
 	 * @param string $key   Context key.
