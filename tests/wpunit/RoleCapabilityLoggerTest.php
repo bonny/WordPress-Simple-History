@@ -839,6 +839,16 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertArrayHasKey( 'labels', $info );
 		$this->assertArrayHasKey( 'search', $info['labels'] );
 		$this->assertArrayHasKey( 'options', $info['labels']['search'] );
+		$this->assertSame( 'All role and capability changes', $info['labels']['search']['label_all'] );
+
+		// Every message can be found through one of the search options.
+		$searchable = array_merge( ...array_values( $info['labels']['search']['options'] ) );
+		sort( $searchable );
+
+		$message_keys = array_keys( $info['messages'] );
+		sort( $message_keys );
+
+		$this->assertSame( $message_keys, $searchable );
 	}
 
 	/**

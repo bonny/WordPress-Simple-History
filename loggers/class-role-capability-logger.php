@@ -166,17 +166,20 @@ class Role_Capability_Logger extends Logger {
 			),
 			'labels'      => array(
 				'search' => array(
-					'label'   => _x( 'Roles & Capabilities', 'Role logger: search', 'simple-history' ),
-					'options' => array(
-						_x( 'Roles created', 'Role logger: search', 'simple-history' ) => array(
+					'label'     => _x( 'Roles & Capabilities', 'Role logger: search', 'simple-history' ),
+					'label_all' => _x( 'All role and capability changes', 'Role logger: search', 'simple-history' ),
+					'options'   => array(
+						_x( 'Created roles', 'Role logger: search', 'simple-history' ) => array(
 							'role_created',
 						),
-						_x( 'Roles deleted', 'Role logger: search', 'simple-history' ) => array(
+						_x( 'Deleted roles', 'Role logger: search', 'simple-history' ) => array(
 							'role_deleted',
 						),
-						_x( 'Capabilities changed', 'Role logger: search', 'simple-history' ) => array(
+						_x( 'Changed capabilities', 'Role logger: search', 'simple-history' ) => array(
 							'role_caps_added',
 							'role_caps_removed',
+						),
+						_x( 'Renamed roles', 'Role logger: search', 'simple-history' ) => array(
 							'role_display_name_changed',
 						),
 					),
