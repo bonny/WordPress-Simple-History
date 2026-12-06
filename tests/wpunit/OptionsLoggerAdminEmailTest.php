@@ -2,6 +2,7 @@
 
 use Simple_History\Simple_History;
 use Simple_History\Loggers\Options_Logger;
+use Simple_History\Event_Details\Event_Details_Container;
 
 /**
  * Tests logging of the administration email address change flow
@@ -61,8 +62,9 @@ class OptionsLoggerAdminEmailTest extends \Codeception\TestCase\WPTestCase {
 
 		$context = $this->get_latest_context();
 		$this->assertSame( 'admin_email_change_requested', $context['_message_key'] );
-		$this->assertSame( 'new@example.com', $context['new_admin_email'] );
+		$this->assertSame( 'new@example.com', $context['admin_email_new'] );
 		$this->assertSame( 'current@example.com', $context['admin_email'] );
+		$this->assertSame( 'info', $this->get_latest_level() );
 	}
 
 	public function test_logs_request_when_pending_address_is_replaced() {
@@ -79,7 +81,7 @@ class OptionsLoggerAdminEmailTest extends \Codeception\TestCase\WPTestCase {
 
 		$context = $this->get_latest_context();
 		$this->assertSame( 'admin_email_change_requested', $context['_message_key'] );
-		$this->assertSame( 'second@example.com', $context['new_admin_email'] );
+		$this->assertSame( 'second@example.com', $context['admin_email_new'] );
 	}
 
 	public function test_does_not_log_request_for_current_address() {
@@ -104,8 +106,25 @@ class OptionsLoggerAdminEmailTest extends \Codeception\TestCase\WPTestCase {
 
 		$context = $this->get_latest_context();
 		$this->assertSame( 'admin_email_change_confirmed', $context['_message_key'] );
-		$this->assertSame( 'confirmed@example.com', $context['new_admin_email'] );
-		$this->assertSame( 'current@example.com', $context['prev_admin_email'] );
+		$this->assertSame( 'confirmed@example.com', $context['admin_email_new'] );
+		$this->assertSame( 'current@example.com', $context['admin_email_prev'] );
+		$this->assertSame( 'notice', $this->get_latest_level() );
+
+		// Details show the address change, read from the _new/_prev keys.
+		$row = (object) [
+			'message' => $this->logger->get_info()['messages']['admin_email_change_confirmed'],
+			'context' => $context,
+		];
+
+		$details_html = ( new Event_Details_Container( $this->logger->get_log_row_details_output( $row ), $context ) )->to_html();
+
+		$this->assertStringContainsString( 'confirmed@example.com', $details_html );
+		$this->assertStringContainsString( 'current@example.com', $details_html );
+
+		$this->assertSame(
+			'Confirmed change of administration email address to "confirmed@example.com"',
+			wp_strip_all_tags( $this->logger->get_log_row_plain_text_output( $row ) )
+		);
 	}
 
 	public function test_does_not_log_confirm_without_adminhash() {
@@ -130,8 +149,9 @@ class OptionsLoggerAdminEmailTest extends \Codeception\TestCase\WPTestCase {
 
 		$context = $this->get_latest_context();
 		$this->assertSame( 'admin_email_change_cancelled', $context['_message_key'] );
-		$this->assertSame( 'pending@example.com', $context['new_admin_email'] );
+		$this->assertSame( 'pending@example.com', $context['admin_email_new'] );
 		$this->assertSame( 'current@example.com', $context['admin_email'] );
+		$this->assertSame( 'info', $this->get_latest_level() );
 	}
 
 	public function test_does_not_log_cancel_when_option_is_deleted_after_confirm() {
@@ -157,14 +177,15 @@ class OptionsLoggerAdminEmailTest extends \Codeception\TestCase\WPTestCase {
 
 		$context = $this->get_latest_context();
 		$this->assertSame( 'network_admin_email_change_requested', $context['_message_key'] );
-		$this->assertSame( 'network-new@example.com', $context['new_admin_email'] );
+		$this->assertSame( 'network-new@example.com', $context['admin_email_new'] );
 
 		$_GET['network_admin_hash'] = 'abc';
 		$this->logger->on_network_admin_email_updated( 'admin_email', 'network-new@example.com', 'network-old@example.com' );
 
 		$context = $this->get_latest_context();
 		$this->assertSame( 'network_admin_email_change_confirmed', $context['_message_key'] );
-		$this->assertSame( 'network-old@example.com', $context['prev_admin_email'] );
+		$this->assertSame( 'network-old@example.com', $context['admin_email_prev'] );
+		$this->assertSame( 'notice', $this->get_latest_level() );
 
 		update_site_option( 'new_admin_email', 'network-pending@example.com' );
 		$_GET['dismiss'] = 'new_network_admin_email';
@@ -172,7 +193,54 @@ class OptionsLoggerAdminEmailTest extends \Codeception\TestCase\WPTestCase {
 
 		$context = $this->get_latest_context();
 		$this->assertSame( 'network_admin_email_change_cancelled', $context['_message_key'] );
-		$this->assertSame( 'network-pending@example.com', $context['new_admin_email'] );
+		$this->assertSame( 'network-pending@example.com', $context['admin_email_new'] );
+		$this->assertSame( 'info', $this->get_latest_level() );
+	}
+
+	public function test_does_not_log_network_cancel_when_nothing_is_pending() {
+		delete_site_option( 'new_admin_email' );
+
+		$count_before = $this->get_event_count();
+
+		// A reloaded dismiss link after the pending change is already gone.
+		$_GET['dismiss'] = 'new_network_admin_email';
+		$this->logger->on_pre_delete_network_new_admin_email();
+
+		$this->assertSame( $count_before, $this->get_event_count() );
+	}
+
+	public function test_network_events_link_to_network_settings() {
+		$row = (object) [ 'context' => [ '_message_key' => 'network_admin_email_change_confirmed' ] ];
+
+		// A single site administrator cannot manage network options.
+		$this->assertSame( [], $this->logger->get_action_links( $row ) );
+
+		wp_get_current_user()->add_cap( 'manage_network_options' );
+
+		$this->assertSame(
+			[
+				[
+					'url'    => network_admin_url( 'settings.php' ),
+					'label'  => 'Network settings',
+					'action' => 'edit',
+				],
+			],
+			$this->logger->get_action_links( $row )
+		);
+	}
+
+	public function test_site_events_link_to_general_settings() {
+		$row = (object) [
+			'context' => [
+				'_message_key' => 'admin_email_change_confirmed',
+				'option_page'  => 'general',
+			],
+		];
+
+		$links = $this->logger->get_action_links( $row );
+
+		$this->assertCount( 1, $links );
+		$this->assertSame( admin_url( 'options-general.php' ), $links[0]['url'] );
 	}
 
 	public function test_messages_are_registered() {
@@ -199,6 +267,18 @@ class OptionsLoggerAdminEmailTest extends \Codeception\TestCase\WPTestCase {
 				'SimpleOptionsLogger'
 			)
 		);
+	}
+
+	/**
+	 * Level of the latest options logger event.
+	 */
+	private function get_latest_level(): string {
+		global $wpdb;
+
+		$events_table = $this->sh->get_events_table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (string) $wpdb->get_var( $wpdb->prepare( "SELECT level FROM {$events_table} WHERE logger = %s ORDER BY id DESC LIMIT 1", 'SimpleOptionsLogger' ) );
 	}
 
 	/**

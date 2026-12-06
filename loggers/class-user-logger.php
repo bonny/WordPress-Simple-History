@@ -1143,16 +1143,26 @@ class User_Logger extends Logger {
 			}
 		} elseif ( $context['_message_key'] === 'user_created' ) {
 			// A user was created. Create link of username that goes to user profile.
-			$wp_user = get_user_by( 'id', $context['created_user_id'] );
+			$wp_user     = get_user_by( 'id', $context['created_user_id'] );
+			$is_imported = isset( $context[ Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] );
+
+			// A user can be created without a role, for example over the REST
+			// API with an empty roles list. Leave out "with role" then.
+			$has_role = (string) ( $context['created_user_role'] ?? '' ) !== '';
 
 			if ( $wp_user ) {
 				$context['edit_profile_link'] = get_edit_user_link( $wp_user->ID );
 
 				// Use simplified message for imported users (no email/role placeholders).
 				// Imported users don't have email/role stored since those can change over time.
-				if ( isset( $context[ Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] ) ) {
+				if ( $is_imported ) {
 					$msg = __(
 						'Created user <a href="{edit_profile_link}">{created_user_login}</a>',
+						'simple-history'
+					);
+				} elseif ( ! $has_role ) {
+					$msg = __(
+						'Created user <a href="{edit_profile_link}">{created_user_login} ({created_user_email})</a>',
 						'simple-history'
 					);
 				} else {
@@ -1164,6 +1174,12 @@ class User_Logger extends Logger {
 
 				$output = helpers::interpolate(
 					$msg,
+					$context,
+					$row
+				);
+			} elseif ( ! $is_imported && ! $has_role ) {
+				$output = helpers::interpolate(
+					__( 'Created user {created_user_login} ({created_user_email})', 'simple-history' ),
 					$context,
 					$row
 				);

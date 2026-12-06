@@ -26,12 +26,12 @@ class Options_Logger extends Logger {
 			'capability'  => 'manage_options',
 			'messages'    => array(
 				'option_updated'                       => __( 'Updated setting "{option}" on the "{option_page}" settings page', 'simple-history' ),
-				'admin_email_change_requested'         => __( 'Requested change of administration email address to "{new_admin_email}"', 'simple-history' ),
-				'admin_email_change_confirmed'         => __( 'Confirmed change of administration email address to "{new_admin_email}"', 'simple-history' ),
-				'admin_email_change_cancelled'         => __( 'Cancelled change of administration email address to "{new_admin_email}"', 'simple-history' ),
-				'network_admin_email_change_requested' => __( 'Requested change of network admin email address to "{new_admin_email}"', 'simple-history' ),
-				'network_admin_email_change_confirmed' => __( 'Confirmed change of network admin email address to "{new_admin_email}"', 'simple-history' ),
-				'network_admin_email_change_cancelled' => __( 'Cancelled change of network admin email address to "{new_admin_email}"', 'simple-history' ),
+				'admin_email_change_requested'         => __( 'Requested change of administration email address to "{admin_email_new}"', 'simple-history' ),
+				'admin_email_change_confirmed'         => __( 'Confirmed change of administration email address to "{admin_email_new}"', 'simple-history' ),
+				'admin_email_change_cancelled'         => __( 'Cancelled change of administration email address to "{admin_email_new}"', 'simple-history' ),
+				'network_admin_email_change_requested' => __( 'Requested change of network admin email address to "{admin_email_new}"', 'simple-history' ),
+				'network_admin_email_change_confirmed' => __( 'Confirmed change of network admin email address to "{admin_email_new}"', 'simple-history' ),
+				'network_admin_email_change_cancelled' => __( 'Cancelled change of network admin email address to "{admin_email_new}"', 'simple-history' ),
 			),
 			'labels'      => array(
 				'search' => array(
@@ -133,7 +133,7 @@ class Options_Logger extends Logger {
 		$this->info_message(
 			'admin_email_change_requested',
 			[
-				'new_admin_email' => $value,
+				'admin_email_new' => $value,
 				'admin_email'     => get_option( 'admin_email' ),
 				'option_page'     => 'general',
 			]
@@ -159,11 +159,11 @@ class Options_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
+		$this->notice_message(
 			'admin_email_change_confirmed',
 			[
-				'new_admin_email'  => $value,
-				'prev_admin_email' => $old_value,
+				'admin_email_new'  => $value,
+				'admin_email_prev' => $old_value,
 				'option_page'      => 'general',
 			]
 		);
@@ -195,7 +195,7 @@ class Options_Logger extends Logger {
 		$this->info_message(
 			'admin_email_change_cancelled',
 			[
-				'new_admin_email' => get_option( 'new_admin_email' ),
+				'admin_email_new' => get_option( 'new_admin_email' ),
 				'admin_email'     => get_option( 'admin_email' ),
 				'option_page'     => 'general',
 			]
@@ -225,7 +225,7 @@ class Options_Logger extends Logger {
 		$this->info_message(
 			'network_admin_email_change_requested',
 			[
-				'new_admin_email' => $value,
+				'admin_email_new' => $value,
 				'admin_email'     => get_site_option( 'admin_email' ),
 			]
 		);
@@ -248,11 +248,11 @@ class Options_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
+		$this->notice_message(
 			'network_admin_email_change_confirmed',
 			[
-				'new_admin_email'  => $value,
-				'prev_admin_email' => $old_value,
+				'admin_email_new'  => $value,
+				'admin_email_prev' => $old_value,
 			]
 		);
 	}
@@ -272,10 +272,18 @@ class Options_Logger extends Logger {
 			return;
 		}
 
+		$pending_email = get_site_option( 'new_admin_email' );
+
+		// Core deletes the option even when nothing is pending, for example
+		// when a stale dismiss link is reloaded. Nothing was cancelled then.
+		if ( empty( $pending_email ) ) {
+			return;
+		}
+
 		$this->info_message(
 			'network_admin_email_change_cancelled',
 			[
-				'new_admin_email' => get_site_option( 'new_admin_email' ),
+				'admin_email_new' => $pending_email,
 				'admin_email'     => get_site_option( 'admin_email' ),
 			]
 		);
@@ -631,7 +639,7 @@ class Options_Logger extends Logger {
 
 		// Fallback to the stored message. Escape the values it can contain,
 		// since this override skips the parent's esc_html().
-		$context = $this->esc_html_context_keys( $context, [ 'option', 'option_page', 'new_admin_email' ] );
+		$context = $this->esc_html_context_keys( $context, [ 'option', 'option_page', 'admin_email_new' ] );
 
 		return Helpers::interpolate( $message, $context, $row );
 	}
@@ -716,10 +724,7 @@ class Options_Logger extends Logger {
 		switch ( $message_key ) {
 			case 'admin_email_change_confirmed':
 			case 'network_admin_email_change_confirmed':
-				$item = new Event_Details_Item(
-					[ 'new_admin_email', 'prev_admin_email' ],
-					__( 'Email address', 'simple-history' )
-				);
+				$item = new Event_Details_Item( [ 'admin_email' ], __( 'Email address', 'simple-history' ) );
 				break;
 
 			case 'admin_email_change_requested':
@@ -744,6 +749,23 @@ class Options_Logger extends Logger {
 	 * @return array<array{url: string, label: string, action: string}>
 	 */
 	public function get_action_links( $row ) {
+		$message_key = $row->context['_message_key'] ?? '';
+
+		// The network admin email is changed in Network Admin > Settings.
+		if ( str_starts_with( $message_key, 'network_admin_email_' ) ) {
+			if ( ! current_user_can( 'manage_network_options' ) ) {
+				return array();
+			}
+
+			return array(
+				array(
+					'url'    => network_admin_url( 'settings.php' ),
+					'label'  => __( 'Network settings', 'simple-history' ),
+					'action' => 'edit',
+				),
+			);
+		}
+
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return array();
 		}

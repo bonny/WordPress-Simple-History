@@ -207,6 +207,48 @@ class UserLoggerRestRolesTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertEquals( 'editor', $events[0]['context']['created_user_role'] );
 	}
 
+	public function test_rest_create_user_without_roles_leaves_out_role_in_message() {
+		$max_id = $this->get_max_event_id();
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/users' );
+		$request->set_param( 'username', 'rest372norole' );
+		$request->set_param( 'email', 'rest372norole@example.com' );
+		$request->set_param( 'password', 'Rest-372-' . wp_generate_password( 8, false ) );
+		$request->set_param( 'roles', array() );
+		$response = rest_do_request( $request );
+
+		$this->assertEquals( 201, $response->get_status(), 'REST user create should succeed' );
+		$this->assertSame( array(), get_userdata( $response->get_data()['id'] )->roles );
+
+		$events = $this->get_user_events_since( $max_id );
+
+		$this->assertCount( 1, $events, 'REST user create must log exactly one event' );
+
+		$context = $events[0]['context'];
+
+		$this->assertEquals( 'user_created', $context['_message_key'] );
+		$this->assertSame( '', $context['created_user_role'] );
+
+		$logger = $this->sh->get_instantiated_logger_by_slug( 'SimpleUserLogger' );
+		$row    = (object) [
+			'message' => $logger->get_info()['messages']['user_created'],
+			'context' => $context,
+		];
+
+		$this->assertSame(
+			'Created user rest372norole (rest372norole@example.com)',
+			wp_strip_all_tags( $logger->get_log_row_plain_text_output( $row ) )
+		);
+
+		// The same once the user is gone and the message has no link.
+		wp_delete_user( $response->get_data()['id'] );
+
+		$this->assertSame(
+			'Created user rest372norole (rest372norole@example.com)',
+			wp_strip_all_tags( $logger->get_log_row_plain_text_output( $row ) )
+		);
+	}
+
 	private function get_max_event_id(): int {
 		global $wpdb;
 

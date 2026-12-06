@@ -161,6 +161,46 @@ class PostLoggerParentTitleTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertTrue( $found_child_event, 'Searching for the parent title finds the child page event' );
 	}
 
+	public function test_parent_title_is_stored_raw_and_searchable() {
+		$parent_title = "It's Tom & Jerry's Villa";
+		$parent_id    = $this->factory->post->create(
+			[
+				'post_type'   => 'page',
+				'post_title'  => $parent_title,
+				'post_status' => 'private',
+			]
+		);
+		$child_id     = $this->factory->post->create(
+			[
+				'post_type'   => 'page',
+				'post_title'  => 'Bilder',
+				'post_parent' => $parent_id,
+			]
+		);
+
+		wp_update_post( [ 'ID' => $child_id, 'post_content' => 'New pictures.' ] );
+
+		// Raw title: no texturized apostrophe, no &amp;, no "Private:" prefix.
+		$this->assertSame( $parent_title, $this->get_latest_context_map()['post_parent_title'] );
+
+		$results = ( new Log_Query() )->query(
+			[
+				'search'         => "It's Tom",
+				'posts_per_page' => 10,
+			]
+		);
+
+		$found_child_event = false;
+
+		foreach ( $results['log_rows'] as $log_row ) {
+			if ( (int) ( $log_row->context['post_id'] ?? 0 ) === $child_id ) {
+				$found_child_event = true;
+			}
+		}
+
+		$this->assertTrue( $found_child_event, 'Searching for the raw parent title finds the child page event' );
+	}
+
 	/**
 	 * Latest event that has the given message key, with its context as a map.
 	 *

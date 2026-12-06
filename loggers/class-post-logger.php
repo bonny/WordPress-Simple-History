@@ -1216,8 +1216,11 @@ class Post_Logger extends Logger {
 			return $context;
 		}
 
+		// Store the title as WordPress stored it. get_the_title() runs the
+		// the_title filters (texturize, entity encoding, "Private:" prefix),
+		// so a search for "It's" would not match the stored value.
 		$context['post_parent_id']    = $parent->ID;
-		$context['post_parent_title'] = get_the_title( $parent );
+		$context['post_parent_title'] = $parent->post_title;
 
 		return $context;
 	}
