@@ -782,6 +782,8 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		// service's memoized key cache. Clear both so they can't leak into other
 		// tests (or into the next test's view of the production default keys).
 		remove_all_filters( 'simple_history/privacy/subject_context_keys' );
+		remove_all_filters( 'simple_history/privacy/email_context_keys' );
+		remove_all_filters( 'simple_history/privacy/erase_login_and_id_in_others_events' );
 		$this->reset_subject_key_cache();
 
 		parent::tearDown();
@@ -797,9 +799,11 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 	 */
 	private function reset_subject_key_cache() {
 		$service  = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
-		$property = new ReflectionProperty( $service, 'subject_context_keys_cache' );
-		$property->setAccessible( true );
-		$property->setValue( $service, null );
+		foreach ( array( 'subject_context_keys_cache', 'email_context_keys_cache' ) as $name ) {
+			$property = new ReflectionProperty( $service, $name );
+			$property->setAccessible( true );
+			$property->setValue( $service, null );
+		}
 	}
 
 	/**
@@ -1163,6 +1167,225 @@ class PrivacyDataHandlerTest extends \Codeception\TestCase\WPTestCase {
 		$comment_blob = wp_json_encode( $comment_item );
 		$this->assertStringNotContainsString( 'Commenter Person', $comment_blob );
 		$this->assertStringNotContainsString( $commenter_email, $comment_blob );
+	}
+
+	/**
+	 * Helper: log a comment event for a commenter without an account.
+	 *
+	 * @param int    $actor_id   Logged-in user, or 0 for the commenter themselves.
+	 * @param string $name       Commenter name.
+	 * @param string $email      Commenter email.
+	 * @param string $request_ip Request IP stored with the event.
+	 * @return int Event id.
+	 */
+	private function log_comment_event( $actor_id, $name, $email, $request_ip ) {
+		wp_set_current_user( $actor_id );
+
+		$logger = SimpleLogger()->info(
+			'Comment by {comment_author} ({comment_author_email})',
+			array(
+				'comment_author'         => $name,
+				'comment_author_email'   => $email,
+				'comment_author_url'     => 'https://example.com/commenter',
+				'comment_author_IP'      => '198.51.100.x',
+				'comment_content'        => 'A comment',
+				'_server_remote_addr'    => $request_ip,
+				'server_http_user_agent' => 'Mozilla/5.0 (Agent ' . $actor_id . ')',
+			)
+		);
+
+		return $logger->last_insert_id;
+	}
+
+	/**
+	 * A commenter without an account is found by email: the export holds
+	 * their comment events with their own name kept, and erasure removes
+	 * their email, name and IP addresses. On an event an admin performed,
+	 * the admin's own IP address and user agent stay.
+	 */
+	public function test_commenter_without_account_is_exported_and_erased() {
+		$email    = 'guest-' . uniqid() . '@example.com';
+		$name     = 'Guest Commenter ' . uniqid();
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator', 'user_email' => 'mod-' . uniqid() . '@example.com' ) );
+
+		$own_event_id       = $this->log_comment_event( 0, $name, $email, '203.0.113.x' );
+		$moderated_event_id = $this->log_comment_event( $admin_id, $name, strtoupper( $email ), '192.0.2.x' );
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$export  = $service->export_user_data( $email, 1 );
+
+		$this->assertTrue( $export['done'] );
+
+		$own_item = $this->find_item( $export, $own_event_id );
+		$this->assertNotNull( $own_item, 'The commenter\'s own comment event must be exported.' );
+		$this->assertNotNull( $this->find_item( $export, $moderated_event_id ), 'The moderated comment event must be exported.' );
+		$this->assertSame( 'simple-history-subject', $own_item['group_id'] );
+		$this->assertStringContainsString( $name, $this->find_subject_message( $export, $own_event_id ), 'The commenter\'s own name stays in their export.' );
+
+		$result = $service->erase_user_data( $email, 1 );
+
+		$this->assertTrue( $result['done'] );
+		$this->assertTrue( $result['items_removed'] );
+		$this->assertTrue( $result['items_retained'] );
+
+		$own = $this->read_context( $own_event_id );
+		$this->assertArrayNotHasKey( 'comment_author_email', $own );
+		$this->assertArrayNotHasKey( 'comment_author', $own );
+		$this->assertArrayNotHasKey( 'comment_author_url', $own );
+		$this->assertArrayNotHasKey( 'server_http_user_agent', $own );
+		$this->assertSame( '0.0.0.x', $own['comment_author_IP'] );
+		$this->assertSame( '0.0.0.x', $own['_server_remote_addr'] );
+		$this->assertSame( 'A comment', $own['comment_content'] );
+
+		$moderated = $this->read_context( $moderated_event_id );
+		$this->assertArrayNotHasKey( 'comment_author_email', $moderated );
+		$this->assertArrayNotHasKey( 'comment_author', $moderated );
+		$this->assertSame( '0.0.0.x', $moderated['comment_author_IP'] );
+		$this->assertSame( '192.0.2.x', $moderated['_server_remote_addr'], 'The admin\'s IP address stays.' );
+		$this->assertSame( 'Mozilla/5.0 (Agent ' . $admin_id . ')', $moderated['server_http_user_agent'] );
+		$this->assertSame( (string) $admin_id, $moderated['_user_id'] );
+
+		// Nothing left to match, so a second run finds nothing.
+		$this->assertSame( array(), $service->export_user_data( $email, 1 )['data'] );
+	}
+
+	/**
+	 * A failed login where someone without an account typed their email as
+	 * the username is found, and the email and request details are removed.
+	 */
+	public function test_failed_login_with_email_as_username_without_account() {
+		$email = 'nouser-' . uniqid() . '@example.com';
+
+		wp_set_current_user( 0 );
+		$logger   = SimpleLogger()->warning(
+			'Failed to login with username "{failed_username}"',
+			array(
+				'failed_username'        => $email,
+				'_server_remote_addr'    => '203.0.113.x',
+				'server_http_user_agent' => 'Mozilla/5.0 (Guest)',
+			)
+		);
+		$event_id = $logger->last_insert_id;
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+
+		$this->assertNotNull( $this->find_item( $service->export_user_data( $email, 1 ), $event_id ) );
+
+		$service->erase_user_data( $email, 1 );
+
+		$context = $this->read_context( $event_id );
+		$this->assertArrayNotHasKey( 'failed_username', $context );
+		$this->assertArrayNotHasKey( 'server_http_user_agent', $context );
+		$this->assertSame( '0.0.0.x', $context['_server_remote_addr'] );
+	}
+
+	/**
+	 * Events others performed on a user lose the user's email address on
+	 * erasure, and keep their login, user id and the other person's IP
+	 * address as security evidence. Privacy logger events are left alone.
+	 */
+	public function test_erase_removes_email_from_others_events_and_keeps_login() {
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator', 'user_email' => 'subjadmin-' . uniqid() . '@example.com' ) );
+
+		$login   = 'subjerase-' . uniqid();
+		$email   = $login . '@example.com';
+		$user_id = $this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $login, 'user_email' => $email ) );
+
+		$edit_event_id = $this->log_event_as_actor(
+			$admin_id,
+			'Edited the profile for user {edited_user_login}',
+			array(
+				'edited_user_id'      => $user_id,
+				'edited_user_login'   => $login,
+				'edited_user_email'   => $email,
+				'_server_remote_addr' => '192.0.2.x',
+			)
+		);
+
+		wp_set_current_user( 0 );
+		$failed_event_id = SimpleLogger()->warning(
+			'Failed to login with username "{login}"',
+			array(
+				'login'               => $login,
+				'login_email'         => $email,
+				'login_id'            => $user_id,
+				'_server_remote_addr' => '203.0.113.x',
+			)
+		)->last_insert_id;
+
+		$privacy_event_id = $this->log_privacy_request_event( $admin_id, $email );
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$result  = $service->erase_user_data( $email, 1 );
+
+		$this->assertTrue( $result['done'] );
+
+		$edit = $this->read_context( $edit_event_id );
+		$this->assertArrayNotHasKey( 'edited_user_email', $edit );
+		$this->assertSame( $login, $edit['edited_user_login'] );
+		$this->assertSame( (string) $user_id, $edit['edited_user_id'] );
+		$this->assertSame( '192.0.2.x', $edit['_server_remote_addr'] );
+
+		$failed = $this->read_context( $failed_event_id );
+		$this->assertArrayNotHasKey( 'login_email', $failed );
+		$this->assertSame( $login, $failed['login'] );
+		$this->assertSame( (string) $user_id, $failed['login_id'] );
+		$this->assertSame( '203.0.113.x', $failed['_server_remote_addr'], 'A failed login\'s IP address is security evidence.' );
+
+		$privacy = $this->read_context( $privacy_event_id );
+		$this->assertSame( $email, $privacy['user_email'], 'The privacy request record stays.' );
+	}
+
+	/**
+	 * With the filter on, the login and user id go from others' events too.
+	 */
+	public function test_erase_login_and_id_in_others_events_filter() {
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator', 'user_email' => 'filtadmin-' . uniqid() . '@example.com' ) );
+
+		$login   = 'filterase-' . uniqid();
+		$email   = $login . '@example.com';
+		$user_id = $this->factory->user->create( array( 'role' => 'subscriber', 'user_login' => $login, 'user_email' => $email ) );
+
+		$edit_event_id = $this->log_event_as_actor(
+			$admin_id,
+			'Edited the profile for user {edited_user_login}',
+			array(
+				'edited_user_id'    => $user_id,
+				'edited_user_login' => $login,
+				'edited_user_email' => $email,
+			)
+		);
+
+		$login_only_event_id = $this->log_event_as_actor( $admin_id, 'Switched to {user_login_to}', array( 'user_login_to' => $login ) );
+
+		add_filter( 'simple_history/privacy/erase_login_and_id_in_others_events', '__return_true' );
+
+		$service = Simple_History::get_instance()->get_service( Privacy_Data_Handler::class );
+		$service->erase_user_data( $email, 1 );
+
+		remove_filter( 'simple_history/privacy/erase_login_and_id_in_others_events', '__return_true' );
+
+		$edit = $this->read_context( $edit_event_id );
+		$this->assertArrayNotHasKey( 'edited_user_email', $edit );
+		$this->assertArrayNotHasKey( 'edited_user_login', $edit );
+		$this->assertArrayNotHasKey( 'edited_user_id', $edit );
+		$this->assertArrayNotHasKey( 'user_login_to', $this->read_context( $login_only_event_id ) );
+	}
+
+	/**
+	 * Helper: log a Privacy logger event naming a request email.
+	 *
+	 * @param int    $actor_id Initiator user id.
+	 * @param string $email    Request email.
+	 * @return int Event id.
+	 */
+	private function log_privacy_request_event( $actor_id, $email ) {
+		wp_set_current_user( $actor_id );
+
+		$logger = Simple_History::get_instance()->get_instantiated_logger_by_slug( 'SH_Privacy_Logger' );
+		$logger->info_message( 'data_erasure_request_added', array( 'user_email' => $email ) );
+
+		return $this->get_latest_event_id_by_context( 'user_email', $email );
 	}
 
 	/**

@@ -38,6 +38,14 @@ class Privacy_Data_Handler extends Service {
 	private const PAGE_SIZE = 100;
 
 	/**
+	 * Slug of the logger that records privacy requests. The eraser leaves its
+	 * events alone, since they are the record of the request.
+	 *
+	 * @var string
+	 */
+	private const PRIVACY_LOGGER_SLUG = 'SH_Privacy_Logger';
+
+	/**
 	 * Values shorter than this are never removed by the value sweep, so a
 	 * short name like "Al" doesn't wipe unrelated values.
 	 *
@@ -71,6 +79,13 @@ class Privacy_Data_Handler extends Service {
 	 * @var array{id:string[],login:string[],email:string[]}|null
 	 */
 	private $subject_context_keys_cache = null;
+
+	/**
+	 * Memoized result of the `simple_history/privacy/email_context_keys` filter.
+	 *
+	 * @var string[]|null
+	 */
+	private $email_context_keys_cache = null;
 
 	/**
 	 * Register hooks for the privacy export and erasure integrations.
@@ -147,18 +162,21 @@ class Privacy_Data_Handler extends Service {
 	}
 
 	/**
-	 * Export one page of the user's activity-log data: events they initiated
-	 * (full detail) plus events where they are the subject of someone else's
-	 * action (third-party identity redacted, per GDPR Art. 15(4)).
+	 * Export one page of the requester's activity-log data: events they
+	 * initiated plus events where they are the subject of someone else's
+	 * action. Other people's identities are redacted in both (GDPR Art. 15(4)).
+	 *
+	 * People without an account are matched on the email-valued context keys
+	 * (see get_email_match_keys()), for example as a commenter.
 	 *
 	 * @param string $email_address Email from the privacy request.
 	 * @param int    $page          1-based page number.
 	 * @return array{data:array,done:bool}
 	 */
 	public function export_user_data( $email_address, $page = 1 ) {
-		$user = get_user_by( 'email', $email_address );
+		$user = $this->get_requester_user( $email_address );
 
-		if ( ! $user instanceof \WP_User ) {
+		if ( $user === null && ! is_email( $email_address ) ) {
 			return array(
 				'data' => array(),
 				'done' => true,
@@ -168,7 +186,7 @@ class Privacy_Data_Handler extends Service {
 		// Resolve only this page's event ids (and each one's role) directly in
 		// SQL, so we don't recompute and load the user's entire id set into
 		// memory on every page WordPress requests.
-		$page_result = $this->get_event_id_page( $user, $page );
+		$page_result = $this->get_event_id_page( $email_address, $user, $page );
 		$roles       = $page_result['roles'];
 
 		$export_items = array();
@@ -201,11 +219,15 @@ class Privacy_Data_Handler extends Service {
 	 * Resolve one page of the user's event ids — initiator and subject combined,
 	 * de-duplicated (initiator wins), newest first — paginated entirely in SQL.
 	 *
-	 * @param \WP_User $user The requester.
-	 * @param int      $page 1-based page number.
+	 * Without an account there is no initiator arm, and every match is a
+	 * subject event.
+	 *
+	 * @param string        $email_address Email from the privacy request.
+	 * @param \WP_User|null $user          The requester's account, if any.
+	 * @param int           $page          1-based page number.
 	 * @return array{roles:array<int,string>,done:bool} id => 'initiator'|'subject', and whether this is the last page.
 	 */
-	private function get_event_id_page( $user, $page ) {
+	private function get_event_id_page( $email_address, $user, $page ) {
 		global $wpdb;
 
 		$contexts_table = \Simple_History\Simple_History::get_instance()->get_contexts_table_name();
@@ -213,17 +235,31 @@ class Privacy_Data_Handler extends Service {
 		$page_num = max( 1, (int) $page );
 		$offset   = ( $page_num - 1 ) * self::PAGE_SIZE;
 
+		$arms   = array();
+		$params = array();
+
 		// Initiator arm: events the user performed (is_init = 1).
-		$union  = "SELECT history_id, 1 AS is_init FROM {$contexts_table} WHERE `key` = %s AND value = %s";
-		$params = array( '_user_id', (string) $user->ID );
+		if ( $user instanceof \WP_User ) {
+			$arms[] = "SELECT history_id, 1 AS is_init FROM {$contexts_table} WHERE `key` = %s AND value = %s";
+			$params = array( '_user_id', (string) $user->ID );
+		}
 
 		// Subject arm(s): events performed on the user by others (is_init = 0).
-		list( $subject_clauses, $subject_params ) = $this->build_subject_match( $user );
+		list( $subject_clauses, $subject_params ) = $this->build_subject_match( $email_address, $user );
 
 		if ( ! empty( $subject_clauses ) ) {
-			$union .= " UNION ALL SELECT history_id, 0 AS is_init FROM {$contexts_table} WHERE " . implode( ' OR ', $subject_clauses );
+			$arms[] = "SELECT history_id, 0 AS is_init FROM {$contexts_table} WHERE " . implode( ' OR ', $subject_clauses );
 			$params = array_merge( $params, $subject_params );
 		}
+
+		if ( empty( $arms ) ) {
+			return array(
+				'roles' => array(),
+				'done'  => true,
+			);
+		}
+
+		$union = implode( ' UNION ALL ', $arms );
 
 		// MAX(is_init) lets an id that is both initiator and subject collapse to
 		// a single initiator row. Fetch one extra row to detect further pages
@@ -252,33 +288,97 @@ class Privacy_Data_Handler extends Service {
 
 	/**
 	 * Build the SQL OR-clauses (and bound params) that match events where the
-	 * given user is the subject/target, by id, then login, then email.
+	 * requester is the subject/target: by id, then login, then email for a
+	 * user, and by email alone for someone without an account.
 	 *
-	 * @param \WP_User $user The requester.
+	 * @param string        $email_address Email from the privacy request.
+	 * @param \WP_User|null $user          The requester's account, if any.
+	 * @param bool          $with_id_login Whether to match id and login keys too.
+	 * @param string        $column_prefix Table alias plus dot, or empty.
 	 * @return array{0:string[],1:array<int,string>} [ clauses, params ].
 	 */
-	private function build_subject_match( $user ) {
+	private function build_subject_match( $email_address, $user, $with_id_login = true, $column_prefix = '' ) {
 		$keys = $this->get_subject_context_keys();
 
 		$clauses = array();
 		$params  = array();
 
-		if ( ! empty( $keys['id'] ) ) {
-			$clauses[] = '( `key` IN ( ' . implode( ', ', array_fill( 0, count( $keys['id'] ), '%s' ) ) . ' ) AND value = %s )';
-			$params    = array_merge( $params, array_values( $keys['id'] ), array( (string) $user->ID ) );
+		if ( $user instanceof \WP_User && $with_id_login ) {
+			$this->add_key_value_clause( $clauses, $params, $keys['id'], (string) $user->ID, $column_prefix );
+			$this->add_key_value_clause( $clauses, $params, $keys['login'], (string) $user->user_login, $column_prefix );
 		}
 
-		if ( ! empty( $keys['login'] ) && (string) $user->user_login !== '' ) {
-			$clauses[] = '( `key` IN ( ' . implode( ', ', array_fill( 0, count( $keys['login'] ), '%s' ) ) . ' ) AND value = %s )';
-			$params    = array_merge( $params, array_values( $keys['login'] ), array( (string) $user->user_login ) );
-		}
+		$email = $user instanceof \WP_User ? (string) $user->user_email : (string) $email_address;
 
-		if ( ! empty( $keys['email'] ) && (string) $user->user_email !== '' ) {
-			$clauses[] = '( `key` IN ( ' . implode( ', ', array_fill( 0, count( $keys['email'] ), '%s' ) ) . ' ) AND value = %s )';
-			$params    = array_merge( $params, array_values( $keys['email'] ), array( (string) $user->user_email ) );
-		}
+		$this->add_key_value_clause( $clauses, $params, $this->get_email_match_keys(), $email, $column_prefix );
 
 		return array( $clauses, $params );
+	}
+
+	/**
+	 * Add one `key IN ( ... ) AND value = %s` clause, which the index on `key`
+	 * can serve. Does nothing for an empty key list or value.
+	 *
+	 * @param string[]          $clauses       Clauses, appended to.
+	 * @param array<int,string> $params        Bound params, appended to.
+	 * @param string[]          $keys          Context keys.
+	 * @param string            $value         Value to match.
+	 * @param string            $column_prefix Table alias plus dot, or empty.
+	 * @return void
+	 */
+	private function add_key_value_clause( &$clauses, &$params, $keys, $value, $column_prefix ) {
+		$keys = array_values( array_unique( (array) $keys ) );
+
+		if ( empty( $keys ) || $value === '' ) {
+			return;
+		}
+
+		$clauses[] = "( {$column_prefix}`key` IN ( " . implode( ', ', array_fill( 0, count( $keys ), '%s' ) ) . " ) AND {$column_prefix}value = %s )";
+		$params    = array_merge( $params, $keys, array( $value ) );
+	}
+
+	/**
+	 * Context keys whose value can be the requester's email address: the
+	 * subject email keys plus the keys from the
+	 * `simple_history/privacy/email_context_keys` filter.
+	 *
+	 * These are how a person without an account is found, for example as a
+	 * commenter or as the username typed into a failed login. When the
+	 * typed username is the requester's email, it matches here too.
+	 *
+	 * @return string[]
+	 */
+	private function get_email_match_keys() {
+		if ( $this->email_context_keys_cache === null ) {
+			$keys = array( '_user_email', 'comment_author_email', 'login_email', 'failed_username', 'login' );
+
+			/**
+			 * Filters the context keys whose value can be a person's email
+			 * address. The privacy export and eraser use them to find events
+			 * about a person, also when the person has no account on the site.
+			 *
+			 * @since 5.38.0
+			 *
+			 * @param string[] $keys Context keys.
+			 */
+			$this->email_context_keys_cache = array_values( (array) apply_filters( 'simple_history/privacy/email_context_keys', $keys ) );
+		}
+
+		$subject = $this->get_subject_context_keys();
+
+		return array_values( array_unique( array_merge( $subject['email'], $this->email_context_keys_cache ) ) );
+	}
+
+	/**
+	 * Look up the account for a privacy request email.
+	 *
+	 * @param string $email_address Email from the privacy request.
+	 * @return \WP_User|null
+	 */
+	private function get_requester_user( $email_address ) {
+		$user = get_user_by( 'email', $email_address );
+
+		return $user instanceof \WP_User ? $user : null;
 	}
 
 	/**
@@ -556,6 +656,7 @@ class Privacy_Data_Handler extends Service {
 			array( '_user_login', '_user_email' ),
 			$subject['login'],
 			$subject['email'],
+			$this->get_email_match_keys(),
 			array( 'user_display_name', 'display_name', 'first_name', 'last_name', 'created_user_first_name', 'created_user_last_name', 'user_names', 'nickname', 'comment_author', 'comment_author_email', 'comment_author_url' )
 		);
 
@@ -639,26 +740,52 @@ class Privacy_Data_Handler extends Service {
 	 *
 	 * Scrubs PII while preserving the event rows as an audit record.
 	 *
-	 * Always fetches the FIRST page, ignoring the incoming `$page`: scrubbing
-	 * zeroes each event's `_user_id`, so anonymized events drop out of the
-	 * `user => ID` filter. Re-querying page 1 each call therefore walks through
-	 * the remaining un-erased events. (Incrementing `$page` would skip events,
-	 * because the result set shrinks under us between calls.)
+	 * Works in two steps, each always fetching the FIRST page and ignoring the
+	 * incoming `$page`: scrubbed events drop out of the query that found them,
+	 * so re-querying page 1 each call walks through the rest. (Incrementing
+	 * `$page` would skip events, because the result set shrinks under us
+	 * between calls.)
+	 *
+	 * 1. Events the requester performed, matched on `_user_id` (accounts only).
+	 *    See scrub_initiator_event(). Their `_user_id` is set to 0.
+	 * 2. Other events that hold the requester's email in an email key. See
+	 *    scrub_email_events(). The matching email keys are deleted.
 	 *
 	 * @param string $email_address Email from the privacy request.
 	 * @param int    $page          1-based page number (unused; see above).
 	 * @return array{items_removed:bool,items_retained:bool,messages:array,done:bool}
 	 */
 	public function erase_user_data( $email_address, $page = 1 ) {
-		$user = get_user_by( 'email', $email_address );
-		$rows = $this->get_user_event_rows( $email_address, 1 );
+		$user = $this->get_requester_user( $email_address );
 
-		foreach ( $rows as $row ) {
-			$this->scrub_initiator_event( (int) $row->id, $user );
+		$own_count   = 0;
+		$other_count = 0;
+		$done        = true;
+
+		if ( $user !== null ) {
+			$rows = $this->get_user_event_rows( $email_address, 1 );
+
+			foreach ( $rows as $row ) {
+				$this->scrub_initiator_event( (int) $row->id, $user );
+			}
+
+			$own_count = count( $rows );
+			$done      = $own_count < self::PAGE_SIZE;
 		}
 
-		$count = count( $rows );
-		$done  = $count < self::PAGE_SIZE;
+		// Step 2 only once step 1 is finished, so an own event is never
+		// handled as someone else's.
+		if ( $done && ( $user !== null || is_email( $email_address ) ) ) {
+			$remove_login_and_id = $user !== null && $this->erase_login_and_id_in_others_events( $user );
+			$event_ids           = $this->get_email_event_ids( $email_address, $user, $remove_login_and_id );
+
+			$this->scrub_email_events( $event_ids, $email_address, $user, $remove_login_and_id );
+
+			$other_count = count( $event_ids );
+			$done        = $other_count < self::PAGE_SIZE;
+		}
+
+		$count = $own_count + $other_count;
 
 		// Log_Query caches its results, so the next call's page-1 query would
 		// get this batch again and the erasure would never be done. Logging the
@@ -668,18 +795,36 @@ class Privacy_Data_Handler extends Service {
 			Helpers::clear_cache();
 		}
 
+		// Without an account, every matched event is the person's own comment,
+		// login attempt or similar, so it gets the full message.
+		$details_count    = $user !== null ? $own_count : $other_count;
+		$email_only_count = $user !== null ? $other_count : 0;
+
 		$messages = array();
 
-		if ( $count > 0 ) {
+		if ( $details_count > 0 ) {
 			$messages[] = sprintf(
 				/* translators: %d: number of activity-log entries anonymized. */
 				_n(
 					'Simple History anonymized the personal data in %d activity-log entry. The entry is retained as an audit record with personal data removed.',
 					'Simple History anonymized the personal data in %d activity-log entries. The entries are retained as an audit record with personal data removed.',
-					$count,
+					$details_count,
 					'simple-history'
 				),
-				$count
+				$details_count
+			);
+		}
+
+		if ( $email_only_count > 0 ) {
+			$messages[] = sprintf(
+				/* translators: %d: number of log entries. */
+				_n(
+					'Simple History removed the email address from %d log entry about something others did. The entry is kept as an audit record.',
+					'Simple History removed the email address from %d log entries about something others did. The entries are kept as audit records.',
+					$email_only_count,
+					'simple-history'
+				),
+				$email_only_count
 			);
 		}
 
@@ -697,6 +842,193 @@ class Privacy_Data_Handler extends Service {
 			'messages'       => $messages,
 			'done'           => $done,
 		);
+	}
+
+	/**
+	 * Whether the eraser also removes the requester's login and user id from
+	 * events others performed on them. Off by default: a failed login against
+	 * an account, or an admin changing it, is kept as security evidence until
+	 * the normal retention purge.
+	 *
+	 * @param \WP_User $user The requester.
+	 * @return bool
+	 */
+	private function erase_login_and_id_in_others_events( $user ) {
+		/**
+		 * Filters whether a personal data erasure also removes the person's
+		 * username and user id from log entries about things others did to
+		 * their account, such as failed logins or profile edits by an admin.
+		 * Their email address is removed from those entries either way.
+		 *
+		 * @since 5.38.0
+		 *
+		 * @param bool     $remove Whether to remove them. Default false.
+		 * @param \WP_User $user   The person the erasure is for.
+		 */
+		return (bool) apply_filters( 'simple_history/privacy/erase_login_and_id_in_others_events', false, $user );
+	}
+
+	/**
+	 * Get the first page of events, other than the requester's own, that hold
+	 * the requester's email in an email key (and their login or id, when
+	 * those are removed too). Events from the Privacy logger are left out:
+	 * they are the record of the privacy request itself.
+	 *
+	 * Uses the same clauses as the delete in scrub_email_events(), so every
+	 * event returned stops matching once handled.
+	 *
+	 * @param string        $email_address       Email from the privacy request.
+	 * @param \WP_User|null $user                The requester's account, if any.
+	 * @param bool          $remove_login_and_id Whether login and id keys match too.
+	 * @return int[] Event ids, newest first.
+	 */
+	private function get_email_event_ids( $email_address, $user, $remove_login_and_id ) {
+		global $wpdb;
+
+		list( $clauses, $params ) = $this->build_subject_match( $email_address, $user, $remove_login_and_id, 'c.' );
+
+		if ( empty( $clauses ) ) {
+			return array();
+		}
+
+		$simple_history = \Simple_History\Simple_History::get_instance();
+		$contexts_table = $simple_history->get_contexts_table_name();
+		$events_table   = $simple_history->get_events_table_name();
+
+		$sql = "SELECT DISTINCT c.history_id FROM {$contexts_table} AS c INNER JOIN {$events_table} AS h ON h.id = c.history_id WHERE h.logger <> %s AND ( " . implode( ' OR ', $clauses ) . ' ) ORDER BY c.history_id DESC LIMIT %d';
+
+		$params = array_merge( array( self::PRIVACY_LOGGER_SLUG ), $params, array( self::PAGE_SIZE ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+		$ids = $wpdb->get_col( $wpdb->prepare( $sql, $params ) );
+
+		return array_map( 'intval', $ids );
+	}
+
+	/**
+	 * Remove the requester's email address from events found by
+	 * get_email_event_ids(), and the details stored with it.
+	 *
+	 * In each event:
+	 *
+	 * - Every email key holding the requester's email is deleted, plus their
+	 *   login and id keys when $remove_login_and_id is set.
+	 * - Next to a matching commenter email, the commenter's name and website
+	 *   are deleted and the commenter IP is set to `0.0.0.x`. Next to a
+	 *   matching `_user_email`, the initiator's login and role keys go.
+	 * - When the requester made the request themselves, the request IP
+	 *   addresses are set to `0.0.0.x` and the user agent and referer are
+	 *   deleted. That is when the match is on `_user_email`, or when no user
+	 *   was logged in and the requester has no account or is the commenter.
+	 *   The IP address of a logged-in user, such as an admin moderating a
+	 *   comment, belongs to that user and stays. So does the IP address of a
+	 *   failed login against an account, which is security evidence.
+	 *
+	 * @param int[]         $event_ids           Event ids.
+	 * @param string        $email_address       Email from the privacy request.
+	 * @param \WP_User|null $user                The requester's account, if any.
+	 * @param bool          $remove_login_and_id Whether login and id keys go too.
+	 * @return void
+	 */
+	private function scrub_email_events( $event_ids, $email_address, $user, $remove_login_and_id ) {
+		global $wpdb;
+
+		if ( empty( $event_ids ) ) {
+			return;
+		}
+
+		$contexts_table  = \Simple_History\Simple_History::get_instance()->get_contexts_table_name();
+		$id_placeholders = implode( ', ', array_fill( 0, count( $event_ids ), '%d' ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$context_rows = $wpdb->get_results(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- one %d per id in $id_placeholders, matched by the spread.
+			$wpdb->prepare(
+				"SELECT history_id, `key`, value FROM {$contexts_table} WHERE history_id IN ( {$id_placeholders} )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+				...$event_ids
+			)
+		);
+
+		$contexts = array();
+
+		foreach ( $context_rows as $context_row ) {
+			$contexts[ (int) $context_row->history_id ][ (string) $context_row->key ] = (string) $context_row->value;
+		}
+
+		$email        = $this->normalize_value( $user !== null ? $user->user_email : $email_address );
+		$email_keys   = $this->get_email_match_keys();
+		$subject_keys = $this->get_subject_context_keys();
+
+		foreach ( $event_ids as $event_id ) {
+			$context = $contexts[ $event_id ] ?? array();
+			$delete  = array();
+			$mask    = array();
+			$matched = array();
+
+			foreach ( $context as $key => $value ) {
+				$value = $this->normalize_value( $value );
+
+				if ( in_array( $key, $email_keys, true ) && $value === $email ) {
+					$delete[]  = $key;
+					$matched[] = $key;
+				} elseif ( $remove_login_and_id && in_array( $key, $subject_keys['id'], true ) && $value === (string) $user->ID ) {
+					$delete[] = $key;
+				} elseif ( $remove_login_and_id && in_array( $key, $subject_keys['login'], true ) && $value === $this->normalize_value( $user->user_login ) ) {
+					$delete[] = $key;
+				}
+			}
+
+			foreach ( self::PAIRED_CONTEXT_KEYS as $email_key => $paired_keys ) {
+				if ( ! in_array( $email_key, $matched, true ) ) {
+					continue;
+				}
+
+				$delete = array_merge( $delete, $paired_keys );
+			}
+
+			$is_commenter = in_array( 'comment_author_email', $matched, true );
+
+			if ( in_array( '_user_email', $matched, true ) ) {
+				$delete = array_merge( $delete, Helpers::get_user_role_context_keys() );
+			}
+
+			if ( $is_commenter && ! empty( $context['comment_author_IP'] ) ) {
+				$mask[] = 'comment_author_IP';
+			}
+
+			$no_logged_in_user = empty( $context['_user_id'] );
+			$is_own_request    = in_array( '_user_email', $matched, true ) || ( $no_logged_in_user && ( $user === null || $is_commenter ) );
+
+			if ( $is_own_request ) {
+				$delete[] = 'server_http_user_agent';
+				$delete[] = '_server_http_referer';
+
+				foreach ( array_keys( $context ) as $key ) {
+					if ( ! $this->is_ip_context_key( $key ) ) {
+						continue;
+					}
+
+					$mask[] = $key;
+				}
+			}
+
+			$this->delete_context_keys( $event_id, $delete );
+			$this->mask_ip_keys( $event_id, $mask );
+		}
+
+		// The database may compare text differently than PHP does above (for
+		// example ignoring accents). Delete with the same clauses that found
+		// the events, so each of them stops matching and the eraser finishes.
+		list( $clauses, $params ) = $this->build_subject_match( $email_address, $user, $remove_login_and_id );
+
+		if ( empty( $clauses ) ) {
+			return;
+		}
+
+		$sql = "DELETE FROM {$contexts_table} WHERE history_id IN ( {$id_placeholders} ) AND ( " . implode( ' OR ', $clauses ) . ' )';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+		$wpdb->query( $wpdb->prepare( $sql, array_merge( $event_ids, $params ) ) );
 	}
 
 	/**
