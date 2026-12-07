@@ -16,6 +16,7 @@ Reference docs for working on the Simple History code. User documentation is on 
 ## APIs
 
 -   [REST API](rest-api.md) - Endpoints and their parameters
+-   [Abilities API and MCP](abilities-api.md) - The read-only abilities for AI agents, why they are off by default, and how that compares to core and WooCommerce
 -   [Filters usage examples](filters-usage-examples.md) - Including and excluding events from PHP, REST and WP-CLI
 -   [Filtered events URL helper](filtered-events-url-helper.md) - Building links to a filtered event log
 -   [Slots and filters in the React app](readme.slot-slotfills-filters.md) - JavaScript extension points
