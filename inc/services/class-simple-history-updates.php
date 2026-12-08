@@ -32,6 +32,7 @@ class Simple_History_Updates extends Service {
 		add_filter( 'simple_history/pluginlogger/plugin_updated_details/simple-history/5.34.0', [ $this, 'on_plugin_updated_details_5_34_0' ] );
 		add_filter( 'simple_history/pluginlogger/plugin_updated_details/simple-history/5.35.0', [ $this, 'on_plugin_updated_details_5_35_0' ] );
 		add_filter( 'simple_history/pluginlogger/plugin_updated_details/simple-history/5.36.0', [ $this, 'on_plugin_updated_details_5_36_0' ] );
+		add_filter( 'simple_history/pluginlogger/plugin_updated_details/simple-history/5.38.0', [ $this, 'on_plugin_updated_details_5_38_0' ] );
 
 
 		// To test the output of a specific version, you can enable it for any just recently updated plugin that is visible in the GUI.
@@ -447,6 +448,24 @@ class Simple_History_Updates extends Service {
 		];
 
 		$release_link = 'https://simple-history.com/2026/simple-history-5-36-0-released/';
+
+		return $this->format_new_features_list( '', $new_features, $release_link );
+	}
+
+	/**
+	 * Update details for version 5.38.0.
+	 *
+	 * @param array $extra_details Existing extra details.
+	 * @return string HTML with the highlights list.
+	 */
+	public function on_plugin_updated_details_5_38_0( $extra_details ) {
+		$new_features = [
+			__( 'Tools → Erase Personal Data now also removes personal details, like email and IP addresses, from the log. The events themselves are kept.', 'simple-history' ),
+			__( 'Changes to user roles and capabilities are logged, with the capabilities that were added or removed.', 'simple-history' ),
+			__( 'The ⋯ menu on post and page events can now find every event for that post or page.', 'simple-history' ),
+		];
+
+		$release_link = 'https://simple-history.com/2026/simple-history-5-38-0-released/';
 
 		return $this->format_new_features_list( '', $new_features, $release_link );
 	}

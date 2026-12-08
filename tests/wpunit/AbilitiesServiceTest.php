@@ -18,8 +18,8 @@ class AbilitiesServiceTest extends \Codeception\TestCase\WPTestCase {
 	/**
 	 * Turn the abilities on for the duration of these tests.
 	 *
-	 * They are gated behind the experimental features setting, which is off by
-	 * default and off in the test fixture. The gate is evaluated when the
+	 * They are opt-in through the "AI agents" setting, which is off by default
+	 * and off in the test fixture. The gate is evaluated when the
 	 * abilities registry first initialises, so filtering here is early enough
 	 * as long as nothing has asked the registry for an ability yet — these are
 	 * the only tests that do.
@@ -27,14 +27,14 @@ class AbilitiesServiceTest extends \Codeception\TestCase\WPTestCase {
 	public function setUp(): void {
 		parent::setUp();
 
-		add_filter( 'simple_history/experimental_features_enabled', '__return_true', 99 );
+		add_filter( 'simple_history/abilities/enabled', '__return_true', 99 );
 	}
 
 	/**
 	 * @inheritDoc
 	 */
 	public function tearDown(): void {
-		remove_filter( 'simple_history/experimental_features_enabled', '__return_true', 99 );
+		remove_filter( 'simple_history/abilities/enabled', '__return_true', 99 );
 
 		parent::tearDown();
 	}

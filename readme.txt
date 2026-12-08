@@ -4,7 +4,7 @@ Contributors: eskapism, wpsimplehistory
 Donate link: https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_donate_link
 Tags: history, audit log, event log, user tracking, activity
 Tested up to: 7.1
-Stable tag: 5.37.0
+Stable tag: 5.38.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -278,10 +278,62 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 -   `--network` flag on WP-CLI commands: `wp simple-history list`, `event list`, `event search`, `event get`, `event stick`, `event unstick`, `event is-sticky`, and `event list-sticky`. Reads the network log, so it needs a multisite network and Simple History Premium 1.16 or newer.
 -   "network-level" marker on per-site log events that were actually performed at the network level (network-activating a plugin, installing one from Network Admin), with one summary line above the list that explains it and links to the network log. Multisite only, only for super admins, and only for things a person did — scheduled background events like update checks never carry it. Shown while no network log is registered on the install, and gone once one is. (experimental)
 -   Network log retention, separate from the per-site one: the `simple_history_network_retention_days` site option sets it, the `simple_history/network/db_purge_days` filter overrides it, and a completed network purge fires the new `simple_history/db/network_purge_done` action. `simple_history/db/purge_done` still fires once per per-site purge, with the same arguments as before. (experimental)
+-   Experimental — A warning in the log when 1,000 or more emails are sent within an hour, with which plugin or function sent them. Change the number with the `simple_history/mail_volume/threshold` filter, or return 0 to turn it off. Nothing is blocked.
 
 **Changed**
 
+-   Experimental — Failed email events now say which plugin or function sent the email, how it was sent (PHP mail, sendmail or SMTP server and port), the sender's domain and whether it matches the site's, the error code, and the recipients' domains. For WordPress's own emails they also name the email, like "Password reset". Email addresses, subjects and message text are still not stored. The summary of failures not logged one by one says which code sent them.
 -   Simple History Premium 1.16 or newer is needed for the network log. Older Premium versions keep working, but the user card helpers they call are now deprecated.
+
+### 5.38.0 (December 2026)
+
+Changes to user roles and capabilities are now logged on every site, and Tools → Erase Personal Data now also covers the log. Also new: find every event for a page from its menu, and failed plugin updates are logged as failed.
+[Screenshots and details in the release post](https://simple-history.com/2026/simple-history-5-38-0-released/)
+
+**Added**
+
+-   **Role and capability logging**: roles created, renamed and deleted, and capabilities added or removed, including which plugin made the change. This was an experimental feature before.
+-   **Personal data erasure**: Tools → Erase Personal Data removes the person's name, email address, IP address and browser details from log entries for things they did, and their email address from other entries about them. The entries themselves are kept. Personal data exports include activity about the person by others, and people without an account, like commenters, are found by email. This was an experimental feature before.
+-   **Find events for this page** in the actions menu of post and page events.
+-   Experimental — Option on your profile screen to open Simple History instead of the Dashboard after you log in.
+
+**Changed**
+
+-   AI agents can read the event log through the WordPress Abilities API when you turn on the new "Let AI agents read the event log" setting under Settings → General (WordPress 6.9 and later). It no longer needs experimental features, so if you used it before, turn the setting on.
+-   Site Health events for a resolved issue now show what the issue was.
+-   Searching the log for a page's title also finds events for its child pages.
+
+**Fixed**
+
+-   Plugin updates that fail while downloading or unzipping are logged as failed, with the error message and a link to the changelog. They were logged as successful updates, or not at all.
+-   Changes to the administration email address in Settings → General are now logged, including the confirmation and the cancel.
+-   Role changes made through the REST API, for example from apps and integrations, are now logged with the right roles.
+-   Erasing a person's data could keep running without finishing on sites with a persistent object cache.
+-   Event messages with a count use the singular for one item, like "1 capability", "1 WordPress core file" and "Removed 1 event".
+
+**Security**
+
+-   Plugin update events no longer store license keys that premium plugins put in their download address.
+
+### 5.37.1 (December 2026)
+
+Logins with Kadence Security two-factor authentication are logged again, and failed plugin updates show why they failed. Also fixed: WP-CLI core updates logged as automatic, and missing images on Bedrock sites.
+
+**Fixed**
+
+-   Logins with Kadence Security two-factor authentication were not logged since 5.35.0.
+-   Images in the user card and IP address popover didn't load on sites with a moved wp-content folder, such as Bedrock installs.
+-   WordPress updates run from WP-CLI were logged as automatic updates.
+-   Failed plugin updates now have a "Show error message" link with the reason the update failed.
+-   Unsticking an event that wasn't sticky returned an error in the REST API.
+-   "Clear filters" left some exclusion filters from shared links and saved views in place, so events stayed hidden.
+
+**Changed**
+
+-   Password reset requests and resets show the IP address, like logins do.
+-   Post edits no longer list the SEO scores that Yoast SEO and Rank Math recalculate on every save.
+-   For developers: the REST endpoint that sends a test email report accepts only POST requests.
+-   For developers: filtered event links built by the plugin now keep search, log level, initiator and exclusion filters.
 
 ### 5.37.0 (November 2026)
 

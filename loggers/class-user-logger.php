@@ -18,6 +18,19 @@ class User_Logger extends Logger {
 	/** @var array<int,array> Context for modified user. */
 	private $user_profile_update_modified_context = [];
 
+	/**
+	 * Events waiting for a user's final roles, keyed by user ID.
+	 *
+	 * The REST users controller clears all roles with set_role( false ) inside
+	 * wp_insert_user() / wp_update_user(), and only adds the requested roles
+	 * after that returns. Events for those calls are held here until the roles
+	 * are in place, and logged on rest_after_insert_user (or on shutdown, if
+	 * the request ends before that hook fires).
+	 *
+	 * @var array<int,array{message_key:string,context:array}>
+	 */
+	private $events_waiting_for_roles = [];
+
 	/** @var array Detected WP Cli Changes */
 	private $wp_cli_changes = [
 		'user_roles_added'   => [],
@@ -302,6 +315,10 @@ class User_Logger extends Logger {
 		add_action( 'profile_update', [ $this, 'on_profile_update_commit' ], 50, 1 );
 
 		add_action( 'set_user_role', array( $this, 'on_set_user_role_on_admin_overview_screen' ), 10, 3 );
+
+		// Log user events from the REST API once the requested roles are added.
+		add_action( 'rest_after_insert_user', array( $this, 'on_rest_after_insert_user' ), 10, 1 );
+		add_action( 'shutdown', array( $this, 'log_events_waiting_for_roles' ) );
 
 		// Administration email verification-screen.
 		add_action( 'login_form_confirm_admin_email', array( $this, 'on_action_login_form_confirm_admin_email' ) );
@@ -614,6 +631,14 @@ class User_Logger extends Logger {
 			return;
 		}
 
+		// Skip the step where the REST users controller clears all roles with
+		// set_role( false ) before it adds the requested ones. The final roles
+		// are logged on rest_after_insert_user. An empty string is a real change
+		// ("No role for this site" on the users screen), so only false is skipped.
+		if ( $role === false ) {
+			return;
+		}
+
 		// Suppress the implicit role assignment that wp_insert_user() does during
 		// user creation — the user_created event already records the role. New
 		// users have no previous roles, so $old_roles is empty. Edge case: an
@@ -679,7 +704,37 @@ class User_Logger extends Logger {
 			return;
 		}
 
+		unset( $this->user_profile_update_modified_context[ $user_id ] );
+
+		// Roles are cleared and not yet re-added when the update comes from the
+		// REST users controller. Log the edit when the final roles are known.
+		if ( ! empty( $context['_roles_cleared'] ) ) {
+			unset( $context['_roles_cleared'] );
+
+			$this->events_waiting_for_roles[ $user_id ] = [
+				'message_key' => 'user_updated_profile',
+				'context'     => $context,
+			];
+
+			return;
+		}
+
+		$this->log_profile_update( $user_id, $context );
+	}
+
+	/**
+	 * Add the role diff to a collected profile update context and log it,
+	 * if anything changed.
+	 *
+	 * @param int   $user_id ID of the updated user.
+	 * @param array $context Context collected for the profile update.
+	 */
+	private function log_profile_update( $user_id, $context ) {
 		$user = get_user_by( 'ID', $user_id );
+
+		if ( ! $user instanceof \WP_User ) {
+			return;
+		}
 
 		// Get new roles, to detect changes.
 		$context['user_new_roles'] = (array) $user->roles;
@@ -879,6 +934,13 @@ class User_Logger extends Logger {
 
 		$context['user_prev_roles'] = (array) $user_before_update->roles;
 
+		// The REST users controller passes role false to clear all roles, then
+		// adds the requested roles after the update. Mark the context so the
+		// commit waits for the final roles.
+		if ( array_key_exists( 'role', $userdata ) && $userdata['role'] === false ) {
+			$context['_roles_cleared'] = true;
+		}
+
 		// Store in private var to retrieve in commit function.
 		$this->user_profile_update_modified_context[ $user_id ] = $context;
 
@@ -1049,11 +1111,13 @@ class User_Logger extends Logger {
 				$output = esc_html__( 'Logged in using two-factor authentication', 'simple-history' );
 			}
 		} elseif ( $context['_message_key'] === 'user_updated_profile' ) {
-			$wp_user = get_user_by( 'id', $context['edited_user_id'] );
+			// The id can be missing: a personal data erasure removes it.
+			$edited_user_id = $context['edited_user_id'] ?? 0;
+			$wp_user        = get_user_by( 'id', $edited_user_id );
 
 			// If edited_user_id and _user_id is the same then a user edited their own profile
 			// Note: it's not the same thing as the currently logged in user (but.. it can be!).
-			if ( ! empty( $context['_user_id'] ) && $context['edited_user_id'] === $context['_user_id'] ) {
+			if ( ! empty( $context['_user_id'] ) && $edited_user_id === $context['_user_id'] ) {
 				if ( $wp_user ) {
 					$context['edit_profile_link'] = get_edit_user_link( $wp_user->ID );
 
@@ -1081,16 +1145,26 @@ class User_Logger extends Logger {
 			}
 		} elseif ( $context['_message_key'] === 'user_created' ) {
 			// A user was created. Create link of username that goes to user profile.
-			$wp_user = get_user_by( 'id', $context['created_user_id'] );
+			$wp_user     = get_user_by( 'id', $context['created_user_id'] ?? 0 );
+			$is_imported = isset( $context[ Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] );
+
+			// A user can be created without a role, for example over the REST
+			// API with an empty roles list. Leave out "with role" then.
+			$has_role = (string) ( $context['created_user_role'] ?? '' ) !== '';
 
 			if ( $wp_user ) {
 				$context['edit_profile_link'] = get_edit_user_link( $wp_user->ID );
 
 				// Use simplified message for imported users (no email/role placeholders).
 				// Imported users don't have email/role stored since those can change over time.
-				if ( isset( $context[ Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] ) ) {
+				if ( $is_imported ) {
 					$msg = __(
 						'Created user <a href="{edit_profile_link}">{created_user_login}</a>',
+						'simple-history'
+					);
+				} elseif ( ! $has_role ) {
+					$msg = __(
+						'Created user <a href="{edit_profile_link}">{created_user_login} ({created_user_email})</a>',
 						'simple-history'
 					);
 				} else {
@@ -1102,6 +1176,12 @@ class User_Logger extends Logger {
 
 				$output = helpers::interpolate(
 					$msg,
+					$context,
+					$row
+				);
+			} elseif ( ! $is_imported && ! $has_role ) {
+				$output = helpers::interpolate(
+					__( 'Created user {created_user_login} ({created_user_email})', 'simple-history' ),
 					$context,
 					$row
 				);
@@ -1389,6 +1469,72 @@ class User_Logger extends Logger {
 			'created_user_role'       => implode( ', ', $roles ),
 			'send_user_notification'  => $send_user_notification,
 		);
+
+		// The REST users controller creates the user with role false and adds
+		// the requested roles afterwards. Log the event when they are in place.
+		if ( is_array( $userdata ) && array_key_exists( 'role', $userdata ) && $userdata['role'] === false ) {
+			$this->events_waiting_for_roles[ $wp_user_added->ID ] = [
+				'message_key' => 'user_created',
+				'context'     => $context,
+			];
+
+			return;
+		}
+
+		$this->info_message( 'user_created', $context );
+	}
+
+	/**
+	 * Log events that waited for the roles of a user created or updated
+	 * over the REST API. Fired from action rest_after_insert_user, after the
+	 * requested roles have been added.
+	 *
+	 * @param \WP_User $user Inserted or updated user object.
+	 */
+	public function on_rest_after_insert_user( $user ) {
+		if ( ! $user instanceof \WP_User ) {
+			return;
+		}
+
+		$this->log_event_waiting_for_roles( $user->ID );
+	}
+
+	/**
+	 * Log any events still waiting for roles. Fired on shutdown, so an event
+	 * is not lost if the request ends before rest_after_insert_user fires.
+	 */
+	public function log_events_waiting_for_roles() {
+		foreach ( array_keys( $this->events_waiting_for_roles ) as $user_id ) {
+			$this->log_event_waiting_for_roles( $user_id );
+		}
+	}
+
+	/**
+	 * Log the event held for a user, with the roles the user has now.
+	 *
+	 * @param int $user_id User ID.
+	 */
+	private function log_event_waiting_for_roles( $user_id ) {
+		$event = $this->events_waiting_for_roles[ $user_id ] ?? null;
+
+		if ( ! $event ) {
+			return;
+		}
+
+		unset( $this->events_waiting_for_roles[ $user_id ] );
+
+		if ( $event['message_key'] === 'user_updated_profile' ) {
+			$this->log_profile_update( $user_id, $event['context'] );
+
+			return;
+		}
+
+		$user    = get_userdata( $user_id );
+		$context = $event['context'];
+
+		if ( $user instanceof \WP_User ) {
+			$context['created_user_role'] = implode( ', ', (array) $user->roles );
+		}
 
 		$this->info_message( 'user_created', $context );
 	}

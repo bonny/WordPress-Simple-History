@@ -3278,6 +3278,8 @@ class Log_Query {
 	 *
 	 * Extracts placeholder names from all registered logger messages.
 	 * For example, `Activated plugin "{plugin_name}"` yields `plugin_name`.
+	 * A logger can add context keys that are not placeholders in its message
+	 * templates, with a `searchable_context_keys` array in get_info().
 	 *
 	 * Uses a static variable to cache the result within a single request,
 	 * since both search and exclude_search may call this method.
@@ -3313,6 +3315,16 @@ class Log_Query {
 
 				$keys = array_merge( $keys, $matches[1] );
 			}
+
+			// Extra context keys the logger wants searchable, such as
+			// the post logger's parent title.
+			$extra_keys = $logger_instance->get_info_value_by_key( 'searchable_context_keys' );
+
+			if ( ! is_array( $extra_keys ) ) {
+				continue;
+			}
+
+			$keys = array_merge( $keys, $extra_keys );
 		}
 
 		$cache[ $user_id ] = array_unique( $keys );

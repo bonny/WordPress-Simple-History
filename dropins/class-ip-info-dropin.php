@@ -47,6 +47,9 @@ class IP_Info_Dropin extends Dropin {
 			'user_application_password_login_failed',
 			'user_application_password_unknown_login_failed',
 			'user_two_factor_login_failed',
+			// Who asked for a reset link, and from where, is as useful as for logins (issue 402).
+			'user_requested_password_reset_link',
+			'user_password_reseted',
 		);
 
 		// Bail if not correct message key.

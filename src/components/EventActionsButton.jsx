@@ -10,6 +10,7 @@ import {
 import { EventCopyLinkMenuItem } from './EventCopyLinkMenuItem';
 import { EventCopyScreenshotMenuItem } from './EventCopyScreenshotMenuItem';
 import { EventDetailsMenuItem } from './EventDetailsMenuItem';
+import { EventObjectHistoryMenuItem } from './EventObjectHistoryMenuItem';
 import { EventViewMoreSimilarEventsMenuItem } from './EventViewMoreSimilarEventsMenuItem';
 import { EventSurroundingEventsMenuItem } from './EventSurroundingEventsMenuItem';
 import { EventHideMessageTypeMenuItem } from './EventHideMessageTypeMenuItem';
@@ -118,6 +119,7 @@ export function EventActionsButton( {
 						</MenuGroup>
 
 						<MenuGroup>
+							<EventObjectHistoryMenuItem event={ event } />
 							<EventViewMoreSimilarEventsMenuItem
 								event={ event }
 								eventsAdminPageURL={ eventsAdminPageURL }

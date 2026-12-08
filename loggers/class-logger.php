@@ -1041,6 +1041,23 @@ abstract class Logger {
 	}
 
 	/**
+	 * Get a link to the log filtered to the object this event is about.
+	 *
+	 * Shown as an item in the event's actions (⋯) menu, for example
+	 * "Find events for this page". Override in a logger whose events
+	 * are about one object the log can be filtered on. Runs for every event
+	 * in the list, so build it from the context without database lookups.
+	 *
+	 * @since 5.38.0
+	 *
+	 * @param object $row Log row object.
+	 * @return array{url: string, label: string}|null Link with url and label, or null for no link.
+	 */
+	public function get_object_history_link( $row ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
+		return null;
+	}
+
+	/**
 	 * System is unusable.
 	 *
 	 * @param string $message Message to log.

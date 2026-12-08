@@ -48,6 +48,7 @@ class ServicesTest extends \Codeception\TestCase\WPTestCase {
 			'Notification_Bar',
 			'Email_Report_Service',
 			'Simple_History_Updates',
+			'Start_Page_Service',
 			'Experimental_Features_Page',
 			'Import_Handler',
 			'Auto_Backfill_Service',

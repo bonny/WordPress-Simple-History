@@ -192,6 +192,7 @@ class Simple_History {
 			Services\Setup_Pause_Resume_Actions::class,
 			Services\Setup_Purge_DB_Cron::class,
 			Services\Setup_Settings_Page::class,
+			Services\Start_Page_Service::class,
 			Services\Tips_Service::class,
 			Services\Simple_History_Updates::class,
 			Services\Stats_Service::class,
@@ -547,6 +548,7 @@ class Simple_History {
 			Loggers\Options_Logger::class,
 			Loggers\Plugin_Logger::class,
 			Loggers\Post_Logger::class,
+			Loggers\Role_Capability_Logger::class,
 			Loggers\Site_Editor_Logger::class,
 			Loggers\Theme_Logger::class,
 			Loggers\User_Logger::class,
@@ -556,7 +558,6 @@ class Simple_History {
 
 		// Experimental loggers, only loaded when experimental features are enabled.
 		if ( Helpers::experimental_features_is_enabled() ) {
-			$loggers[] = Loggers\Role_Capability_Logger::class;
 			$loggers[] = Loggers\Mail_Failure_Logger::class;
 		}
 
@@ -1013,6 +1014,44 @@ class Simple_History {
 		$action_links = apply_filters( 'simple_history/get_action_links', $action_links, $row );
 
 		return $action_links;
+	}
+
+	/**
+	 * Get a link to the log filtered to the object a log row is about.
+	 *
+	 * Shown in the event's actions (⋯) menu, e.g. "Find events for this page".
+	 *
+	 * @since 5.38.0
+	 *
+	 * @param object $row Log row object.
+	 * @return array{url: string, label: string}|null
+	 */
+	public function get_object_history_link( $row ) {
+		$logger = $this->get_instantiated_logger_by_slug( $row->logger );
+
+		$link = $logger === false ? null : $logger->get_object_history_link( $row );
+
+		/**
+		 * Filter the link to the log filtered to the object a log row is about.
+		 *
+		 * One link per event by design: it is a single item in the event's
+		 * actions (⋯) menu.
+		 *
+		 * @since 5.38.0
+		 *
+		 * @param array|null $link Array with 'url' and 'label', or null for no link.
+		 * @param object     $row  Log row object.
+		 */
+		$link = apply_filters( 'simple_history/get_object_history_link', $link, $row );
+
+		if ( ! is_array( $link ) || empty( $link['url'] ) || empty( $link['label'] ) ) {
+			return null;
+		}
+
+		return [
+			'url'   => (string) $link['url'],
+			'label' => (string) $link['label'],
+		];
 	}
 
 	/**

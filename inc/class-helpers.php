@@ -3454,7 +3454,11 @@ class Helpers {
 	 *     @type string       $search     Search text to filter containing words.
 	 *     @type array        $loglevels  Array of log level filters.
 	 *     @type array        $messages   Array of message type filters.
-	 *     @type array        $initiators Array of initiator filters.
+	 *     @type array        $initiators Array of initiator objects, each with all three keys
+	 *                                     'value' (label), 'initiator_key' (slug such as
+	 *                                     'wp_cli') and 'search_options' (array with the label).
+	 *                                     The events page drops the whole filter if any
+	 *                                     object lacks 'value' or 'search_options'.
 	 *     @type string       $context    Context filter string.
 	 * }
 	 * @return string The filtered events log URL (must be escaped with esc_url() before output).
@@ -3517,14 +3521,16 @@ class Helpers {
 			$query_args['date'] = $args['date'];
 		}
 
+		// Parameter names and formats below must match what the events page
+		// reads in src/components/EventsGui.jsx (issue 388).
 		// Handle search filter.
 		if ( ! empty( $args['search'] ) ) {
-			$query_args['search'] = $args['search'];
+			$query_args['q'] = $args['search'];
 		}
 
-		// Handle log levels filter.
+		// Handle log levels filter. Comma-separated, like "info,warning".
 		if ( ! empty( $args['loglevels'] ) && is_array( $args['loglevels'] ) ) {
-			$query_args['loglevels'] = wp_json_encode( $args['loglevels'] );
+			$query_args['levels'] = implode( ',', $args['loglevels'] );
 		}
 
 		// Handle message types filter.
@@ -3532,9 +3538,9 @@ class Helpers {
 			$query_args['messages'] = wp_json_encode( $args['messages'] );
 		}
 
-		// Handle initiators filter.
+		// Handle initiators filter. Same object shape as exclude_initiators.
 		if ( ! empty( $args['initiators'] ) && is_array( $args['initiators'] ) ) {
-			$query_args['initiators'] = wp_json_encode( $args['initiators'] );
+			$query_args['initiator'] = wp_json_encode( $args['initiators'] );
 		}
 
 		// Handle context filter.
@@ -3548,11 +3554,11 @@ class Helpers {
 		}
 
 		if ( ! empty( $args['exclude_loglevels'] ) && is_array( $args['exclude_loglevels'] ) ) {
-			$query_args['exclude-levels'] = wp_json_encode( $args['exclude_loglevels'] );
+			$query_args['exclude-levels'] = implode( ',', $args['exclude_loglevels'] );
 		}
 
 		if ( ! empty( $args['exclude_loggers'] ) && is_array( $args['exclude_loggers'] ) ) {
-			$query_args['exclude-loggers'] = wp_json_encode( $args['exclude_loggers'] );
+			$query_args['exclude-loggers'] = implode( ',', $args['exclude_loggers'] );
 		}
 
 		if ( ! empty( $args['exclude_messages'] ) && is_array( $args['exclude_messages'] ) ) {

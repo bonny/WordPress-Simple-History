@@ -12,8 +12,6 @@ use Simple_History\Log_Initiators;
  *
  * Monitors the wp_user_roles option for changes, detecting when roles
  * are created, deleted, or have their capabilities modified.
- *
- * Requires experimental features to be enabled.
  */
 class Role_Capability_Logger extends Logger {
 	/**
@@ -75,6 +73,19 @@ class Role_Capability_Logger extends Logger {
 		'update_themes',
 	);
 
+	/**
+	 * Context keys used by events logged before the keys got the role_
+	 * prefix, and the key each one is now stored under.
+	 *
+	 * @var array<string, string>
+	 */
+	private const LEGACY_CONTEXT_KEYS = array(
+		'cap_count'    => 'role_cap_count',
+		'capabilities' => 'role_capabilities',
+		'old_name'     => 'role_name_prev',
+		'new_name'     => 'role_name',
+	);
+
 	/** @var string Logger slug */
 	public $slug = 'SimpleRoleCapabilityLogger';
 
@@ -123,12 +134,14 @@ class Role_Capability_Logger extends Logger {
 	 */
 	public function get_info() {
 		return array(
-			'name'        => __( 'Role & Capability Logger', 'simple-history' ),
-			'description' => __( 'Logs changes to user roles and capabilities', 'simple-history' ),
-			'capability'  => 'manage_options',
-			'messages'    => array(
+			'name'                    => __( 'Role & Capability Logger', 'simple-history' ),
+			'description'             => __( 'Logs changes to user roles and capabilities', 'simple-history' ),
+			'capability'              => 'manage_options',
+			// Renames logged before 5.38.0 stored the names under these keys.
+			'searchable_context_keys' => array( 'old_name', 'new_name' ),
+			'messages'                => array(
 				'role_created'              => _x(
-					'Created role "{role_name}" ({role_slug}) with {cap_count} capabilities',
+					'Created role "{role_name}" ({role_slug}) with {role_cap_count} capabilities',
 					'Role logger: role created',
 					'simple-history'
 				),
@@ -138,40 +151,142 @@ class Role_Capability_Logger extends Logger {
 					'simple-history'
 				),
 				'role_caps_added'           => _x(
-					'Added {cap_count} capabilities to role "{role_name}"',
+					'Added {role_cap_count} capabilities to role "{role_name}"',
 					'Role logger: capabilities added to role',
 					'simple-history'
 				),
 				'role_caps_removed'         => _x(
-					'Removed {cap_count} capabilities from role "{role_name}"',
+					'Removed {role_cap_count} capabilities from role "{role_name}"',
 					'Role logger: capabilities removed from role',
 					'simple-history'
 				),
 				'role_display_name_changed' => _x(
-					'Changed display name for role "{role_slug}" from "{old_name}" to "{new_name}"',
+					'Renamed role "{role_name_prev}" to "{role_name}" ({role_slug})',
 					'Role logger: role display name changed',
 					'simple-history'
 				),
 			),
-			'labels'      => array(
+			'labels'                  => array(
 				'search' => array(
-					'label'   => _x( 'Roles & Capabilities', 'Role logger: search', 'simple-history' ),
-					'options' => array(
-						_x( 'Roles created', 'Role logger: search', 'simple-history' ) => array(
+					'label'     => _x( 'Roles & Capabilities', 'Role logger: search', 'simple-history' ),
+					'label_all' => _x( 'All role and capability changes', 'Role logger: search', 'simple-history' ),
+					'options'   => array(
+						_x( 'Created roles', 'Role logger: search', 'simple-history' ) => array(
 							'role_created',
 						),
-						_x( 'Roles deleted', 'Role logger: search', 'simple-history' ) => array(
+						_x( 'Deleted roles', 'Role logger: search', 'simple-history' ) => array(
 							'role_deleted',
 						),
-						_x( 'Capabilities changed', 'Role logger: search', 'simple-history' ) => array(
+						_x( 'Changed capabilities', 'Role logger: search', 'simple-history' ) => array(
 							'role_caps_added',
 							'role_caps_removed',
+						),
+						_x( 'Renamed roles', 'Role logger: search', 'simple-history' ) => array(
 							'role_display_name_changed',
 						),
 					),
 				),
 			),
 		);
+	}
+
+	/**
+	 * Get the message with the capability count in singular or plural form.
+	 *
+	 * The registered messages are the plural form. Here the count picks the
+	 * right form, so one capability reads "1 capability", and languages with
+	 * more than two plural forms get theirs.
+	 *
+	 * @param string $message_key Message key of the event.
+	 * @param int    $cap_count   Number of capabilities.
+	 * @return string|null Message template, or null if the message has no count.
+	 */
+	private function get_message_for_cap_count( $message_key, $cap_count ) {
+		switch ( $message_key ) {
+			case 'role_created':
+				/* translators: Keep the placeholders: {role_name} and {role_slug} are the role, {role_cap_count} the number of capabilities. */
+				return _nx(
+					'Created role "{role_name}" ({role_slug}) with {role_cap_count} capability',
+					'Created role "{role_name}" ({role_slug}) with {role_cap_count} capabilities',
+					$cap_count,
+					'Role logger: role created',
+					'simple-history'
+				);
+
+			case 'role_caps_added':
+				/* translators: Keep the placeholders: {role_cap_count} is the number of capabilities, {role_name} the role. */
+				return _nx(
+					'Added {role_cap_count} capability to role "{role_name}"',
+					'Added {role_cap_count} capabilities to role "{role_name}"',
+					$cap_count,
+					'Role logger: capabilities added to role',
+					'simple-history'
+				);
+
+			case 'role_caps_removed':
+				/* translators: Keep the placeholders: {role_cap_count} is the number of capabilities, {role_name} the role. */
+				return _nx(
+					'Removed {role_cap_count} capability from role "{role_name}"',
+					'Removed {role_cap_count} capabilities from role "{role_name}"',
+					$cap_count,
+					'Role logger: capabilities removed from role',
+					'simple-history'
+				);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Add the current context keys to the context of an older event.
+	 *
+	 * Events logged while the logger was experimental used unprefixed keys.
+	 * Copying their values to the current keys lets those events render with
+	 * the current messages and details. Keys already present are kept.
+	 *
+	 * @param array $context Event context.
+	 * @return array Context with the current keys added.
+	 */
+	private static function get_context_with_current_keys( $context ) {
+		foreach ( self::LEGACY_CONTEXT_KEYS as $legacy_key => $current_key ) {
+			if ( ! isset( $context[ $legacy_key ] ) || isset( $context[ $current_key ] ) ) {
+				continue;
+			}
+
+			$context[ $current_key ] = $context[ $legacy_key ];
+		}
+
+		return $context;
+	}
+
+	/**
+	 * Output the event message, with singular or plural capability count.
+	 *
+	 * @param object $row Log row.
+	 * @return string
+	 */
+	public function get_log_row_plain_text_output( $row ) {
+		// Work on a copy, so events logged with the old context keys render
+		// without changing the row the caller holds.
+		$row          = clone $row;
+		$row->context = self::get_context_with_current_keys( $row->context ?? array() );
+
+		$message_key = $row->context['_message_key'] ?? null;
+
+		if ( ! isset( $row->context['role_cap_count'] ) ) {
+			return parent::get_log_row_plain_text_output( $row );
+		}
+
+		$message = $this->get_message_for_cap_count( $message_key, (int) $row->context['role_cap_count'] );
+
+		if ( $message === null ) {
+			return parent::get_log_row_plain_text_output( $row );
+		}
+
+		$html = esc_html( Helpers::interpolate( $message, $row->context, $row ) );
+
+		/** This filter is documented in loggers/class-logger.php */
+		return apply_filters( 'simple_history/row_plain_text_output', $html, $row );
 	}
 
 	/**
@@ -483,11 +598,11 @@ class Role_Capability_Logger extends Logger {
 				'role_created',
 				array_merge(
 					array(
-						'role_slug'    => $role_slug,
-						'role_name'    => $role_data['name'] ?? $role_slug,
-						'cap_count'    => count( $caps ),
-						'capabilities' => implode( ', ', $caps ),
-						'_occasionsID' => self::class . '/role_created/' . $role_slug,
+						'role_slug'         => $role_slug,
+						'role_name'         => $role_data['name'] ?? $role_slug,
+						'role_cap_count'    => count( $caps ),
+						'role_capabilities' => implode( ', ', $caps ),
+						'_occasionsID'      => self::class . '/role_created/' . $role_slug,
 					),
 					$this->get_attribution_context( array( (string) $role_slug ) )
 				)
@@ -555,10 +670,10 @@ class Role_Capability_Logger extends Logger {
 			'role_display_name_changed',
 			array_merge(
 				array(
-					'role_slug'    => $role_slug,
-					'old_name'     => $old_name,
-					'new_name'     => $new_name,
-					'_occasionsID' => self::class . '/role_display_name_changed/' . $role_slug,
+					'role_slug'      => $role_slug,
+					'role_name'      => $new_name,
+					'role_name_prev' => $old_name,
+					'_occasionsID'   => self::class . '/role_display_name_changed/' . $role_slug,
 				),
 				$this->get_attribution_context( array( $role_slug . '|name' ) )
 			)
@@ -594,11 +709,11 @@ class Role_Capability_Logger extends Logger {
 				'role_caps_added',
 				array_merge(
 					array(
-						'role_slug'    => $role_slug,
-						'role_name'    => $role_name,
-						'cap_count'    => count( $added_caps ),
-						'capabilities' => implode( ', ', $added_caps ),
-						'_occasionsID' => self::class . '/role_caps_added/' . $role_slug . '/' . implode( ',', $added_caps ),
+						'role_slug'         => $role_slug,
+						'role_name'         => $role_name,
+						'role_cap_count'    => count( $added_caps ),
+						'role_capabilities' => implode( ', ', $added_caps ),
+						'_occasionsID'      => self::class . '/role_caps_added/' . $role_slug . '/' . implode( ',', $added_caps ),
 					),
 					$this->get_attribution_context( $this->get_cap_change_keys( $role_slug, $added_caps ) )
 				)
@@ -614,11 +729,11 @@ class Role_Capability_Logger extends Logger {
 			'role_caps_removed',
 			array_merge(
 				array(
-					'role_slug'    => $role_slug,
-					'role_name'    => $role_name,
-					'cap_count'    => count( $removed_caps ),
-					'capabilities' => implode( ', ', $removed_caps ),
-					'_occasionsID' => self::class . '/role_caps_removed/' . $role_slug . '/' . implode( ',', $removed_caps ),
+					'role_slug'         => $role_slug,
+					'role_name'         => $role_name,
+					'role_cap_count'    => count( $removed_caps ),
+					'role_capabilities' => implode( ', ', $removed_caps ),
+					'_occasionsID'      => self::class . '/role_caps_removed/' . $role_slug . '/' . implode( ',', $removed_caps ),
 				),
 				$this->get_attribution_context( $this->get_cap_change_keys( $role_slug, $removed_caps ) )
 			)
@@ -652,6 +767,41 @@ class Role_Capability_Logger extends Logger {
 	}
 
 	/**
+	 * Get action links for a role event.
+	 *
+	 * One link, to the users that have the role, and only when the event
+	 * changed what those users can do and the role still exists. "Who is
+	 * affected?" is the question after such a change. Renames, deleted roles
+	 * and a generic "All users" link answer nothing, so they get no link.
+	 *
+	 * @param object $row Log row.
+	 * @return array<int, array{url: string, label: string, action: string}>
+	 */
+	public function get_action_links( $row ) {
+		if ( ! current_user_can( 'list_users' ) ) {
+			return [];
+		}
+
+		$context     = $row->context ?? array();
+		$message_key = $context['_message_key'] ?? '';
+		$role_slug   = (string) ( $context['role_slug'] ?? '' );
+
+		$messages_with_link = [ 'role_created', 'role_caps_added', 'role_caps_removed' ];
+
+		if ( ! in_array( $message_key, $messages_with_link, true ) || $role_slug === '' || get_role( $role_slug ) === null ) {
+			return [];
+		}
+
+		return [
+			[
+				'url'    => add_query_arg( 'role', rawurlencode( $role_slug ), admin_url( 'users.php' ) ),
+				'label'  => __( 'Users with this role', 'simple-history' ),
+				'action' => 'view',
+			],
+		];
+	}
+
+	/**
 	 * Get output for the log row details.
 	 *
 	 * Shows capabilities list and plugin context when available.
@@ -660,7 +810,7 @@ class Role_Capability_Logger extends Logger {
 	 * @return Event_Details_Group|string
 	 */
 	public function get_log_row_details_output( $row ) {
-		$context     = $row->context;
+		$context     = self::get_context_with_current_keys( $row->context ?? array() );
 		$message_key = $context['_message_key'] ?? '';
 
 		$group = new Event_Details_Group();
@@ -680,15 +830,25 @@ class Role_Capability_Logger extends Logger {
 		// Show capabilities list for role creation and capability changes,
 		// but only when the list is short enough to be readable.
 		$messages_with_caps = [ 'role_created', 'role_caps_added', 'role_caps_removed' ];
-		$cap_count          = (int) ( $context['cap_count'] ?? 0 );
+		$cap_count          = (int) ( $context['role_cap_count'] ?? 0 );
 
 		$show_capabilities = in_array( $message_key, $messages_with_caps, true )
-			&& ! empty( $context['capabilities'] )
+			&& ! empty( $context['role_capabilities'] )
 			&& $cap_count <= self::MAX_CAPS_IN_DETAILS;
 
 		if ( $show_capabilities ) {
+			// Say in the label what happened to the listed capabilities, so a
+			// removed list is not read as the ones the role still has.
+			$caps_labels = [
+				'role_created'      => __( 'Capabilities', 'simple-history' ),
+				'role_caps_added'   => __( 'Added capabilities', 'simple-history' ),
+				'role_caps_removed' => __( 'Removed capabilities', 'simple-history' ),
+			];
+
 			$group->add_item(
-				( new Event_Details_Item( 'capabilities', __( 'Capabilities', 'simple-history' ) ) )
+				// Value is set here, because older events store it under another key.
+				( new Event_Details_Item( 'role_capabilities', $caps_labels[ $message_key ] ) )
+					->set_new_value( $context['role_capabilities'] )
 			);
 		}
 

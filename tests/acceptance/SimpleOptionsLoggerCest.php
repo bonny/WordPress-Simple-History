@@ -37,12 +37,13 @@ class SimpleOptionsLoggerCest
             [
                 'field' => '#new_admin_email',
                 'fill' => 'par.thernstrom@gmail.com',
-                'expected' => 'Updated setting "new_admin_email" on the "general" settings page',
+                // Since 5.38.0 a requested change has its own event. The
+                // address only changes once the confirmation link is used.
+                'expected' => 'Requested change of administration email address to "par.thernstrom@gmail.com"',
                 'expectedContext' => [
-                    'option' => 'new_admin_email',
-                    'old_value' => 'test@example.com',
-                    'new_value' => 'par.thernstrom@gmail.com',
-                    'option_page' => 'general',        
+                    'admin_email_new' => 'par.thernstrom@gmail.com',
+                    'admin_email' => 'test@example.com',
+                    'option_page' => 'general',
                 ]
             ],
         ];

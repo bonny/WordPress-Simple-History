@@ -48,12 +48,15 @@ class MailFailureLoggerTest extends \Codeception\TestCase\WPTestCase {
 		// The logger keeps its window in memory, and may be the same instance as in the last test.
 		$this->set_logger_property( 'window', null );
 		$this->set_logger_property( 'window_changed', false );
+		$this->set_logger_property( 'volume', null );
+		$this->set_logger_property( 'volume_changed', false );
 
 		// The tracker service was not loaded at boot, since experimental features were off then.
 		$this->tracker = new Mail_Failure_Tracker( $this->sh );
 		$this->tracker->loaded();
 
 		delete_option( Mail_Failure_Logger::OPTION_WINDOW );
+		delete_option( Mail_Failure_Logger::OPTION_VOLUME );
 		delete_option( Mail_Failure_Tracker::OPTION_NAME );
 		wp_clear_scheduled_hook( Mail_Failure_Logger::CRON_HOOK );
 
@@ -66,7 +69,9 @@ class MailFailureLoggerTest extends \Codeception\TestCase\WPTestCase {
 	public function tearDown(): void {
 		remove_action( 'wp_mail_failed', [ $this->tracker, 'on_wp_mail_failed' ] );
 		remove_all_filters( 'simple_history/mail_failures/log_events' );
+		remove_all_filters( 'simple_history/mail_volume/threshold' );
 		delete_option( Mail_Failure_Logger::OPTION_WINDOW );
+		delete_option( Mail_Failure_Logger::OPTION_VOLUME );
 		delete_option( Mail_Failure_Tracker::OPTION_NAME );
 		wp_clear_scheduled_hook( Mail_Failure_Logger::CRON_HOOK );
 
@@ -227,6 +232,49 @@ class MailFailureLoggerTest extends \Codeception\TestCase\WPTestCase {
 		do_action( Mail_Failure_Logger::CRON_HOOK );
 
 		$this->assertSame( 0, $this->count_events( 'mail_send_failures_skipped' ) );
+	}
+
+	/**
+	 * The summary says "1 more email" for one skipped failure and "N more emails" for more.
+	 */
+	public function test_summary_message_uses_singular_and_plural_email_count() {
+		$expected = [
+			1 => 'Failed to send 1 more email that was not logged individually',
+			4 => 'Failed to send 4 more emails that were not logged one by one',
+		];
+
+		foreach ( $expected as $skipped => $message ) {
+			for ( $i = 0; $i < Mail_Failure_Logger::MAX_LOGGED_PER_WINDOW + $skipped; $i++ ) {
+				do_action( 'wp_mail_failed', $this->make_error() );
+			}
+
+			do_action( Mail_Failure_Logger::CRON_HOOK );
+
+			$row = (object) [
+				'message' => 'Stored message',
+				'context' => $this->get_latest_logger_context(),
+			];
+
+			$this->assertSame( 'mail_send_failures_skipped', $row->context['_message_key'] );
+			$this->assertSame(
+				$message,
+				html_entity_decode( $this->logger->get_log_row_plain_text_output( $row ), ENT_QUOTES )
+			);
+		}
+	}
+
+	/**
+	 * A single failed email keeps its message.
+	 */
+	public function test_failed_email_message_is_unchanged() {
+		do_action( 'wp_mail_failed', $this->make_error() );
+
+		$row = (object) [
+			'message' => 'Stored message',
+			'context' => $this->get_latest_logger_context(),
+		];
+
+		$this->assertSame( 'Failed to send an email', $this->logger->get_log_row_plain_text_output( $row ) );
 	}
 
 	public function test_failure_after_window_ended_writes_summary_then_logs() {
@@ -457,5 +505,263 @@ class MailFailureLoggerTest extends \Codeception\TestCase\WPTestCase {
 		update_option( Mail_Failure_Tracker::OPTION_NAME, $stored, false );
 
 		$this->assertStringContainsString( '1 email failed to send', Sidebar_Mail_Failures_Dropin::get_notice_html( 'sidebar' ), 'Back after a newer failure.' );
+	}
+
+	/**
+	 * Send an email through wp_mail(), so the stack has a real caller.
+	 *
+	 * The test suite's mock PHPMailer never sends anything.
+	 */
+	private function send_test_email() {
+		wp_mail( 'carol@example.net', 'Order 1234 for Carol Example', 'Body' );
+	}
+
+	public function test_failed_email_has_debug_details_without_personal_data() {
+		global $phpmailer;
+
+		$original_phpmailer     = $phpmailer;
+		$phpmailer              = new \PHPMailer\PHPMailer\PHPMailer();
+		$phpmailer->Mailer      = 'smtp';
+		$phpmailer->Host        = 'smtp.mailprovider.test';
+		$phpmailer->Port        = 587;
+		$phpmailer->SMTPSecure  = 'tls';
+		$phpmailer->Username    = 'smtp-user-secret';
+		$phpmailer->Password    = 'smtp-password-secret';
+		$phpmailer->From        = 'owner.private@gmail.com';
+
+		$error = new WP_Error(
+			'wp_mail_failed',
+			'SMTP Error: Could not authenticate.',
+			[
+				'to'                       => [ 'Alice <alice@example.com>', 'bob@example.org', 'c@one.test', 'd@two.test' ],
+				'subject'                  => 'Password reset for secret-project',
+				'message'                  => 'Your reset link is https://example.com/reset?key=abc',
+				'headers'                  => [],
+				'attachments'              => [],
+				'phpmailer_exception_code' => 2,
+			]
+		);
+
+		do_action( 'wp_mail_failed', $error );
+
+		$phpmailer = $original_phpmailer;
+
+		$context = $this->get_latest_logger_context();
+
+		$this->assertSame( '4', $context['mail_recipient_count'] );
+		$this->assertSame( 'example.com, example.org, one.test +1', $context['mail_recipient_domains'] );
+		$this->assertSame( '2', $context['mail_error_code'] );
+		$this->assertSame( 'smtp', $context['mail_mailer'] );
+		$this->assertSame( 'smtp.mailprovider.test', $context['mail_smtp_host'] );
+		$this->assertSame( '587', $context['mail_smtp_port'] );
+		$this->assertSame( 'tls', $context['mail_smtp_secure'] );
+		$this->assertSame( 'gmail.com', $context['mail_from_domain'] );
+		$this->assertSame( '0', $context['mail_from_domain_matches_site'] );
+
+		$all_values = implode( ' ', $context );
+
+		foreach ( [ 'alice', 'bob@', 'owner.private', 'secret-project', 'reset?key', 'smtp-user-secret', 'smtp-password-secret' ] as $private ) {
+			$this->assertStringNotContainsString( $private, $all_values );
+		}
+
+		$details = $this->logger->get_log_row_details_output( (object) [ 'context' => $context ] );
+		$values  = [];
+
+		foreach ( $details->items as $item ) {
+			$values[ $item->name ] = $item->new_value ?? ( $context[ $item->slug_new ] ?? null );
+		}
+
+		$this->assertSame( "gmail.com (not the site's domain)", $values['Sender domain'] );
+		$this->assertSame( 'SMTP, smtp.mailprovider.test:587 (tls)', $values['Sent with'] );
+	}
+
+	/**
+	 * Render a failed email event's details as label => value.
+	 *
+	 * @param array $context Event context.
+	 * @return array<string, mixed>
+	 */
+	private function details_values( $context ) {
+		$values = [];
+
+		foreach ( $this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items as $item ) {
+			$value = $item->new_value ?? ( $context[ $item->slug_new ] ?? null );
+
+			if ( $value !== null && $value !== '' ) {
+				$values[ $item->name ] = $value;
+			}
+		}
+
+		return $values;
+	}
+
+	public function test_details_show_only_the_rows_that_help() {
+		$context = [
+			'_message_key'                  => 'mail_send_failed',
+			'mail_error'                    => 'Could not instantiate mail function.',
+			'mail_error_code'               => '2',
+			'mail_caller'                   => 'retrieve_password()',
+			'mail_recipient_count'          => '1',
+			'mail_recipient_domains'        => 'example.com',
+			'mail_mailer'                   => 'mail',
+			'mail_from_domain'              => 'example.org',
+			'mail_from_domain_matches_site' => '1',
+		];
+
+		// A core email: named, no function, no matching sender domain, no error code.
+		$this->assertSame(
+			[
+				'Error'      => 'Could not instantiate mail function.',
+				'Email type' => 'Password reset',
+				'Recipients' => '1, at example.com',
+				'Sent with'  => 'PHP mail()',
+			],
+			$this->details_values( $context )
+		);
+
+		// A plugin's email: never given a core name, shows plugin and function,
+		// and a sender domain that does not match the site.
+		$context['mail_caller_plugin']            = 'Some Plugin';
+		$context['mail_recipient_count']          = '3';
+		$context['mail_recipient_domains']        = 'a.com, b.com +1';
+		$context['mail_from_domain_matches_site'] = '0';
+
+		$this->assertSame(
+			[ 'Error', 'Sent by plugin', 'Sent by function', 'Recipients', 'Sent with', 'Sender domain' ],
+			array_keys( $this->details_values( $context ) )
+		);
+		$this->assertSame( '3, at a.com, b.com +1', $this->details_values( $context )['Recipients'] );
+
+		// An unknown function outside any plugin: no name, the function is shown.
+		$context['mail_caller_plugin'] = '';
+		$context['mail_caller']        = 'my_theme_send_mail()';
+		$values                        = $this->details_values( $context );
+
+		$this->assertArrayNotHasKey( 'Email type', $values );
+		$this->assertSame( 'my_theme_send_mail()', $values['Sent by function'] );
+	}
+
+	public function test_mail_source_names_the_function_that_called_wp_mail() {
+		$backtrace = [
+			[ 'function' => 'on_wp_mail_failed', 'class' => Mail_Failure_Logger::class, 'file' => '/wp/wp-includes/class-wp-hook.php' ],
+			[ 'function' => 'do_action', 'file' => '/wp/wp-includes/pluggable.php' ],
+			[ 'function' => 'wp_mail', 'file' => '/wp/wp-includes/user.php' ],
+			[ 'function' => 'retrieve_password', 'file' => '/wp/wp-login.php' ],
+		];
+
+		$source = Mail_Failure_Logger::get_mail_source( $backtrace );
+
+		$this->assertSame( 'retrieve_password()', $source['function'] );
+		$this->assertNull( $source['plugin'] );
+		$this->assertSame( 'f:retrieve_password()', $source['key'] );
+
+		$backtrace[3] = [ 'function' => 'send', 'class' => 'WC_Email', 'type' => '->', 'file' => '/wp/wp-content/plugins/woocommerce/x.php' ];
+		$backtrace[2]['file'] = wp_normalize_path( WP_PLUGIN_DIR ) . '/woocommerce/includes/emails/class-wc-email.php';
+
+		$source = Mail_Failure_Logger::get_mail_source( $backtrace );
+
+		$this->assertSame( 'WC_Email->send()', $source['function'] );
+		$this->assertSame( 'woocommerce', $source['plugin']['slug'] );
+		$this->assertSame( 'p:plugin:woocommerce/', $source['key'], 'One key per plugin, whatever file sent the email.' );
+
+		$this->assertSame( 'f:', Mail_Failure_Logger::get_mail_source( [ [ 'function' => 'do_action' ] ] )['key'], 'Unknown without a wp_mail() frame.' );
+	}
+
+	public function test_summary_says_which_code_sent_the_skipped_failures() {
+		$send_failure = function () {
+			// A stack with wp_mail() in it, as when WordPress fires wp_mail_failed.
+			$this->logger->on_wp_mail_failed( $this->make_error() );
+		};
+
+		for ( $i = 0; $i < Mail_Failure_Logger::MAX_LOGGED_PER_WINDOW + 3; $i++ ) {
+			$send_failure();
+		}
+
+		do_action( Mail_Failure_Logger::CRON_HOOK );
+
+		$context = $this->get_latest_logger_context();
+
+		$this->assertSame( 'mail_send_failures_skipped', $context['_message_key'] );
+		$this->assertSame( 'Unknown (3)', $context['mail_sources'], 'No wp_mail() frame when the hook is called directly.' );
+	}
+
+	public function test_volume_warning_logged_once_when_threshold_is_reached() {
+		add_filter( 'simple_history/mail_volume/threshold', fn() => 3 );
+
+		// The test site's sender address is invalid, so each test email also fails. Log only the warning.
+		add_filter( 'simple_history/mail_failures/log_events', '__return_false' );
+
+		for ( $i = 0; $i < 5; $i++ ) {
+			$this->send_test_email();
+		}
+
+		remove_all_filters( 'simple_history/mail_volume/threshold' );
+
+		$this->assertSame( 1, $this->count_events( 'mail_volume_high' ) );
+
+		$context = $this->get_latest_logger_context();
+
+		$this->assertSame( '3', $context['mail_sent_count'] );
+		$this->assertSame( '3', $context['mail_volume_threshold'] );
+		$this->assertSame( 'MailFailureLoggerTest->send_test_email() (3)', $context['mail_sources'] );
+		$this->assertStringNotContainsString( 'carol', implode( ' ', $context ) );
+		$this->assertStringNotContainsString( 'Order 1234', implode( ' ', $context ) );
+
+		// Counted in memory, written once at the end of the request.
+		$this->assertFalse( get_option( Mail_Failure_Logger::OPTION_VOLUME ) );
+		$this->logger->save_volume();
+
+		$volume = get_option( Mail_Failure_Logger::OPTION_VOLUME );
+		$this->assertSame( 5, $volume['count'] );
+		$this->assertTrue( $volume['warned'] );
+	}
+
+	public function test_volume_warning_off_with_zero_threshold() {
+		add_filter( 'simple_history/mail_volume/threshold', '__return_zero' );
+
+		$this->send_test_email();
+
+		remove_all_filters( 'simple_history/mail_volume/threshold' );
+
+		$this->logger->save_volume();
+		$this->assertFalse( get_option( Mail_Failure_Logger::OPTION_VOLUME ) );
+	}
+
+	public function test_volume_count_starts_over_after_an_hour() {
+		update_option(
+			Mail_Failure_Logger::OPTION_VOLUME,
+			[
+				'start'   => gmdate( 'Y-m-d\TH:i:s\Z', time() - HOUR_IN_SECONDS - 10 ),
+				'count'   => 999,
+				'warned'  => true,
+				'sources' => [ 'f:old()' => 999 ],
+			],
+			false
+		);
+
+		$this->send_test_email();
+		$this->logger->save_volume();
+
+		$volume = get_option( Mail_Failure_Logger::OPTION_VOLUME );
+		$this->assertSame( 1, $volume['count'] );
+		$this->assertFalse( $volume['warned'] );
+		$this->assertSame( [ 'f:MailFailureLoggerTest->send_test_email()' => 1 ], $volume['sources'] );
+	}
+
+	public function test_sources_are_capped_with_the_rest_counted_as_other() {
+		$add_source = new ReflectionMethod( Mail_Failure_Logger::class, 'add_source' );
+		$add_source->setAccessible( true );
+
+		$sources = [];
+
+		for ( $i = 0; $i < Mail_Failure_Logger::MAX_SOURCES + 3; $i++ ) {
+			$sources = $add_source->invoke( null, $sources, 'f:sender_' . $i . '()' );
+		}
+
+		$sources = $add_source->invoke( null, $sources, 'f:sender_0()' );
+
+		$this->assertCount( Mail_Failure_Logger::MAX_SOURCES + 1, $sources );
+		$this->assertSame( 2, $sources['f:sender_0()'], 'A known sender keeps counting.' );
+		$this->assertSame( 3, $sources['other'] );
 	}
 }
