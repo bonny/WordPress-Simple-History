@@ -850,7 +850,7 @@ class Mail_Failure_Logger extends Logger {
 			$core_email = empty( $context['mail_caller_plugin'] ) ? self::get_core_email_label( (string) ( $context['mail_caller'] ?? '' ) ) : '';
 
 			if ( $core_email !== '' ) {
-				$group->add_item( ( new Event_Details_Item( null, __( 'Email', 'simple-history' ) ) )->set_new_value( $core_email ) );
+				$group->add_item( ( new Event_Details_Item( null, __( 'Email type', 'simple-history' ) ) )->set_new_value( $core_email ) );
 			} else {
 				$group->add_item( new Event_Details_Item( 'mail_caller_plugin', __( 'Sent by plugin', 'simple-history' ) ) );
 				$group->add_item( new Event_Details_Item( 'mail_caller', __( 'Sent by function', 'simple-history' ) ) );

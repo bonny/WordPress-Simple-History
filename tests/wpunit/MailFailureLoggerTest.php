@@ -612,7 +612,7 @@ class MailFailureLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame(
 			[
 				'Error'      => 'Could not instantiate mail function.',
-				'Email'      => 'Password reset',
+				'Email type' => 'Password reset',
 				'Recipients' => '1, at example.com',
 				'Sent with'  => 'PHP mail()',
 			],
@@ -637,7 +637,7 @@ class MailFailureLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$context['mail_caller']        = 'my_theme_send_mail()';
 		$values                        = $this->details_values( $context );
 
-		$this->assertArrayNotHasKey( 'Email', $values );
+		$this->assertArrayNotHasKey( 'Email type', $values );
 		$this->assertSame( 'my_theme_send_mail()', $values['Sent by function'] );
 	}
 
