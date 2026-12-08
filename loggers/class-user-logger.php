@@ -18,23 +18,24 @@ class User_Logger extends Logger {
 	/** @var array<int,array> Context for modified user. */
 	private $user_profile_update_modified_context = [];
 
+	/**
+	 * Events waiting for a user's final roles, keyed by user ID.
+	 *
+	 * The REST users controller clears all roles with set_role( false ) inside
+	 * wp_insert_user() / wp_update_user(), and only adds the requested roles
+	 * after that returns. Events for those calls are held here until the roles
+	 * are in place, and logged on rest_after_insert_user (or on shutdown, if
+	 * the request ends before that hook fires).
+	 *
+	 * @var array<int,array{message_key:string,context:array}>
+	 */
+	private $events_waiting_for_roles = [];
+
 	/** @var array Detected WP Cli Changes */
 	private $wp_cli_changes = [
 		'user_roles_added'   => [],
 		'user_roles_removed' => [],
 	];
-
-	/**
-	 * Username captured from the `authenticate` filter chain.
-	 *
-	 * Needed for XML-RPC application-password failures, where the username travels
-	 * inside the XML body and never lands in `$_SERVER['PHP_AUTH_USER']`. The
-	 * `application_password_failed_authentication` action passes only the WP_Error,
-	 * so we stash the value seen during `authenticate` and read it back here.
-	 *
-	 * @var string|null
-	 */
-	private $last_attempted_username = null;
 
 	/**
 	 * Dedupe guard for `application_password_failed_authentication`.
@@ -62,6 +63,10 @@ class User_Logger extends Logger {
 				),
 				'user_unknown_login_failed'                => __(
 					'Failed to login with username "{failed_username}" (username does not exist)',
+					'simple-history'
+				),
+				'user_two_factor_login_failed'             => __(
+					'Failed to login with username "{login}" (two-factor verification failed)',
 					'simple-history'
 				),
 				'user_logged_in'                           => __( 'Logged in', 'simple-history' ),
@@ -149,9 +154,13 @@ class User_Logger extends Logger {
 						_x( 'Failed user logins', 'User logger: search', 'simple-history' ) => array(
 							'user_login_failed',
 							'user_unknown_login_failed',
+							'user_two_factor_login_failed',
+							'user_application_password_login_failed',
+							'user_application_password_unknown_login_failed',
 						),
 						_x( 'Failed login (known user)', 'User logger: search', 'simple-history' ) => array(
 							'user_login_failed',
+							'user_two_factor_login_failed',
 						),
 						_x( 'Failed login (unknown user)', 'User logger: search', 'simple-history' ) => array(
 							'user_unknown_login_failed',
@@ -192,6 +201,81 @@ class User_Logger extends Logger {
 	}
 
 	/**
+	 * Message keys for failed login attempts by an existing user, whichever
+	 * way they authenticated (login form or application password).
+	 *
+	 * @var string[]
+	 */
+	public const FAILED_LOGIN_MESSAGE_KEYS_EXISTING_USER = [
+		'user_login_failed',
+		'user_application_password_login_failed',
+		'user_two_factor_login_failed',
+	];
+
+	/**
+	 * Message keys for failed login attempts with an unknown username or email.
+	 *
+	 * @var string[]
+	 */
+	public const FAILED_LOGIN_MESSAGE_KEYS_UNKNOWN_USER = [
+		'user_unknown_login_failed',
+		'user_application_password_unknown_login_failed',
+	];
+
+	/**
+	 * Error codes that two-factor plugins pass to `wp_login_failed` when the
+	 * second factor fails, mapped to the plugin's wordpress.org slug. Core fires
+	 * the same action for wrong passwords, so only these codes are logged by
+	 * on_wp_login_failed().
+	 *
+	 * - `better-wp-security`: Kadence Security, formerly Solid Security.
+	 * - `wordfence`: Wordfence. The closed Wordfence Login Security plugin
+	 *   shares the module and the error code, so it is reported as Wordfence too.
+	 *
+	 * @var array<string,string>
+	 */
+	public const TWO_FACTOR_FAILED_ERROR_CODES = [
+		'two_factor_invalid'            => 'two-factor',
+		'two_factor_too_fast'           => 'two-factor',
+		'itsec-two-factor-invalid-code' => 'better-wp-security',
+		'wfls_twofactor_failed'         => 'wordfence',
+	];
+
+	/**
+	 * Context keys shared by every two-factor plugin, on both successful and
+	 * failed logins.
+	 *
+	 * - `two_factor_used`: 1 when the login used a second factor, 0 when a
+	 *   two-factor plugin is active but this login did not use it. Not stored
+	 *   when no supported two-factor plugin is active.
+	 * - `two_factor_plugin`: wordpress.org slug of the two-factor plugin.
+	 * - `two_factor_method`: the plugin's label for the method used, for
+	 *   example "Authenticator App". Successful logins only.
+	 * - `two_factor_error`: the plugin's error code. Failed logins only.
+	 */
+	public const CONTEXT_TWO_FACTOR_USED   = 'two_factor_used';
+	public const CONTEXT_TWO_FACTOR_PLUGIN = 'two_factor_plugin';
+	public const CONTEXT_TWO_FACTOR_METHOD = 'two_factor_method';
+	public const CONTEXT_TWO_FACTOR_ERROR  = 'two_factor_error';
+
+	/**
+	 * Get every message key that represents a failed login attempt.
+	 *
+	 * This is the one list the failed login throttling in core and premium
+	 * should use, so a new failed-login message key only needs adding here.
+	 *
+	 * @since 5.32.0
+	 *
+	 * @return string[]
+	 */
+	public static function get_failed_login_message_keys() {
+		return array_merge(
+			self::FAILED_LOGIN_MESSAGE_KEYS_EXISTING_USER,
+			self::FAILED_LOGIN_MESSAGE_KEYS_UNKNOWN_USER
+		);
+	}
+
+	/**
 	 * Add actions and filters when logger is loaded by Simple History
 	 */
 	public function loaded() {
@@ -206,6 +290,9 @@ class User_Logger extends Logger {
 		// run this later than 10 because WordPress own email login check is done with priority 20
 		// so if we run at 10 we just get null.
 		add_filter( 'authenticate', array( $this, 'onAuthenticate' ), 30, 3 );
+
+		// Failed second factor from a two-factor plugin.
+		add_action( 'wp_login_failed', array( $this, 'on_wp_login_failed' ), 10, 2 );
 
 		// User is created.
 		add_action( 'user_register', array( $this, 'on_user_register' ), 10, 2 );
@@ -228,6 +315,10 @@ class User_Logger extends Logger {
 		add_action( 'profile_update', [ $this, 'on_profile_update_commit' ], 50, 1 );
 
 		add_action( 'set_user_role', array( $this, 'on_set_user_role_on_admin_overview_screen' ), 10, 3 );
+
+		// Log user events from the REST API once the requested roles are added.
+		add_action( 'rest_after_insert_user', array( $this, 'on_rest_after_insert_user' ), 10, 1 );
+		add_action( 'shutdown', array( $this, 'log_events_waiting_for_roles' ) );
 
 		// Administration email verification-screen.
 		add_action( 'login_form_confirm_admin_email', array( $this, 'on_action_login_form_confirm_admin_email' ) );
@@ -256,10 +347,6 @@ class User_Logger extends Logger {
 		);
 
 		if ( $log_failed_app_password_auth ) {
-			// Capture the attempted username just before WP's wp_authenticate_application_password
-			// (priority 20) runs, so the XML-RPC code path — where PHP_AUTH_USER is empty — still
-			// has a username to log.
-			add_filter( 'authenticate', array( $this, 'capture_attempted_username' ), 19, 3 );
 			add_action( 'application_password_failed_authentication', array( $this, 'on_application_password_failed_authentication' ), 10, 1 );
 		}
 
@@ -437,29 +524,6 @@ class User_Logger extends Logger {
 	}
 
 	/**
-	 * Capture the attempted username from the `authenticate` filter chain.
-	 *
-	 * The `application_password_failed_authentication` action only receives the WP_Error,
-	 * not the username. For XML-RPC requests the username never reaches `$_SERVER['PHP_AUTH_USER']`,
-	 * so without this we'd log an empty value.
-	 *
-	 * This fires only for paths that go through `wp_authenticate()` — primarily XML-RPC.
-	 * The REST API code path (`determine_current_user` -> `wp_validate_application_password()`
-	 * -> `wp_authenticate_application_password()`) bypasses the `authenticate` filter chain
-	 * entirely, which is why the failed-auth handler also falls back to `$_SERVER['PHP_AUTH_USER']`.
-	 *
-	 * @param null|\WP_User|\WP_Error $user     Authenticated user, error, or null.
-	 * @param string                  $username The username or email being authenticated.
-	 * @param string                  $password The password being authenticated.
-	 * @return null|\WP_User|\WP_Error Unchanged $user — we only observe.
-	 */
-	public function capture_attempted_username( $user, $username, $password ) {
-		$this->last_attempted_username = (string) $username;
-
-		return $user;
-	}
-
-	/**
 	 * Log failed application password authentication.
 	 *
 	 * Fired from action `application_password_failed_authentication` (since WP 5.6.0)
@@ -474,32 +538,34 @@ class User_Logger extends Logger {
 	 * @param \WP_Error $error The authentication error.
 	 */
 	public function on_application_password_failed_authentication( $error ) {
+		// Only log REST failures; skip XML-RPC to avoid duplicate rows. Core gates its REST
+		// path (`wp_validate_application_password` on `determine_current_user`) on
+		// `isset($_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'])`, so PHP_AUTH_USER is
+		// always set when this action fires on REST. Over XML-RPC the username travels in
+		// the request body and PHP_AUTH_USER is empty — and those attempts are already
+		// recorded by the standard failed-login loggers (`onAuthenticate` /
+		// `onWpAuthenticateUser`) on the `authenticate` chain, so logging here too would
+		// double up every attempt. A missing PHP_AUTH_USER therefore means "not the REST
+		// path" — bail and let the regular loggers cover it.
+		// phpcs:ignore WordPressVIPMinimum.Variables.ServerVariables.BasicAuthentication -- Reading the attempted username for security logging only; authentication is handled by WP core.
+		if ( ! isset( $_SERVER['PHP_AUTH_USER'] ) ) {
+			return;
+		}
+
 		// Guard against recursion: resolving the current user during the log write can
 		// re-trigger `determine_current_user` -> `wp_validate_application_password` and
-		// fire this action again. Also dedupes the action firing twice per request
-		// (once during `authenticate`, once during `determine_current_user`).
+		// fire this action again. The XML-RPC / `authenticate` firing already returned at
+		// the PHP_AUTH_USER bail above, so the double-fire this dedupes is the REST
+		// recursion path.
 		if ( $this->app_password_failure_logged ) {
 			return;
 		}
 
 		$this->app_password_failure_logged = true;
 
-		// Prefer the username captured during the `authenticate` filter chain — this is
-		// the only source that works for XML-RPC, where the username is inside the XML
-		// body and never lands in PHP_AUTH_USER.
-		//
-		// Fall back to PHP_AUTH_USER for the REST API code path: WP fires the action
-		// from `wp_validate_application_password()` (hooked on `determine_current_user`),
-		// which calls `wp_authenticate_application_password()` *directly* — bypassing the
-		// `authenticate` filter chain, so our capture at priority 19 never runs there.
-		$captured_username = (string) ( $this->last_attempted_username ?? '' );
-
-		if ( $captured_username !== '' ) {
-			$attempted_username = sanitize_text_field( $captured_username );
-		} else {
-			// phpcs:ignore WordPressVIPMinimum.Variables.ServerVariables.BasicAuthentication -- Reading the attempted username for security logging only; authentication is handled by WP core.
-			$attempted_username = sanitize_text_field( wp_unslash( $_SERVER['PHP_AUTH_USER'] ?? '' ) );
-		}
+		// Set by the bail above; read from the Basic-auth header (may be an empty string).
+		// phpcs:ignore WordPressVIPMinimum.Variables.ServerVariables.BasicAuthentication -- Reading the attempted username for security logging only; authentication is handled by WP core.
+		$attempted_username = Helpers::truncate_request_value( sanitize_text_field( wp_unslash( $_SERVER['PHP_AUTH_USER'] ) ) );
 
 		$error_code    = is_a( $error, 'WP_Error' ) ? $error->get_error_code() : '';
 		$error_message = is_a( $error, 'WP_Error' ) ? wp_strip_all_tags( $error->get_error_message() ) : '';
@@ -508,11 +574,13 @@ class User_Logger extends Logger {
 			'_initiator'             => Log_Initiators::WEB_USER,
 			'error_code'             => (string) $error_code,
 			'error_message'          => $error_message,
-			'request_uri'            => sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ) ),
-			'request_method'         => sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ?? '' ) ),
-			// phpcs:ignore WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__HTTP_USER_AGENT__ -- User agent logging important for security (brute force detection). Accept VIP caching limitation.
-			'server_http_user_agent' => sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ),
-			'_occasionsID'           => self::class . '/failed_application_password_login',
+			'request_uri'            => Helpers::truncate_request_value( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ) ), 1000 ),
+			'request_method'         => Helpers::truncate_request_value( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ?? '' ) ), 20 ),
+			'server_http_user_agent' => Helpers::get_request_user_agent(),
+			// Same occasions group as failed logins through the login form. A
+			// brute force burst that mixes both channels then collapses into
+			// one row instead of alternating between two groups.
+			'_occasionsID'           => self::class . '/failed_user_login',
 		);
 
 		$is_unknown_user = in_array( $error_code, array( 'invalid_username', 'invalid_email' ), true );
@@ -560,6 +628,14 @@ class User_Logger extends Logger {
 		}
 
 		if ( ! $is_users_screen && ! Helpers::is_rest_request() && ! Helpers::is_wp_cli() ) {
+			return;
+		}
+
+		// Skip the step where the REST users controller clears all roles with
+		// set_role( false ) before it adds the requested ones. The final roles
+		// are logged on rest_after_insert_user. An empty string is a real change
+		// ("No role for this site" on the users screen), so only false is skipped.
+		if ( $role === false ) {
 			return;
 		}
 
@@ -628,7 +704,37 @@ class User_Logger extends Logger {
 			return;
 		}
 
+		unset( $this->user_profile_update_modified_context[ $user_id ] );
+
+		// Roles are cleared and not yet re-added when the update comes from the
+		// REST users controller. Log the edit when the final roles are known.
+		if ( ! empty( $context['_roles_cleared'] ) ) {
+			unset( $context['_roles_cleared'] );
+
+			$this->events_waiting_for_roles[ $user_id ] = [
+				'message_key' => 'user_updated_profile',
+				'context'     => $context,
+			];
+
+			return;
+		}
+
+		$this->log_profile_update( $user_id, $context );
+	}
+
+	/**
+	 * Add the role diff to a collected profile update context and log it,
+	 * if anything changed.
+	 *
+	 * @param int   $user_id ID of the updated user.
+	 * @param array $context Context collected for the profile update.
+	 */
+	private function log_profile_update( $user_id, $context ) {
 		$user = get_user_by( 'ID', $user_id );
+
+		if ( ! $user instanceof \WP_User ) {
+			return;
+		}
 
 		// Get new roles, to detect changes.
 		$context['user_new_roles'] = (array) $user->roles;
@@ -650,8 +756,67 @@ class User_Logger extends Logger {
 		// Remove keys used for diff.
 		unset( $context['user_prev_roles'], $context['user_new_roles'] );
 
+		// Bail if nothing actually changed. WordPress fires profile_update even
+		// when wp_update_user() only touched user meta, e.g. when the block editor
+		// persists editor preferences via REST. Logging those as profile edits
+		// creates events for edits that never happened.
+		if ( ! $this->profile_update_context_has_changes( $context ) ) {
+			return;
+		}
+
 		$this->info_message( 'user_updated_profile', $context );
 	}
+
+	/**
+	 * Check if a collected profile update context contains any real change:
+	 * a changed users-table field, a changed password, or a role change.
+	 *
+	 * @param array $context Context collected for the profile update.
+	 * @return bool True if at least one change is recorded in the context.
+	 */
+	private function profile_update_context_has_changes( $context ) {
+		if ( ! empty( $context['edited_user_password_changed'] ) ) {
+			return true;
+		}
+
+		if ( ! empty( $context['user_added_roles'] ) || ! empty( $context['user_removed_roles'] ) ) {
+			return true;
+		}
+
+		foreach ( array_keys( $context ) as $key ) {
+			if ( str_starts_with( $key, 'user_prev_' ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Profile fields diffed on update: the users-table columns plus the meta
+	 * fields WordPress's own profile form saves through wp_update_user().
+	 *
+	 * @var string[]
+	 */
+	private const PROFILE_FIELDS_TO_DIFF = [
+		'user_login',
+		'user_pass',
+		'user_nicename',
+		'user_email',
+		'user_url',
+		'display_name',
+		'nickname',
+		'first_name',
+		'last_name',
+		'description',
+		'rich_editing',
+		'syntax_highlighting',
+		'comment_shortcuts',
+		'admin_color',
+		'use_ssl',
+		'show_admin_bar_front',
+		'locale',
+	];
 
 	/**
 	 * Filters user data before the record is created or updated.
@@ -706,10 +871,24 @@ class User_Logger extends Logger {
 		// Get user object that contains old/existing values.
 		$user_before_update = get_user_by( 'ID', $user_id );
 
+		if ( ! $user_before_update instanceof \WP_User ) {
+			return $data;
+		}
+
 		$password_changed = false;
 
 		foreach ( $userdata as $option_key => $one_maybe_updated_option_value ) {
-			$prev_option_value = $user_before_update->$option_key;
+			// Only diff fields this logger knows how to read back. $userdata holds
+			// everything handed to wp_update_user(): the role, and any field a
+			// plugin adds to the profile form. Reading those off WP_User falls
+			// through to user meta, which is often empty, so each save produced a
+			// "" -> value diff and logged an edit that never happened. The role is
+			// diffed separately below from the roles array.
+			if ( ! in_array( $option_key, self::PROFILE_FIELDS_TO_DIFF, true ) ) {
+				continue;
+			}
+
+			$prev_option_value = $user_before_update->get( $option_key );
 			$add_diff          = true;
 
 			// Some options need special treatment.
@@ -754,6 +933,13 @@ class User_Logger extends Logger {
 		}
 
 		$context['user_prev_roles'] = (array) $user_before_update->roles;
+
+		// The REST users controller passes role false to clear all roles, then
+		// adds the requested roles after the update. Mark the context so the
+		// commit waits for the final roles.
+		if ( array_key_exists( 'role', $userdata ) && $userdata['role'] === false ) {
+			$context['_roles_cleared'] = true;
+		}
 
 		// Store in private var to retrieve in commit function.
 		$this->user_profile_update_modified_context[ $user_id ] = $context;
@@ -901,15 +1087,37 @@ class User_Logger extends Logger {
 	public function get_log_row_plain_text_output( $row ) {
 		$context = $row->context;
 
+		// Logins are sanitize_user()'d and emails validated on the way in, so
+		// this is belt and braces rather than a known payload — but the
+		// escaping should not depend on upstream validation staying as strict
+		// as it is today. The parent call below reads $row->context, not this
+		// escaped copy, so it keeps applying its own esc_html().
+		$context = $this->esc_html_context_keys(
+			$context,
+			[ 'edited_user_login', 'edited_user_email', 'created_user_login', 'created_user_email', 'created_user_role' ]
+		);
+
 		$output          = parent::get_log_row_plain_text_output( $row );
 		$current_user_id = get_current_user_id();
 
-		if ( $context['_message_key'] === 'user_updated_profile' ) {
-			$wp_user = get_user_by( 'id', $context['edited_user_id'] );
+		if ( $context['_message_key'] === 'user_logged_in' && (string) ( $context[ self::CONTEXT_TWO_FACTOR_USED ] ?? '' ) === '1' ) {
+			if ( ! empty( $context[ self::CONTEXT_TWO_FACTOR_METHOD ] ) ) {
+				$output = helpers::interpolate(
+					__( 'Logged in using two-factor authentication ({two_factor_method})', 'simple-history' ),
+					$this->esc_html_context_keys( $context, [ self::CONTEXT_TWO_FACTOR_METHOD ] ),
+					$row
+				);
+			} else {
+				$output = esc_html__( 'Logged in using two-factor authentication', 'simple-history' );
+			}
+		} elseif ( $context['_message_key'] === 'user_updated_profile' ) {
+			// The id can be missing: a personal data erasure removes it.
+			$edited_user_id = $context['edited_user_id'] ?? 0;
+			$wp_user        = get_user_by( 'id', $edited_user_id );
 
 			// If edited_user_id and _user_id is the same then a user edited their own profile
 			// Note: it's not the same thing as the currently logged in user (but.. it can be!).
-			if ( ! empty( $context['_user_id'] ) && $context['edited_user_id'] === $context['_user_id'] ) {
+			if ( ! empty( $context['_user_id'] ) && $edited_user_id === $context['_user_id'] ) {
 				if ( $wp_user ) {
 					$context['edit_profile_link'] = get_edit_user_link( $wp_user->ID );
 
@@ -937,16 +1145,26 @@ class User_Logger extends Logger {
 			}
 		} elseif ( $context['_message_key'] === 'user_created' ) {
 			// A user was created. Create link of username that goes to user profile.
-			$wp_user = get_user_by( 'id', $context['created_user_id'] );
+			$wp_user     = get_user_by( 'id', $context['created_user_id'] ?? 0 );
+			$is_imported = isset( $context[ Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] );
+
+			// A user can be created without a role, for example over the REST
+			// API with an empty roles list. Leave out "with role" then.
+			$has_role = (string) ( $context['created_user_role'] ?? '' ) !== '';
 
 			if ( $wp_user ) {
 				$context['edit_profile_link'] = get_edit_user_link( $wp_user->ID );
 
 				// Use simplified message for imported users (no email/role placeholders).
 				// Imported users don't have email/role stored since those can change over time.
-				if ( isset( $context[ Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] ) ) {
+				if ( $is_imported ) {
 					$msg = __(
 						'Created user <a href="{edit_profile_link}">{created_user_login}</a>',
+						'simple-history'
+					);
+				} elseif ( ! $has_role ) {
+					$msg = __(
+						'Created user <a href="{edit_profile_link}">{created_user_login} ({created_user_email})</a>',
 						'simple-history'
 					);
 				} else {
@@ -958,6 +1176,12 @@ class User_Logger extends Logger {
 
 				$output = helpers::interpolate(
 					$msg,
+					$context,
+					$row
+				);
+			} elseif ( ! $is_imported && ! $has_role ) {
+				$output = helpers::interpolate(
+					__( 'Created user {created_user_login} ({created_user_email})', 'simple-history' ),
 					$context,
 					$row
 				);
@@ -976,9 +1200,6 @@ class User_Logger extends Logger {
 	public function on_wp_login( $user_login = null, $user = null ) {
 
 		$user_obj = null;
-		$context  = array(
-			'user_login' => $user_login,
-		);
 
 		if ( isset( $user_login ) ) {
 			$user_obj = get_user_by( 'login', $user_login );
@@ -986,27 +1207,204 @@ class User_Logger extends Logger {
 			$user_obj = get_user_by( 'id', $user->ID );
 		}
 
-		if ( is_a( $user_obj, 'WP_User' ) ) {
-			$context = array(
-				'user_id'    => $user_obj->ID,
-				'user_email' => $user_obj->user_email,
-				'user_login' => $user_obj->user_login,
-			);
-
-			// Override some data that is usually set automagically by Simple History
-			// Because wp_get_current_user() does not return any data yet at this point.
-			$context['_initiator']  = Log_Initiators::WP_USER;
-			$context['_user_id']    = $user_obj->ID;
-			$context['_user_login'] = $user_obj->user_login;
-			$context['_user_email'] = $user_obj->user_email;
-			// phpcs:ignore WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__HTTP_USER_AGENT__ -- User agent logging important for security (brute force detection). Accept VIP caching limitation.
-			$context['server_http_user_agent'] = sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ?? '' ) );
-
-			$this->info_message( 'user_logged_in', $context );
-		} else {
+		if ( ! is_a( $user_obj, 'WP_User' ) ) {
 			// Could not get any info about the user logging in.
-			$this->warning_message( 'user_unknown_logged_in', $context );
+			$this->warning_message( 'user_unknown_logged_in', array( 'user_login' => $user_login ) );
+
+			return;
 		}
+
+		// The password was correct, but a two-factor plugin is about to show its
+		// challenge and throw this session away. The plugin's support logger
+		// calls log_two_factor_login() when the second factor passes, and a
+		// wrong code is logged by on_wp_login_failed().
+		if ( $this->is_login_pending_second_factor( $user_obj ) ) {
+			return;
+		}
+
+		$this->log_user_logged_in( $user_obj, $this->get_two_factor_login_context( $user_obj ) );
+	}
+
+	/**
+	 * Log a login that completed after a second factor.
+	 *
+	 * Called by the support logger of a two-factor plugin, for example
+	 * Plugin_Two_Factor_Logger, so the login is logged as a regular
+	 * `user_logged_in` event.
+	 *
+	 * @param \WP_User $user         The authenticated user.
+	 * @param string   $plugin       wordpress.org slug of the two-factor plugin.
+	 * @param string   $method_label The plugin's label for the method used.
+	 */
+	public function log_two_factor_login( $user, $plugin, $method_label = '' ) {
+		if ( ! is_a( $user, 'WP_User' ) ) {
+			return;
+		}
+
+		$this->log_user_logged_in( $user, $this->build_two_factor_context( $plugin, true, $method_label ) );
+	}
+
+	/**
+	 * Log a failed second factor from a two-factor plugin.
+	 *
+	 * Two-factor plugins report a wrong code through core's `wp_login_failed`
+	 * action. Core fires the same action for every wrong password too, and those
+	 * are already logged by onWpAuthenticateUser() and onAuthenticate(), so only
+	 * the error codes in TWO_FACTOR_FAILED_ERROR_CODES are handled here.
+	 *
+	 * @param string         $username Username or email address.
+	 * @param \WP_Error|null $error    Error that caused the failure. Added in WP 5.4.
+	 */
+	public function on_wp_login_failed( $username, $error = null ) {
+		if ( ! is_wp_error( $error ) ) {
+			return;
+		}
+
+		$error_code = (string) $error->get_error_code();
+
+		if ( ! isset( self::TWO_FACTOR_FAILED_ERROR_CODES[ $error_code ] ) ) {
+			return;
+		}
+
+		// A logged-in user confirming their code again, for example before
+		// changing security settings in Two Factor. That is not a login.
+		if ( is_user_logged_in() ) {
+			return;
+		}
+
+		// Wordfence passes what was typed in the login form, which can be an email address.
+		$user = get_user_by( 'login', $username );
+
+		if ( ! $user && is_email( $username ) ) {
+			$user = get_user_by( 'email', $username );
+		}
+
+		if ( ! is_a( $user, 'WP_User' ) ) {
+			return;
+		}
+
+		$context = array(
+			'_initiator'                    => Log_Initiators::WEB_USER,
+			'login_id'                      => $user->ID,
+			'login_email'                   => $user->user_email,
+			'login'                         => $user->user_login,
+			self::CONTEXT_TWO_FACTOR_USED   => 1,
+			self::CONTEXT_TWO_FACTOR_PLUGIN => self::TWO_FACTOR_FAILED_ERROR_CODES[ $error_code ],
+			self::CONTEXT_TWO_FACTOR_ERROR  => $error_code,
+			'server_http_user_agent'        => Helpers::get_request_user_agent(),
+			'_occasionsID'                  => self::class . '/failed_user_login',
+		);
+
+		$this->warning_message( 'user_two_factor_login_failed', $context );
+	}
+
+	/**
+	 * Check if a two-factor plugin will interrupt this login with a challenge.
+	 *
+	 * @param \WP_User $user User whose password was just accepted.
+	 * @return bool
+	 */
+	private function is_login_pending_second_factor( $user ) {
+		/**
+		 * Filter whether a login is waiting for a second factor.
+		 *
+		 * Return true when a two-factor plugin will show a challenge after
+		 * `wp_login` and discard the session if the challenge is not passed.
+		 * The login is then not logged on `wp_login`. Call
+		 * User_Logger::log_two_factor_login() when the challenge passes.
+		 *
+		 * @since 5.35.0
+		 *
+		 * @param bool     $is_pending Whether the login waits for a second factor. Default false.
+		 * @param \WP_User $user       User whose password was just accepted.
+		 */
+		return (bool) apply_filters( 'simple_history/user_logger/login_pending_second_factor', false, $user );
+	}
+
+	/**
+	 * Get two-factor context for a login that completed on `wp_login`.
+	 *
+	 * @param \WP_User $user User logging in.
+	 * @return array Context to store, empty when no supported two-factor plugin is active.
+	 */
+	private function get_two_factor_login_context( $user ) {
+		/**
+		 * Filter how a login that completed on `wp_login` used two-factor.
+		 *
+		 * Return an array when a two-factor plugin handles logins on this site,
+		 * also for users who have not turned it on:
+		 *
+		 * - `plugin` (string) wordpress.org slug of the plugin. Required.
+		 * - `used` (bool) Whether this login used a second factor.
+		 * - `method` (string) Label of the method used, for example "Passkey". Optional.
+		 *
+		 * Return null when no two-factor plugin handled the login. Plugins that
+		 * challenge after `wp_login` use the `login_pending_second_factor`
+		 * filter and User_Logger::log_two_factor_login() instead.
+		 *
+		 * @since 5.35.0
+		 *
+		 * @param array|null $two_factor Two-factor details for this login. Default null.
+		 * @param \WP_User   $user       User logging in.
+		 */
+		$two_factor = apply_filters( 'simple_history/user_logger/two_factor_login', null, $user );
+
+		if ( ! is_array( $two_factor ) || empty( $two_factor['plugin'] ) || ! is_string( $two_factor['plugin'] ) ) {
+			return array();
+		}
+
+		return $this->build_two_factor_context(
+			$two_factor['plugin'],
+			! empty( $two_factor['used'] ),
+			$two_factor['method'] ?? ''
+		);
+	}
+
+	/**
+	 * Build the shared two-factor context keys for a successful login.
+	 *
+	 * @param string $plugin       wordpress.org slug of the two-factor plugin.
+	 * @param bool   $used         Whether the login used a second factor.
+	 * @param string $method_label Label of the method used.
+	 * @return array
+	 */
+	private function build_two_factor_context( $plugin, $used, $method_label = '' ) {
+		$context = array(
+			self::CONTEXT_TWO_FACTOR_USED   => $used ? 1 : 0,
+			self::CONTEXT_TWO_FACTOR_PLUGIN => $plugin,
+		);
+
+		$method_label = is_string( $method_label ) ? wp_strip_all_tags( $method_label ) : '';
+
+		if ( $method_label !== '' ) {
+			$context[ self::CONTEXT_TWO_FACTOR_METHOD ] = $method_label;
+		}
+
+		return $context;
+	}
+
+	/**
+	 * Log a successful login.
+	 *
+	 * @param \WP_User $user_obj      User that logged in.
+	 * @param array    $extra_context Extra context to store with the event.
+	 */
+	private function log_user_logged_in( $user_obj, $extra_context = array() ) {
+		$context = array(
+			'user_id'    => $user_obj->ID,
+			'user_email' => $user_obj->user_email,
+			'user_login' => $user_obj->user_login,
+		);
+
+		// Override some data that is usually set automagically by Simple History
+		// Because wp_get_current_user() does not return any data yet at this point.
+		$context['_initiator']             = Log_Initiators::WP_USER;
+		$context['_user_id']               = $user_obj->ID;
+		$context['_user_login']            = $user_obj->user_login;
+		$context['_user_email']            = $user_obj->user_email;
+		$context['server_http_user_agent'] = Helpers::get_request_user_agent();
+
+		$this->info_message( 'user_logged_in', array_merge( $context, $extra_context ) );
 	}
 
 	/**
@@ -1072,6 +1470,72 @@ class User_Logger extends Logger {
 			'send_user_notification'  => $send_user_notification,
 		);
 
+		// The REST users controller creates the user with role false and adds
+		// the requested roles afterwards. Log the event when they are in place.
+		if ( is_array( $userdata ) && array_key_exists( 'role', $userdata ) && $userdata['role'] === false ) {
+			$this->events_waiting_for_roles[ $wp_user_added->ID ] = [
+				'message_key' => 'user_created',
+				'context'     => $context,
+			];
+
+			return;
+		}
+
+		$this->info_message( 'user_created', $context );
+	}
+
+	/**
+	 * Log events that waited for the roles of a user created or updated
+	 * over the REST API. Fired from action rest_after_insert_user, after the
+	 * requested roles have been added.
+	 *
+	 * @param \WP_User $user Inserted or updated user object.
+	 */
+	public function on_rest_after_insert_user( $user ) {
+		if ( ! $user instanceof \WP_User ) {
+			return;
+		}
+
+		$this->log_event_waiting_for_roles( $user->ID );
+	}
+
+	/**
+	 * Log any events still waiting for roles. Fired on shutdown, so an event
+	 * is not lost if the request ends before rest_after_insert_user fires.
+	 */
+	public function log_events_waiting_for_roles() {
+		foreach ( array_keys( $this->events_waiting_for_roles ) as $user_id ) {
+			$this->log_event_waiting_for_roles( $user_id );
+		}
+	}
+
+	/**
+	 * Log the event held for a user, with the roles the user has now.
+	 *
+	 * @param int $user_id User ID.
+	 */
+	private function log_event_waiting_for_roles( $user_id ) {
+		$event = $this->events_waiting_for_roles[ $user_id ] ?? null;
+
+		if ( ! $event ) {
+			return;
+		}
+
+		unset( $this->events_waiting_for_roles[ $user_id ] );
+
+		if ( $event['message_key'] === 'user_updated_profile' ) {
+			$this->log_profile_update( $user_id, $event['context'] );
+
+			return;
+		}
+
+		$user    = get_userdata( $user_id );
+		$context = $event['context'];
+
+		if ( $user instanceof \WP_User ) {
+			$context['created_user_role'] = implode( ', ', (array) $user->roles );
+		}
+
 		$this->info_message( 'user_created', $context );
 	}
 
@@ -1095,8 +1559,7 @@ class User_Logger extends Logger {
 				'login_id'               => $userOrError->ID,
 				'login_email'            => $userOrError->user_email,
 				'login'                  => $userOrError->user_login,
-				// phpcs:ignore WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__HTTP_USER_AGENT__ -- User agent logging important for security (brute force detection). Accept VIP caching limitation.
-				'server_http_user_agent' => sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ),
+				'server_http_user_agent' => Helpers::get_request_user_agent(),
 				'_occasionsID'           => self::class . '/failed_user_login',
 			);
 
@@ -1139,9 +1602,8 @@ class User_Logger extends Logger {
 		if ( is_a( $user, 'WP_Error' ) && ( $user->get_error_code() === 'invalid_username' || $user->get_error_code() === 'invalid_email' ) ) {
 			$context = array(
 				'_initiator'             => Log_Initiators::WEB_USER,
-				'failed_username'        => $username,
-				// phpcs:ignore WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__HTTP_USER_AGENT__ -- User agent logging important for security (brute force detection). Accept VIP caching limitation.
-				'server_http_user_agent' => sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ),
+				'failed_username'        => Helpers::truncate_request_value( $username ),
+				'server_http_user_agent' => Helpers::get_request_user_agent(),
 				// Count all failed logins to unknown users as the same occasions,
 				// to prevent log being flooded with login/hack attempts.
 				'_occasionsID'           => self::class . '/failed_user_login',
@@ -1289,16 +1751,6 @@ class User_Logger extends Logger {
 				),
 			);
 
-			require_once ABSPATH . 'wp-admin/includes/translation-install.php';
-			$translations = wp_get_available_translations();
-
-			if ( ! isset( $translations['en_US'] ) ) {
-				$translations['en_US'] = array(
-					'language'     => 'en_US',
-					'english_name' => 'English',
-				);
-			}
-
 			foreach ( $arr_user_keys_to_show_diff_for as $key => $val ) {
 				if ( ! isset( $context[ "user_prev_{$key}" ] ) || ! isset( $context[ "user_new_{$key}" ] ) ) {
 					continue;
@@ -1309,6 +1761,11 @@ class User_Logger extends Logger {
 
 				// Transform locale codes to display names.
 				if ( $key === 'locale' ) {
+					// Only fetched for a language change: the list can come from an HTTP
+					// request to WordPress.org, and details are also rendered at log time
+					// for the log file and forwarding channels.
+					$translations = $this->get_available_translations();
+
 					if ( isset( $translations[ $user_old_value ] ) ) {
 						$user_old_value = "{$translations[ $user_old_value ]['english_name']} ({$user_old_value})";
 					} elseif ( $user_old_value === 'SITE_DEFAULT' ) {
@@ -1371,6 +1828,23 @@ class User_Logger extends Logger {
 			}
 		}
 
+		if ( isset( $context[ self::CONTEXT_TWO_FACTOR_USED ] ) ) {
+			$group->add_item(
+				( new Event_Details_Item( null, __( 'Two-factor authentication', 'simple-history' ) ) )
+					->set_new_value(
+						(string) $context[ self::CONTEXT_TWO_FACTOR_USED ] === '1'
+							? __( 'Used', 'simple-history' )
+							: __( 'Not used', 'simple-history' )
+					)
+			);
+		}
+
+		if ( isset( $context[ self::CONTEXT_TWO_FACTOR_METHOD ] ) ) {
+			$group->add_item(
+				( new Event_Details_Item( self::CONTEXT_TWO_FACTOR_METHOD, __( 'Two-factor method', 'simple-history' ) ) )
+			);
+		}
+
 		// Common for both modified and added users.
 		if ( isset( $context['user_added_roles'] ) ) {
 			$group->add_item(
@@ -1389,6 +1863,25 @@ class User_Logger extends Logger {
 		}
 
 		return $group;
+	}
+
+	/**
+	 * Get the available translations, with English added.
+	 *
+	 * @return array<string, array<string, mixed>> Translations keyed by locale.
+	 */
+	private function get_available_translations() {
+		require_once ABSPATH . 'wp-admin/includes/translation-install.php';
+		$translations = wp_get_available_translations();
+
+		if ( ! isset( $translations['en_US'] ) ) {
+			$translations['en_US'] = array(
+				'language'     => 'en_US',
+				'english_name' => 'English',
+			);
+		}
+
+		return $translations;
 	}
 
 	/**

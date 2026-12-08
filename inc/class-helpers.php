@@ -4,6 +4,7 @@ namespace Simple_History;
 
 use Simple_History\Simple_History;
 use Simple_History\Services\Setup_Settings_Page;
+use Simple_History\Services\Stealth_Mode;
 use Simple_History\Date_Helper;
 
 /**
@@ -267,6 +268,144 @@ class Helpers {
 		);
 
 		return $headers;
+	}
+
+	/**
+	 * Returns the context key prefix that addresses from a given header are stored under.
+	 *
+	 * Logger::append_remote_addr_to_context() stores each address found in a
+	 * forwarding header as "<prefix><n>" — the index suffix exists because a
+	 * single header can carry several comma separated addresses.
+	 *
+	 * This is the one place that knows the convention. The writer, the display
+	 * path (get_event_ip_number_headers()) and the query (Log_Query) all build
+	 * from it, so the shape can change here without them drifting apart.
+	 *
+	 * @since 5.30.0
+	 *
+	 * @param string $header_name Header name, e.g. "HTTP_X_FORWARDED_FOR".
+	 * @return string Context key prefix, e.g. "_server_http_x_forwarded_for_".
+	 */
+	public static function get_ip_address_context_key_prefix( $header_name ) {
+		return '_server_' . strtolower( $header_name ) . '_';
+	}
+
+	/**
+	 * Shorten a value that comes from the request, such as a username typed
+	 * into the login form or the user agent header.
+	 *
+	 * These values are stored in full in a longtext column, so without a limit
+	 * one unauthenticated request could write a value as large as the request.
+	 *
+	 * @since 5.36.0
+	 *
+	 * @param string $value      Value to shorten.
+	 * @param int    $max_length Max number of characters to keep.
+	 * @return string Value with at most $max_length characters.
+	 */
+	public static function truncate_request_value( $value, $max_length = 255 ) {
+		$value = (string) $value;
+
+		// PCRE does not allow a repeat count above 65535.
+		$max_length = min( 65535, max( 0, (int) $max_length ) );
+
+		// Cut on a character boundary. PCRE's u flag works without mbstring.
+		if ( preg_match( '/^.{0,' . $max_length . '}/us', $value, $matches ) ) {
+			return $matches[0];
+		}
+
+		// Not valid UTF-8, so cut on a byte boundary instead.
+		return substr( $value, 0, $max_length );
+	}
+
+	/**
+	 * Get the user agent of the current request, shortened to a sane length.
+	 *
+	 * @since 5.36.0
+	 *
+	 * @return string User agent, or an empty string if the request has none.
+	 */
+	public static function get_request_user_agent() {
+		// phpcs:ignore WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__HTTP_USER_AGENT__ -- User agent logging important for security (brute force detection). Accept VIP caching limitation.
+		return self::truncate_request_value( sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ) );
+	}
+
+	/**
+	 * Returns the context key prefixes that hold an IP address for an event.
+	 *
+	 * A context key holds an IP address if it equals one of these or begins with
+	 * one: the address the web server saw is stored as "_server_remote_addr", and
+	 * forwarding header addresses under the per-header prefixes.
+	 *
+	 * Prefixes rather than exact keys, so callers do not have to guess how many
+	 * addresses a header supplied. Note that matching on "_server_http_" alone
+	 * would be wrong: keys such as "_server_http_referer" and
+	 * "_server_http_user_agent" share that prefix and hold no IP address.
+	 *
+	 * Derived from get_ip_number_header_names(), so the
+	 * 'simple_history/ip_number_header_names' filter applies here too and
+	 * additional headers stay queryable.
+	 *
+	 * @since 5.30.0
+	 *
+	 * @return array<string> Context key prefixes.
+	 */
+	public static function get_ip_address_context_key_prefixes() {
+		$prefixes = array( '_server_remote_addr' );
+
+		foreach ( self::get_ip_number_header_names() as $header_name ) {
+			$prefixes[] = self::get_ip_address_context_key_prefix( $header_name );
+		}
+
+		return $prefixes;
+	}
+
+	/**
+	 * Returns the exact context keys gated by the view IP address capability,
+	 * on top of the prefixes from get_ip_address_context_key_prefixes().
+	 *
+	 * The commenter IP address the comments logger stores, the address the
+	 * Limit Login Attempts logger stores, and the WP-CLI server usernames and
+	 * SSH client IP. Both the output gate and the search exclusions read this
+	 * list, so a key added here is hidden and unsearchable.
+	 *
+	 * @since 5.35.0
+	 * @since 5.36.0 Added "ip", used by the Limit Login Attempts logger.
+	 *
+	 * @return array<string> Context keys.
+	 */
+	public static function get_ip_address_context_keys() {
+		return array_merge(
+			array( 'comment_author_IP', 'ip' ),
+			Services\CLI_Origin_Detector::SENSITIVE_CONTEXT_KEYS
+		);
+	}
+
+	/**
+	 * Whether a context key is gated by the view IP address capability.
+	 *
+	 * True for the keys from get_ip_address_context_keys() and
+	 * get_ip_address_context_key_prefixes(). The WP-CLI server usernames are
+	 * there because valid SSH login names are reconnaissance data of the same
+	 * kind as the addresses admins connect from.
+	 *
+	 * @since 5.35.0
+	 *
+	 * @param string $key Context key.
+	 * @return bool
+	 */
+	public static function is_ip_address_context_key( $key ) {
+		if ( in_array( $key, self::get_ip_address_context_keys(), true ) ) {
+			return true;
+		}
+
+		foreach ( self::get_ip_address_context_key_prefixes() as $prefix ) {
+			if ( str_starts_with( $key, $prefix ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -841,20 +980,12 @@ class Helpers {
 		$context                         = $row->context;
 
 		foreach ( $ip_header_names_keys as $one_ip_header_key ) {
-			$one_ip_header_key_lower = strtolower( $one_ip_header_key );
+			// Addresses are stored as "<prefix><n>", e.g.
+			// _server_http_x_forwarded_for_0, _server_http_x_forwarded_for_1, ...
+			$key_prefix = self::get_ip_address_context_key_prefix( $one_ip_header_key );
 
 			foreach ( $context as $context_key => $context_val ) {
-				// Header value is stored in key with lowercased
-				// header name and with a number appended to it.
-				// Examples:
-				// _server_http_x_forwarded_for_0, _server_http_x_forwarded_for_1, ...
-				$match = preg_match(
-					"/^_server_{$one_ip_header_key_lower}_[\d+]/",
-					$context_key,
-					$matches
-				);
-
-				if ( ! $match ) {
+				if ( ! preg_match( '/^' . preg_quote( $key_prefix, '/' ) . '\d/', $context_key ) ) {
 					continue;
 				}
 
@@ -1092,21 +1223,49 @@ class Helpers {
 	}
 
 	/**
-	 * Output the top-right header area with Premium status or CTA.
+	 * Output the settings gear link for the header's left title group.
 	 *
-	 * @return string HTML for the premium/settings header link.
+	 * Sits next to the feature-discovery bar so the settings root and its
+	 * section deep-links read as one group. Rendered independently of the
+	 * bar, so it remains visible even when the bar self-hides.
+	 *
+	 * @return string HTML for the settings gear link.
 	 */
-	public static function get_header_premium_link() {
+	public static function get_header_settings_link() {
+		// Viewing the log and viewing the settings are separate capabilities.
+		// Editors reach the log by default but not the settings page, so
+		// without this they are offered a gear that lands on a permission
+		// error. The divider is a border on the link itself, so dropping the
+		// link leaves no stray separator behind.
+		// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Dynamic capability from Helpers::get_view_settings_capability().
+		if ( ! current_user_can( self::get_view_settings_capability() ) ) {
+			return '';
+		}
+
 		$settings_url = Menu_Manager::get_admin_url_by_slug( Simple_History::SETTINGS_MENU_PAGE_SLUG );
 
 		ob_start();
 
 		?>
-		<div class="sh-PageHeader-rightLink">
-			<a href="<?php echo esc_url( $settings_url ); ?>" class="sh-PageHeader-settingsIcon" aria-label="<?php esc_attr_e( 'Settings', 'simple-history' ); ?>" title="<?php esc_attr_e( 'Settings', 'simple-history' ); ?>">
-				<span class="dashicons dashicons-admin-generic"></span>
-			</a>
+		<a href="<?php echo esc_url( $settings_url ); ?>" class="sh-PageHeader-settingsIcon">
+			<span class="dashicons dashicons-admin-generic"></span>
+			<span class="sh-PageHeader-settingsIconText"><?php esc_html_e( 'Settings', 'simple-history' ); ?></span>
+		</a>
+		<?php
 
+		return ob_get_clean();
+	}
+
+	/**
+	 * Output the top-right header area with Premium status or CTA.
+	 *
+	 * @return string HTML for the premium header link.
+	 */
+	public static function get_header_premium_link() {
+		ob_start();
+
+		?>
+		<div class="sh-PageHeader-rightLink">
 			<?php if ( self::is_premium_add_on_active() ) { ?>
 				<span class="sh-PageHeader-headerBtn sh-PageHeader-headerBtn--premiumActive">
 					<span class="dashicons dashicons-star-filled"></span>
@@ -1213,7 +1372,12 @@ class Helpers {
 		 *
 		 * @param bool $allow Whether the current user is allowed to clear the log.
 		*/
-		return apply_filters( 'simple_history/user_can_clear_log', true );
+		// Defaults to the settings capability rather than to true. Clearing
+		// truncates the entire events and contexts tables, i.e. destroys the
+		// audit trail, so it must not be authorized by nonce possession alone.
+		// The filter can still open it up or lock it down further.
+		// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Dynamic capability from self::get_view_settings_capability().
+		return apply_filters( 'simple_history/user_can_clear_log', current_user_can( self::get_view_settings_capability() ) );
 	}
 
 	/**
@@ -1330,6 +1494,151 @@ class Helpers {
 		$view_history_capability = apply_filters( 'simple_history/view_history_capability', $view_history_capability );
 
 		return $view_history_capability;
+	}
+
+	/**
+	 * Whether the current user may view the history.
+	 *
+	 * Checks the view history capability and Stealth Mode. Use this instead of
+	 * current_user_can( get_view_history_capability() ) wherever history or a
+	 * link to it is shown, so Stealth Mode hides it too.
+	 *
+	 * @since 5.36.0
+	 * @return bool
+	 */
+	public static function current_user_can_view_history() {
+		// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Capability is filterable, defaults to 'edit_pages'.
+		if ( ! current_user_can( self::get_view_history_capability() ) ) {
+			return false;
+		}
+
+		return Stealth_Mode::is_gui_visible_to_user();
+	}
+
+	/**
+	 * Whether the current user may look up another user's identifying details.
+	 *
+	 * Scoped to lookups that answer an arbitrary user id — the user card. That
+	 * endpoint could be walked from id 1 upwards to collect the login, email
+	 * and roles of every account on the site, including users who never appear
+	 * in the log, which is why it needs a capability of its own.
+	 *
+	 * Deliberately not applied to the initiator shown beside each event. That
+	 * is the person who performed an event the reader is already allowed to
+	 * see, so it is context for visible activity rather than a directory, and
+	 * it is what makes two people sharing a display name tellable apart.
+	 *
+	 * Defaults to "list_users", which is what WordPress itself requires to see
+	 * another user's email, and which editors do not hold.
+	 *
+	 * @since 5.30.0
+	 * @return bool
+	 */
+	public static function current_user_can_view_user_pii() {
+		/**
+		 * Filters whether the current user may see other users' login, email and roles.
+		 *
+		 * @since 5.30.0
+		 *
+		 * @param bool $can_view Defaults to current_user_can( 'list_users' ).
+		 */
+		return apply_filters( 'simple_history/user_can_view_user_pii', current_user_can( 'list_users' ) );
+	}
+
+	/**
+	 * Return the capability required to see IP addresses in the log.
+	 *
+	 * Reading the log only takes get_view_history_capability(), which is
+	 * "edit_pages" — an Editor, and on multi-author sites often a freelancer or
+	 * contractor. IP addresses are personal data that a content role rarely
+	 * needs, so they get a capability of their own.
+	 *
+	 * Not to be confused with the 'simple_history/row_header_output/display_ip_address'
+	 * filter. That one decides whether an IP is interesting for a kind of event;
+	 * this one decides whether the reader may see it at all.
+	 *
+	 * @since 5.35.0
+	 * @return string Capability. Default "manage_options".
+	 */
+	public static function get_view_ip_address_capability() {
+		/**
+		 * Filters the capability required to see IP addresses in the log.
+		 *
+		 * @example Let Editors see IP addresses again.
+		 *
+		 * ```php
+		 * add_filter(
+		 *     'simple_history/view_ip_address_capability',
+		 *     function () {
+		 *         return 'edit_pages';
+		 *     }
+		 * );
+		 * ```
+		 *
+		 * @since 5.35.0
+		 *
+		 * @param string $capability Capability. Default "manage_options".
+		 */
+		return apply_filters( 'simple_history/view_ip_address_capability', 'manage_options' );
+	}
+
+	/**
+	 * Whether the current user may see IP addresses in the log.
+	 *
+	 * WP-CLI always may: anyone who can run commands on the server can read the
+	 * database directly, and the CLI commands already bypass the logger read
+	 * capabilities for the same reason.
+	 *
+	 * @since 5.35.0
+	 * @return bool
+	 */
+	public static function current_user_can_view_ip_addresses() {
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Dynamic capability from Helpers::get_view_ip_address_capability(), filterable.
+		$can_view = current_user_can( self::get_view_ip_address_capability() );
+
+		/**
+		 * Filter whether the current request may see IP addresses.
+		 *
+		 * For requests that are authorized some other way than a logged in
+		 * user, like the RSS feed with a valid secret.
+		 *
+		 * @since 5.35.0
+		 *
+		 * @param bool $can_view Whether the current user has the capability.
+		 */
+		return (bool) apply_filters( 'simple_history/current_user_can_view_ip_addresses', $can_view );
+	}
+
+	/**
+	 * Remove IP addresses from an event context unless the current user may see them.
+	 *
+	 * The one place every output path goes through — REST, the row header,
+	 * export — so the next output path inherits the gate instead of having to
+	 * remember it. See is_ip_address_context_key() for the keys removed.
+	 *
+	 * @since 5.35.0
+	 *
+	 * @param array<string,mixed> $context Event context.
+	 * @return array<string,mixed> Context, without IP address keys if the user may not see them.
+	 */
+	public static function filter_ip_addresses_for_current_user( $context ) {
+		if ( ! is_array( $context ) || self::current_user_can_view_ip_addresses() ) {
+			return $context;
+		}
+
+		foreach ( array_keys( $context ) as $key ) {
+			if ( ! self::is_ip_address_context_key( (string) $key ) ) {
+				continue;
+			}
+
+			unset( $context[ $key ] );
+		}
+
+		return $context;
 	}
 
 	/**
@@ -1546,6 +1855,158 @@ class Helpers {
 	}
 
 	/**
+	 * Value stored in place of something that looks sensitive.
+	 */
+	const MASKED_VALUE = '<removed by Simple History>';
+
+	/**
+	 * Field name fragments that mark a value as sensitive.
+	 *
+	 * Shared by every masking path — Detective Mode request data, the query
+	 * string in REQUEST_URI, command line arguments, and the referer stored on
+	 * every event — so a name only has to be added once.
+	 *
+	 * Needles are deliberately specific rather than short. "auth" would match
+	 * "author" and "post_author", and a bare "cc" would match "account" —
+	 * masking those loses ordinary debugging data for no security gain, which
+	 * is how the feature stops being useful. A bare "key" is left out for the
+	 * same reason, since it matches "keywords".
+	 *
+	 * The key bearing names are enumerated rather than matched as "_key",
+	 * which looks tempting because it skips "keywords" and "monkey". It also
+	 * swallows "meta_key", "cache_key" and "option_key", and Detective Mode
+	 * captures raw request data from every admin screen, core's custom fields
+	 * box included.
+	 *
+	 * @since 5.31.0
+	 *
+	 * @return array<string> Lowercase substrings.
+	 */
+	public static function get_sensitive_field_names() {
+		$field_names = [
+			'pass',
+			'pwd',
+			'token',
+			'secret',
+			'authoriz',
+			'api_key',
+			'apikey',
+			'private_key',
+			'privatekey',
+			'access_key',
+			'consumer_key',
+			'license_key',
+			'oauth',
+			'credential',
+			'bearer',
+			'session',
+			'card',
+			'cc_num',
+			'ccnum',
+			'credit',
+			'cvv',
+			'cvc',
+		];
+
+		/**
+		 * Filters the field name fragments that are masked before being stored.
+		 *
+		 * Matching is a case-insensitive substring test against the field name,
+		 * so "token" also covers "api_token" and "refresh_token".
+		 *
+		 * Named after Detective Mode because that is where masking started, but
+		 * it governs the always-on referer masking too. The name is kept as it
+		 * is so existing callbacks keep working.
+		 *
+		 * @since 5.30.0
+		 *
+		 * @param array<string> $field_names Lowercase substrings.
+		 */
+		return apply_filters( 'simple_history/detective_mode/sensitive_field_names', $field_names );
+	}
+
+	/**
+	 * Whether a field name looks like it holds something secret.
+	 *
+	 * @since 5.31.0
+	 *
+	 * @param string             $field_name Field name.
+	 * @param array<string>|null $needles    Lowercase substrings. Resolved from the filter when null.
+	 * @return bool
+	 */
+	public static function is_sensitive_field_name( $field_name, $needles = null ) {
+		if ( $needles === null ) {
+			$needles = self::get_sensitive_field_names();
+		}
+
+		$field_name = strtolower( (string) $field_name );
+
+		foreach ( $needles as $needle ) {
+			if ( str_contains( $field_name, $needle ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Mask sensitive values inside a URL or query string.
+	 *
+	 * Operates on the query part only, so the path stays readable.
+	 *
+	 * @since 5.31.0
+	 *
+	 * A string with no "?" in it is returned untouched, so pass a full URL
+	 * rather than a bare query string.
+	 *
+	 * @param string             $url_or_query URL, e.g. "/wp-admin/admin.php?a=1&token=x".
+	 * @param array<string>|null $needles      Lowercase substrings. Resolved from the filter when null.
+	 * @return string Same string with sensitive values replaced.
+	 */
+	public static function mask_sensitive_query_string( $url_or_query, $needles = null ) {
+		$url_or_query = (string) $url_or_query;
+
+		$query_start = strpos( $url_or_query, '?' );
+
+		if ( $query_start === false ) {
+			return $url_or_query;
+		}
+
+		// Resolved after the early return, not before: this runs for every
+		// logged event, and a referer with no query string should not pay for
+		// a filter dispatch it cannot use.
+		if ( $needles === null ) {
+			$needles = self::get_sensitive_field_names();
+		}
+
+		$path  = substr( $url_or_query, 0, $query_start + 1 );
+		$query = substr( $url_or_query, $query_start + 1 );
+
+		$masked_pairs = [];
+
+		foreach ( explode( '&', $query ) as $pair ) {
+			if ( $pair === '' ) {
+				continue;
+			}
+
+			$parts = explode( '=', $pair, 2 );
+
+			// A bare flag with no value has nothing to mask.
+			if ( count( $parts ) < 2 ) {
+				$masked_pairs[] = $pair;
+				continue;
+			}
+
+			$masked_pairs[] = self::is_sensitive_field_name( urldecode( $parts[0] ), $needles )
+				? $parts[0] . '=' . self::MASKED_VALUE
+				: $pair;
+		}
+
+		return $path . implode( '&', $masked_pairs );
+	}
+
+	/**
 	 * Returns true if Experimental Features is active.
 	 *
 	 * Default is false.
@@ -1556,6 +2017,22 @@ class Helpers {
 		return (bool) apply_filters(
 			'simple_history/experimental_features_enabled',
 			get_option( 'simple_history_experimental_features_enabled', 0 )
+		);
+	}
+
+	/**
+	 * Returns true if event reactions are enabled.
+	 *
+	 * Enabled by default; can be turned off in Settings → General. The reaction
+	 * button is shown discreetly on hover, so it is unobtrusive even on
+	 * single-user sites.
+	 *
+	 * @return bool
+	 */
+	public static function reactions_are_enabled() {
+		return (bool) apply_filters(
+			'simple_history/reactions_enabled',
+			get_option( 'simple_history_reactions_enabled', '1' )
 		);
 	}
 
@@ -1604,6 +2081,89 @@ class Helpers {
 		} catch ( \Exception $e ) {
 			return '';
 		}
+	}
+
+	/**
+	 * Get the changed parts of a stored JSON diff (from jfcherng/php-diff JsonHtml renderer).
+	 *
+	 * The diff only has the changed lines, not the whole texts, so this is
+	 * what can be said about the change as data: one entry per run of changed
+	 * lines, or per line when as many lines replace them, with the old and new
+	 * lines as plain text. Unchanged context lines are left out. An added run
+	 * has no prev_value, a removed run no new_value.
+	 *
+	 * There is no line number: the diff is made from the texts with blank
+	 * lines removed (normalize_whitespace()), so its offsets don't match the
+	 * lines of the post.
+	 *
+	 * @param string $json_diff_string JSON-encoded diff array.
+	 *
+	 * @return array<int, array{prev_value?: string, new_value?: string}>
+	 */
+	public static function get_json_diff_changes( $json_diff_string ) {
+		$hunks = json_decode( (string) $json_diff_string, true );
+
+		if ( ! is_array( $hunks ) ) {
+			return [];
+		}
+
+		// The renderer marks changed words with <ins>/<del> and escapes the text itself,
+		// so tags are markup and entities are text.
+		$to_text = function ( $lines ) {
+			if ( ! is_array( $lines ) || $lines === [] ) {
+				return '';
+			}
+
+			$text = implode( "\n", array_map( 'strval', $lines ) );
+
+			return html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		};
+
+		$changes = [];
+
+		foreach ( $hunks as $hunk ) {
+			if ( ! is_array( $hunk ) ) {
+				continue;
+			}
+
+			foreach ( $hunk as $block ) {
+				if ( ! is_array( $block ) || ( $block['tag'] ?? 'eq' ) === 'eq' ) {
+					continue;
+				}
+
+				$old_lines = is_array( $block['old']['lines'] ?? null ) ? array_values( $block['old']['lines'] ) : [];
+				$new_lines = is_array( $block['new']['lines'] ?? null ) ? array_values( $block['new']['lines'] ) : [];
+
+				// As many new lines as old: line by line, so each old line
+				// is shown next to the line that replaced it.
+				$pairs = count( $old_lines ) === count( $new_lines )
+					? array_map( null, array_chunk( $old_lines, 1 ), array_chunk( $new_lines, 1 ) )
+					: [ [ $old_lines, $new_lines ] ];
+
+				foreach ( $pairs as list( $old_part, $new_part ) ) {
+					$prev = $to_text( $old_part );
+					$new  = $to_text( $new_part );
+
+					if ( $prev === '' && $new === '' ) {
+						continue;
+					}
+
+					$change = [];
+
+					if ( $prev !== '' ) {
+						$change['prev_value'] = $prev;
+					}
+
+					if ( $new !== '' ) {
+						$change['new_value'] = $new;
+					}
+
+					$changes[] = $change;
+				}
+			}
+		}
+
+		return $changes;
 	}
 
 	/**
@@ -1851,6 +2411,135 @@ class Helpers {
 	}
 
 	/**
+	 * Find the plugin whose code is running, from the call stack.
+	 *
+	 * Walks the backtrace from the innermost frame outwards and returns the
+	 * first frame that is in a regular or must-use plugin, skipping Simple
+	 * History's own files. Call it from a hook that fires while something is
+	 * being changed, e.g. `update_option_{$option}`, to tell which plugin made
+	 * the change. The caller is gone once the hook has returned.
+	 *
+	 * @param array|null $backtrace Backtrace to inspect, innermost frame first. Defaults to the current one.
+	 * @return array{slug: string, type: string, file: string}|null Plugin folder (or file name without .php),
+	 *     "plugin" or "mu-plugin", and the frame's file relative to that plugin directory.
+	 *     Null when no plugin is on the stack, i.e. WordPress core or a theme made the call.
+	 */
+	public static function get_calling_plugin( $backtrace = null ) {
+		if ( $backtrace === null ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Attributes a change to a plugin, not debug output.
+			$backtrace = debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS );
+		}
+
+		$plugin_dirs = [
+			'mu-plugin' => trailingslashit( wp_normalize_path( WPMU_PLUGIN_DIR ) ),
+			'plugin'    => trailingslashit( wp_normalize_path( WP_PLUGIN_DIR ) ),
+		];
+
+		// Based on __FILE__, so this is the real path even when the plugin is symlinked.
+		$own_dir = trailingslashit( wp_normalize_path( SIMPLE_HISTORY_PATH ) );
+
+		foreach ( $backtrace as $frame ) {
+			if ( empty( $frame['file'] ) || ! is_string( $frame['file'] ) ) {
+				continue;
+			}
+
+			$file = wp_normalize_path( $frame['file'] );
+
+			if ( strpos( $file, $own_dir ) === 0 ) {
+				continue;
+			}
+
+			$file = self::get_plugin_path_from_real_path( $file );
+
+			foreach ( $plugin_dirs as $type => $dir ) {
+				if ( strpos( $file, $dir ) !== 0 ) {
+					continue;
+				}
+
+				$relative = substr( $file, strlen( $dir ) );
+				$segments = explode( '/', $relative );
+
+				return [
+					'slug' => preg_replace( '/\.php$/', '', $segments[0] ),
+					'type' => $type,
+					'file' => $relative,
+				];
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Get the display name of a plugin found by get_calling_plugin().
+	 *
+	 * Reads the plugin header, so call it only when the name is needed.
+	 *
+	 * @param array{slug: string, type: string, file: string} $plugin Return value of get_calling_plugin().
+	 * @return string Plugin name, or the slug when there is no readable header.
+	 */
+	public static function get_calling_plugin_name( $plugin ) {
+		$base_dir = $plugin['type'] === 'mu-plugin' ? WPMU_PLUGIN_DIR : WP_PLUGIN_DIR;
+		$base_dir = trailingslashit( wp_normalize_path( $base_dir ) );
+
+		if ( strpos( $plugin['file'], '/' ) === false ) {
+			// Single-file plugin: the frame's file is the plugin file.
+			$candidates = [ $base_dir . $plugin['file'] ];
+		} else {
+			// Plugin folder: the header is in one of its top-level PHP files,
+			// usually the one named after the folder.
+			$folder     = $base_dir . $plugin['slug'];
+			$candidates = array_merge( [ $folder . '/' . $plugin['slug'] . '.php' ], (array) glob( $folder . '/*.php' ) );
+		}
+
+		if ( ! function_exists( 'get_plugin_data' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		foreach ( array_unique( $candidates ) as $candidate ) {
+			if ( ! is_string( $candidate ) || ! is_file( $candidate ) ) {
+				continue;
+			}
+
+			$plugin_data = get_plugin_data( $candidate, false, false );
+
+			if ( ! empty( $plugin_data['Name'] ) ) {
+				return $plugin_data['Name'];
+			}
+		}
+
+		return $plugin['slug'];
+	}
+
+	/**
+	 * Map a file's real path back to its path under the plugins directory.
+	 *
+	 * PHP reports real paths in backtraces, so a symlinked plugin's files do not
+	 * start with WP_PLUGIN_DIR. WordPress records each symlinked plugin's real
+	 * path in the `$wp_plugin_paths` global, the same map plugin_basename() uses.
+	 *
+	 * @param string $file Normalized file path.
+	 * @return string Path under the plugins directory, or $file unchanged.
+	 */
+	private static function get_plugin_path_from_real_path( $file ) {
+		global $wp_plugin_paths;
+
+		if ( empty( $wp_plugin_paths ) || ! is_array( $wp_plugin_paths ) ) {
+			return $file;
+		}
+
+		foreach ( $wp_plugin_paths as $plugin_path => $real_path ) {
+			$real_path = trailingslashit( $real_path );
+
+			if ( strpos( $file, $real_path ) === 0 ) {
+				return trailingslashit( $plugin_path ) . substr( $file, strlen( $real_path ) );
+			}
+		}
+
+		return $file;
+	}
+
+	/**
 	 * Check if the current request is a REST API request.
 	 *
 	 * Checks REST_REQUEST (WordPress core) and REST_API_REQUEST (a
@@ -2067,12 +2756,16 @@ class Helpers {
 	 * @return string CSV field with escaped characters.
 	 */
 	public static function esc_csv_field( $field ) {
-		// Bail if not string.
+		// Bail if not string. Note that this turns any non-string into an empty cell,
+		// which is what we want for null. All callers pass DB strings or null.
 		if ( ! is_string( $field ) ) {
 			return '';
 		}
 
-		$active_content_triggers = array( '=', '+', '-', '@' );
+		// Tab and carriage return are on the OWASP list alongside the four operators,
+		// because some spreadsheet applications trim leading whitespace before deciding
+		// whether the cell is a formula.
+		$active_content_triggers = array( '=', '+', '-', '@', "\t", "\r" );
 
 		if ( in_array( substr( $field, 0, 1 ), $active_content_triggers, true ) ) {
 			$field = "'" . $field;
@@ -2234,6 +2927,9 @@ class Helpers {
 	 *     Optional. Filter arguments.
 	 *
 	 *     @type string $date         Date filter. E.g. 'allDates', 'lastdays:30', 'month:2025-04'.
+	 *                                Use 'customRange' together with $from and $to for exact days.
+	 *     @type string $from         Start date as 'Y-m-d'. Only used with $date set to 'customRange'.
+	 *     @type string $to           End date as 'Y-m-d'. Only used with $date set to 'customRange'.
 	 *     @type string $context      Context filter. E.g. 'post_id:123'.
 	 *     @type bool   $show_filters Whether to expand the filter panel. Default false.
 	 *     @type array  $messages     Array of message filter objects, each with 'value' and 'search_options' keys.
@@ -2246,6 +2942,14 @@ class Helpers {
 
 		if ( ! empty( $args['date'] ) ) {
 			$query_args['date'] = $args['date'];
+		}
+
+		if ( ! empty( $args['from'] ) ) {
+			$query_args['from'] = $args['from'];
+		}
+
+		if ( ! empty( $args['to'] ) ) {
+			$query_args['to'] = $args['to'];
 		}
 
 		if ( ! empty( $args['context'] ) ) {
@@ -2264,6 +2968,64 @@ class Helpers {
 		}
 
 		return $url;
+	}
+
+	/**
+	 * Get a URL to the history page filtered to one post's events.
+	 *
+	 * Defaults to every posts and pages event for that post, over all time —
+	 * what the History column and the post row action link to. Callers that
+	 * count a narrower set of events pass their own search options and date
+	 * range, so the page they open agrees with the number they showed.
+	 *
+	 * @param int   $post_id The post ID to filter by.
+	 * @param array $args {
+	 *     Optional. Overrides for the default filters.
+	 *
+	 *     @type string $date           Date filter. Default 'allDates'.
+	 *     @type string $from           Start date as 'Y-m-d'. Only used with $date set to 'customRange'.
+	 *     @type string $to             End date as 'Y-m-d'. Only used with $date set to 'customRange'.
+	 *     @type bool   $show_filters   Whether to expand the filter panel. Default true.
+	 *     @type string $label          Display label for the message filter chip.
+	 *     @type array  $search_options "LoggerSlug:message_key" entries to filter on.
+	 * }
+	 * @return string Full admin URL with all filter parameters.
+	 */
+	public static function get_post_history_url( $post_id, $args = array() ) {
+		$args = wp_parse_args(
+			$args,
+			array(
+				'date'           => 'allDates',
+				'from'           => '',
+				'to'             => '',
+				'show_filters'   => true,
+				// Display-only label; the frontend filters on search_options.
+				'label'          => _x( 'All posts & pages activity', 'Post logger: search', 'simple-history' ),
+				'search_options' => array(
+					'SimplePostLogger:post_created',
+					'SimplePostLogger:post_updated',
+					'SimplePostLogger:post_trashed',
+					'SimplePostLogger:post_deleted',
+					'SimplePostLogger:post_restored',
+				),
+			)
+		);
+
+		return self::get_filtered_history_url(
+			array(
+				'context'      => 'post_id:' . $post_id,
+				'date'         => $args['date'],
+				'from'         => $args['from'],
+				'to'           => $args['to'],
+				'show_filters' => $args['show_filters'],
+				'messages'     => array(
+					array(
+						'value'          => $args['label'],
+						'search_options' => $args['search_options'],
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -2457,7 +3219,11 @@ class Helpers {
 	 *     @type string       $search     Search text to filter containing words.
 	 *     @type array        $loglevels  Array of log level filters.
 	 *     @type array        $messages   Array of message type filters.
-	 *     @type array        $initiators Array of initiator filters.
+	 *     @type array        $initiators Array of initiator objects, each with all three keys
+	 *                                     'value' (label), 'initiator_key' (slug such as
+	 *                                     'wp_cli') and 'search_options' (array with the label).
+	 *                                     The events page drops the whole filter if any
+	 *                                     object lacks 'value' or 'search_options'.
 	 *     @type string       $context    Context filter string.
 	 * }
 	 * @return string The filtered events log URL (must be escaped with esc_url() before output).
@@ -2520,14 +3286,16 @@ class Helpers {
 			$query_args['date'] = $args['date'];
 		}
 
+		// Parameter names and formats below must match what the events page
+		// reads in src/components/EventsGui.jsx (issue 388).
 		// Handle search filter.
 		if ( ! empty( $args['search'] ) ) {
-			$query_args['search'] = $args['search'];
+			$query_args['q'] = $args['search'];
 		}
 
-		// Handle log levels filter.
+		// Handle log levels filter. Comma-separated, like "info,warning".
 		if ( ! empty( $args['loglevels'] ) && is_array( $args['loglevels'] ) ) {
-			$query_args['loglevels'] = wp_json_encode( $args['loglevels'] );
+			$query_args['levels'] = implode( ',', $args['loglevels'] );
 		}
 
 		// Handle message types filter.
@@ -2535,9 +3303,9 @@ class Helpers {
 			$query_args['messages'] = wp_json_encode( $args['messages'] );
 		}
 
-		// Handle initiators filter.
+		// Handle initiators filter. Same object shape as exclude_initiators.
 		if ( ! empty( $args['initiators'] ) && is_array( $args['initiators'] ) ) {
-			$query_args['initiators'] = wp_json_encode( $args['initiators'] );
+			$query_args['initiator'] = wp_json_encode( $args['initiators'] );
 		}
 
 		// Handle context filter.
@@ -2551,11 +3319,11 @@ class Helpers {
 		}
 
 		if ( ! empty( $args['exclude_loglevels'] ) && is_array( $args['exclude_loglevels'] ) ) {
-			$query_args['exclude-levels'] = wp_json_encode( $args['exclude_loglevels'] );
+			$query_args['exclude-levels'] = implode( ',', $args['exclude_loglevels'] );
 		}
 
 		if ( ! empty( $args['exclude_loggers'] ) && is_array( $args['exclude_loggers'] ) ) {
-			$query_args['exclude-loggers'] = wp_json_encode( $args['exclude_loggers'] );
+			$query_args['exclude-loggers'] = implode( ',', $args['exclude_loggers'] );
 		}
 
 		if ( ! empty( $args['exclude_messages'] ) && is_array( $args['exclude_messages'] ) ) {
@@ -2653,10 +3421,13 @@ class Helpers {
 	 * and truncates to a reasonable length. Useful for cleaning up
 	 * error messages that may contain HTML (like WordPress database errors).
 	 *
+	 * Tags are stripped before entities are decoded, so the result can contain
+	 * "<" and other markup characters. Escape it before putting it in HTML.
+	 *
 	 * @since 5.6.0
 	 * @param string $message    The raw error message.
 	 * @param int    $max_length Maximum length before truncation. Default 500.
-	 * @return string The sanitized error message.
+	 * @return string The sanitized error message, as plain text that is not safe for HTML output.
 	 */
 	public static function sanitize_error_message( $message, $max_length = 500 ) {
 		// Strip HTML tags.
@@ -2680,6 +3451,17 @@ class Helpers {
 	}
 
 	/**
+	 * Most roles of one user that are stored with an event.
+	 *
+	 * The first role goes in `_user_role`, the rest in `_user_role_2`,
+	 * `_user_role_3` and so on. Users rarely have more than two or three
+	 * (a site role plus a bbPress forum role, or a GiveWP subscriber role).
+	 *
+	 * @since 5.37.0
+	 */
+	const MAX_STORED_USER_ROLES = 10;
+
+	/**
 	 * Get the primary role of a user.
 	 *
 	 * WordPress allows multiple roles per user. This function returns
@@ -2690,6 +3472,22 @@ class Helpers {
 	 * @return string The primary role slug, or empty string if no valid role found.
 	 */
 	public static function get_user_primary_role( $user = null ) {
+		$roles = self::get_user_valid_roles( $user );
+
+		return $roles[0] ?? '';
+	}
+
+	/**
+	 * Get all registered roles of a user, in the order WordPress has them.
+	 *
+	 * That order is the order the roles were added to the user, so the first
+	 * one is the role the user got first, usually their site role.
+	 *
+	 * @since 5.37.0
+	 * @param int|\WP_User|null $user User ID, WP_User object, or null for current user.
+	 * @return array<int,string> Role slugs, exactly as WordPress stores them.
+	 */
+	public static function get_user_valid_roles( $user = null ) {
 		if ( $user === null ) {
 			$user = wp_get_current_user();
 		} elseif ( is_numeric( $user ) ) {
@@ -2697,7 +3495,7 @@ class Helpers {
 		}
 
 		if ( ! $user instanceof \WP_User || empty( $user->roles ) ) {
-			return '';
+			return [];
 		}
 
 		// Validate roles against registered roles (as done in user-edit.php).
@@ -2707,8 +3505,52 @@ class Helpers {
 			array_keys( (array) $wp_roles->roles )
 		);
 
-		$primary_role = array_shift( $valid_roles );
-		return $primary_role !== null ? (string) $primary_role : '';
+		return array_values( array_unique( array_map( 'strval', $valid_roles ) ) );
+	}
+
+	/**
+	 * Context keys that hold the roles of the user behind an event.
+	 *
+	 * `_user_role` is the first role, then `_user_role_2` up to
+	 * `_user_role_{MAX_STORED_USER_ROLES}`. The role filter, the privacy
+	 * eraser and the logger all use this list, so they cannot drift apart.
+	 *
+	 * @since 5.37.0
+	 * @return array<int,string>
+	 */
+	public static function get_user_role_context_keys() {
+		$keys = [ '_user_role' ];
+
+		for ( $i = 2; $i <= self::MAX_STORED_USER_ROLES; $i++ ) {
+			$keys[] = '_user_role_' . $i;
+		}
+
+		return $keys;
+	}
+
+	/**
+	 * Roles of a user as event context: `_user_role` => first role,
+	 * `_user_role_2` => second role, and so on.
+	 *
+	 * One key per role, not a list in one value: role slugs can contain any
+	 * character, commas and spaces included, so no separator is safe, and
+	 * each value can be compared whole.
+	 *
+	 * @since 5.37.0
+	 * @param int|\WP_User|null $user User ID, WP_User object, or null for current user.
+	 * @return array<string,string> Empty if the user has no registered role.
+	 */
+	public static function get_user_role_context( $user = null ) {
+		$roles = array_slice( self::get_user_valid_roles( $user ), 0, self::MAX_STORED_USER_ROLES );
+		$keys  = self::get_user_role_context_keys();
+
+		$context = [];
+
+		foreach ( $roles as $index => $role ) {
+			$context[ $keys[ $index ] ] = $role;
+		}
+
+		return $context;
 	}
 
 	/**

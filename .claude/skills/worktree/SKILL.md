@@ -2,12 +2,113 @@
 name: worktree
 description: Creates an isolated git worktree with its own WordPress test environment. Use when working on multi-day features or risky changes needing parallel testing.
 allowed-tools: Bash, Read, Write, Edit, Glob
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 # Worktree Workflow
 
 Use git worktrees for issues that require extended development (multiple days, risky changes, or parallel feature work). Each worktree gets its own branch, dependencies, and a WordPress test site.
+
+## Quick Path: scripts/parallel-dev.sh
+
+For the common case (worktree + Playground instance per issue), use the helper script instead of the manual steps below:
+
+```bash
+# Create worktree, npm install + build, start Playground on a free port (9400+).
+# With Valet's .test resolution available (/etc/resolver/test), the instance
+# gets a named canonical URL like http://issue-42-some-feature.test:9400
+# (WP_HOME/WP_SITEURL set via blueprint — avoids 127.0.0.1 redirects and
+# Site Editor CORS issues). Falls back to http://localhost:<port> otherwise.
+scripts/parallel-dev.sh up issue-42-some-feature
+
+# Premium is mounted + activated by default (add-ons main checkout, or
+# $SH_PREMIUM_DIR). Opt out, or point at a premium worktree:
+scripts/parallel-dev.sh up issue-42-some-feature --no-premium
+scripts/parallel-dev.sh up issue-42-premium-thing --premium=/path/to/premium-worktree
+
+# Overview of all worktrees: port, URL, running?, dirty?
+scripts/parallel-dev.sh status
+
+# Stop the instance / stop and remove the worktree (refuses if dirty)
+scripts/parallel-dev.sh down issue-42-some-feature
+scripts/parallel-dev.sh down issue-42-some-feature --remove
+
+# Tail the Playground server log
+scripts/parallel-dev.sh logs issue-42-some-feature
+```
+
+Per-instance state lives inside the worktree as `.playground.json` / `.playground.log` / `.playground-blueprint.json` (all gitignored).
+
+### REST API access (Basic auth)
+
+Instances started by `parallel-dev.sh` get a fixed application password (provisioned through the core API by a blueprint `runPHP` step), and a mounted mu-plugin (`scripts/playground-mu-plugins/sh-allow-basic-auth.php`) lets REST and Basic-auth requests through Playground's auto-login redirect — so plain `curl -u` works. Read the credentials from `.playground.json` (`app_user` / `app_password`) rather than hardcoding them:
+
+```bash
+URL=$(jq -r .url .playground.json)
+curl -u "$(jq -r '.app_user + ":" + .app_password' .playground.json)" \
+  "$URL/wp-json/simple-history/v1/events?per_page=5"
+```
+
+Caveats:
+
+-   Instances started before this feature existed, and worktrees set up via the manual steps below, have no app password. If `jq -r .app_password .playground.json` returns `null`, restart with `down` + `up`.
+-   The script sets `WP_ENVIRONMENT_TYPE=local` (app passwords are unavailable over plain HTTP otherwise) unless a custom `--blueprint` defines its own environment type — so environment-gated behavior differs from a default production site.
+-   Don't authenticate REST calls with the WP auth cookies — cookie auth without a nonce makes REST return 401.
+
+For wp-admin HTML (non-REST), the first request auto-logs in and sets cookies — use a curl cookie jar:
+
+```bash
+jar=$(mktemp)
+curl -s -c "$jar" -o /dev/null "$URL/"
+curl -s -b "$jar" "$URL/wp-admin/admin.php?page=simple_history_admin_menu_page"
+```
+
+Run Playwright against an instance from inside its worktree — read the URL from the state file, since the instance's canonical URL may be the named `.test` one and `localhost` would get canonical-redirected cross-origin:
+
+```bash
+PLAYWRIGHT_BASE_URL=$(jq -r .url .playground.json) WP_ADMIN_USER=admin WP_ADMIN_PASSWORD=password \
+  npx playwright test tests/playwright/<spec>.spec.js
+```
+
+The manual steps below remain useful for special setups (custom blueprints).
+
+### Adding a test plugin to the instance
+
+To reproduce what another plugin does (e.g. change roles from `init`), add it with a custom blueprint rather than editing the mounted dirs. Copy the generated `.playground-blueprint.json`, append the steps, and restart with it (`parallel-dev.sh` strips and re-injects its own steps, so starting from the generated file is fine):
+
+```bash
+jq --rawfile php my-plugin.php '.steps += [
+  {"step":"mkdir","path":"/wordpress/wp-content/plugins/my-plugin"},
+  {"step":"writeFile","path":"/wordpress/wp-content/plugins/my-plugin/my-plugin.php","data":$php},
+  {"step":"activatePlugin","pluginPath":"my-plugin/my-plugin.php"}
+]' .playground-blueprint.json > /path/to/scratchpad/blueprint.json
+
+scripts/parallel-dev.sh down <slug>
+scripts/parallel-dev.sh up <slug> --blueprint=/path/to/scratchpad/blueprint.json
+```
+
+`writeFile` does not create parent directories; without the `mkdir` step the blueprint fails and the instance never starts (the error is only in `.playground.log`).
+
+REST calls authenticated with the application password have **no current user during `init`**. WordPress only accepts application passwords once `REST_REQUEST` is defined, which happens after `init`, and the REST server then clears the cached anonymous user (`class-wp-rest-server.php`). Code that runs on `init` sees a logged-out request even though the endpoint later runs as admin. Cookie-authenticated requests do have the user on `init`.
+
+## Checks and tests inside a worktree
+
+Worktrees live under `.claude/worktrees/<slug>/`, and several tools treat `.claude/` specially:
+
+-   **phpcs**: `phpcs.xml.dist` used to exclude `*/.claude/`, which matched the worktree's own absolute path, so phpcs inside a worktree silently checked **nothing** and reported success. Fixed in issue 331 (two exclude patterns: `.claude/` except `worktrees/` anywhere, plus `worktrees/` relative to the scanned root). If a worktree branches from a commit before that fix, phpcs there is still blind: a clean run in a few tens of milliseconds is the tell. Piping a file through stdin (`phpcs - < file.php`) works around it but reports bogus "PHP syntax error" lines on files that are fine.
+-   **phpstan**: works as usual (`./vendor/bin/phpstan analyse --memory-limit=2G`); its paths are relative.
+-   **Codeception (wpunit etc.)**: `docker compose run` from the worktree fails, because `compose.yaml` pins container names (`simple-history-database`) that the main checkout's stack already uses. Run against the main stack with `-p wordpress-simple-history` from the worktree dir, so `./` mounts the worktree's code. Two more mounts are needed: the worktree's `vendor` is a symlink to the main checkout's absolute host path, which the container can't follow, and `tests/plugins/` (gitignored) is empty in a worktree:
+
+    ```bash
+    M=/path/to/main/checkout
+    args=(-v "$M/vendor:/srv/vendor" -v "$M/vendor:/wordpress/wp-content/plugins/simple-history/vendor")
+    for p in akismet jetpack wp-crontrol duplicate-post redirection enable-media-replace user-switching simple-history-premium; do
+        args+=(-v "$M/tests/plugins/$p:/wordpress/wp-content/plugins/$p")
+    done
+    docker compose -p wordpress-simple-history run --rm "${args[@]}" php-cli vendor/bin/codecept run wpunit <TestName>
+    ```
+
+    Put this in a script file and run that. Claude Code's worktree isolation refuses inline commands that combine variables, loops and `docker`/`git`.
 
 ## When to Use Worktrees
 
@@ -29,70 +130,40 @@ EnterWorktree(name="issue-name-short")
 
 This creates a worktree at `.claude/worktrees/<name>` on branch `worktree-<name>`.
 
-### Step 2: Install dependencies
+### Step 2: Start Playground (mandatory — do this immediately)
+
+From the **main repo root** (not the worktree), run:
 
 ```bash
-npm install
+cd "$(git rev-parse --git-common-dir)/.."
+scripts/parallel-dev.sh up issue-name-short
 ```
 
-### Step 3: Build assets
+This handles `npm ci`, `npm run build`, port allocation, and Playground startup in one command. Once it finishes, read `.claude/worktrees/issue-name-short/.playground.json` to get the URL and report it to the user:
 
 ```bash
-npm run build
+jq -r .url .claude/worktrees/issue-name-short/.playground.json
 ```
 
-### Step 4: Start WordPress Playground CLI
+**Always report the URL immediately after worktree creation.** The user needs it to preview the feature without merging.
 
-First generate a blueprint from the template, replacing the worktree name:
+Premium is mounted and activated by default. Opt out if the issue is core-only:
 
 ```bash
-WORKTREE_NAME="<worktree-name>"
-MAIN_REPO="$(dirname "$(git rev-parse --git-common-dir)")"
-sed "s/WORKTREE_NAME/$WORKTREE_NAME/" "$MAIN_REPO/.claude/worktree-blueprint.json" > /tmp/wp-blueprint-$WORKTREE_NAME.json
+scripts/parallel-dev.sh up issue-name-short --no-premium
 ```
-
-Then start the server:
-
-```bash
-npx @wp-playground/cli@latest server \
-  --port=<unique-port> \
-  --mount=.:/wordpress/wp-content/plugins/simple-history \
-  --blueprint=/tmp/wp-blueprint-$WORKTREE_NAME.json &
-```
-
-The blueprint (`/.claude/worktree-blueprint.json`) automatically:
-
--   Sets `SIMPLE_HISTORY_DEV` constant (enables dev mode badges and tools)
--   Logs in as admin (sets WP auth cookies on first visit)
--   Activates the Simple History plugin
--   Enables experimental features
--   Sets the site title to the worktree name (visible in browser tab and wp-admin header)
 
 ### Multisite
 
-If the issue involves network/multisite functionality, ask the user if they want a multisite install. If yes, add an `enableMultisite` step to the generated blueprint before starting:
+If the issue involves network/multisite functionality, ask the user if they want a multisite install. If yes, add `--multisite`:
 
 ```bash
-# Add enableMultisite as the first step in the blueprint
-jq '.steps = [{"step": "enableMultisite"}] + .steps' /tmp/wp-blueprint-$WORKTREE_NAME.json > /tmp/wp-blueprint-$WORKTREE_NAME-tmp.json && mv /tmp/wp-blueprint-$WORKTREE_NAME-tmp.json /tmp/wp-blueprint-$WORKTREE_NAME.json
+scripts/parallel-dev.sh up issue-name-short --multisite
 ```
 
-**Port assignment:** Find the next available port automatically:
+You get a subdirectory network with two sites (`/` and `/site2/`), Simple History network-activated (Premium too when it is mounted), and Network Admin at `<url>/wp-admin/network/`. Pass the flag on every `up`; Playground rebuilds from the blueprint each start.
 
-```bash
-PORT=9400; while lsof -i :$PORT >/dev/null 2>&1; do PORT=$((PORT+1)); done; echo $PORT
-```
-
-Ports start at 9400 and increment for each active worktree.
-
-### Step 5: Report the URL
-
-Tell the user:
-
--   Worktree path
--   Branch name
--   WordPress test site URL (e.g., `http://localhost:9400`)
--   Login credentials (Playground auto-logs in with `--login`)
+Do **not** use Playground's `enableMultisite` blueprint step. It refuses any URL with a port ("WordPress multisites do not support custom ports"), and every parallel-dev URL has one. WordPress itself has allowed ports in multisite since 6.6; the flag replays what the step does after that outdated guard. Subdomain networks are not supported (wildcard DNS per slug, and impossible on the `localhost` fallback).
 
 ## Copying Uncommitted Changes
 

@@ -13,17 +13,18 @@ Add entries to the Simple History plugin's `readme.txt` changelog.
 1. Ask user for the change description (if not provided)
 2. Determine category: Added, Changed, Fixed, Deprecated, Removed, Security
 3. Add entry under `## Changelog` → `### Unreleased`
-4. Confirm with user
+4. If the entry names a feature not yet linked in this release, link it (see "Link features the first time they appear")
+5. Confirm with user
 
 ## Format
 
 ```
--   Fixed post creation via Gutenberg autosave not being logged. [#599](https://github.com/bonny/WordPress-Simple-History/issues/599)
+-   Fixed post creation via Gutenberg autosave not being logged.
 ```
 
 -   Start with `-   ` (hyphen + 3 spaces)
 -   Do NOT repeat the category verb — the heading already says Added/Changed/Fixed, so don't start entries with "Added...", "Fixed...", etc.
--   Link GitHub issue/PR if available
+-   Don't link issues: they are tracked privately in Obsidian, not on GitHub
 -   End with period
 
 ## Writing Guidelines
@@ -33,7 +34,7 @@ Changelogs are for **humans, not machines**. Write for both technical and non-te
 **Write for the user:**
 
 -   Explain what changed from the user's perspective, not what you did in the code
--   Provide context and scope: instead of "Optimized query" write "Improved performance on sites with large activity logs"
+-   Name the outcome, not the mechanism: instead of "Optimized query" write "Improved performance on sites with large activity logs" — but keep it to that one clause, not a paragraph of scope
 -   Replace jargon with clarity: avoid acronyms, internal class names, or hook names unless the audience is developers
 -   Be specific: "Fixed timezone handling in email reports" not "Bug fixes"
 -   Active voice: "Fixed X" not "X was fixed"
@@ -43,18 +44,47 @@ Changelogs are for **humans, not machines**. Write for both technical and non-te
 -   Never hide breaking changes, deprecations, or security fixes
 -   Be upfront about what changed and why — users trust changelogs that are transparent
 -   Include all notable user-facing changes; selective entries undermine credibility
--   Mark experimental features with the `🧪 **Experimental** —` prefix (see "Experimental features" section below)
+-   Mark experimental features with the `Experimental —` prefix (see "Experimental features" section below)
 
-**Keep it concise:**
+**Keep it concise — one line per entry:**
 
--   One bullet per change, one or two sentences max
--   Don't duplicate commit messages — curate and translate them into user-facing language
--   Group related small changes into a single entry rather than listing each separately
--   Omit internal refactors, code cleanup, and dev tooling changes unless they affect users
--   Omit new PHP/JS functions, helpers, or APIs — these are internal and not user-facing (e.g., don't list `Helpers::get_filtered_history_url()`)
--   Cut implementation detail. Filter names, fallback chains, caching strategy, byte limits, index prefix lengths — these belong in the PR description, not the changelog. Lead with the user-visible effect; stop before the "how it works" explanation
+The model is the [Claude Code changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md): one short line per change that states the new behavior and stops. Aim for a single sentence; add a short `—` clause only when the consequence isn't obvious from the change itself. The changelog is the index — the release-post link is where the full story lives.
 
-**Too long → tightened (real example):**
+-   One bullet, one change, one line. If an entry runs to two or three sentences, it's a release-post paragraph wearing a changelog costume — cut it down.
+-   Lead with the user-visible change. Stop there.
+-   Drop "Previously…" contrast clauses. "Now logged" already implies it wasn't before — don't narrate the old behavior.
+-   Cut inline examples, slug lists, and scope caveats (which events it does/doesn't fire on, edge cases, redaction rules, "existing installs unchanged"). A short location hint in parentheses is fine ("Tools → Export Personal Data"); a full enumeration is not.
+-   Push the detail to the release post. Anything a curious user might want but most won't read belongs behind the release post link, not in the bullet.
+-   Don't duplicate commit messages — curate and translate them into user-facing language.
+-   Group related small changes into a single entry rather than listing each separately.
+-   Omit internal refactors, code cleanup, and dev tooling changes unless they affect users.
+-   Omit new PHP/JS functions, helpers, or APIs — these are internal and not user-facing (e.g., don't list `Helpers::get_filtered_history_url()`).
+-   Cut implementation detail. Filter names, fallback chains, caching strategy, byte limits, index prefix lengths — these belong in the PR description, not the changelog.
+
+We borrow Claude Code's **brevity**, not its structure: it uses a flat list so every line starts with "Added/Fixed", while Simple History keeps category headings — so don't add the verb prefix here (see the "Do NOT repeat the category verb" rule above).
+
+**Too long → tightened (real examples):**
+
+These are all from the 5.29.0 changelog — each ran 2–3 sentences with "Previously…" clauses, enumerations, and scope caveats. Tightened to one line:
+
+```
+❌ Overview action links on user, plugin, post, and media events — "All users", "All plugins",
+   "All posts" / "All pages" / "All `<custom-post-type>`", "All media". Also shown on delete
+   events where the per-item link would dead-end. The "All users" link shows only on
+   user-management events (profile updated, user created, user deleted), not on login, logout,
+   failed-login, or session-destroy events.
+
+✅ Overview action links ("All users", "All plugins", "All posts", "All media") on user,
+   plugin, post, and media events.
+```
+
+```
+❌ Simple History's activity log is now included in WordPress's personal-data export
+   (Tools → Export Personal Data): the events a person performed are exported automatically.
+   Previously the activity log was left out of export requests entirely.
+
+✅ Activity log is now included in WordPress's personal-data export (Tools → Export Personal Data).
+```
 
 ```
 ❌ New installs now create the history tables with `$wpdb->get_charset_collate()` (matching
@@ -62,17 +92,12 @@ Changelogs are for **humans, not machines**. Write for both technical and non-te
    this means tables are created as `utf8mb4`, so they can store 4-byte UTF-8 characters
    like emoji in event context — previously a post title with an emoji could silently drop
    the entire context row, leaving log entries like `Updated ""` with no user attribution.
-   The contexts table's `key` index is now a 191-char prefix index so it stays under
-   InnoDB's 767-byte limit on older row formats. Existing installs are unchanged by this
-   release; a follow-up will add an opt-in conversion path for older tables.
 
-✅ New installs create history tables as `utf8mb4` (using `$wpdb->get_charset_collate()`),
-   so emoji and other 4-byte UTF-8 characters in event context are preserved instead of
-   silently dropping the entire context row. Existing installs are unchanged; an opt-in
-   conversion path for older tables will follow.
+✅ New installs create history tables as `utf8mb4`, so emoji and other 4-byte characters in
+   event context are preserved.
 ```
 
-What was cut: WP core history ("since 4.2"), the broken-log example (`Updated ""`), and the InnoDB 767-byte index reasoning. What was kept: the user-visible effect (emoji preserved, context not dropped) and the scope note (existing installs unchanged, follow-up coming).
+The pattern in every case: keep the user-visible change and a short location hint, cut the "Previously…" framing, the per-item enumerations, the edge-case scoping, and the mechanism. If a caveat genuinely matters to users (e.g. "existing installs unchanged"), it goes in the release post, not the bullet.
 
 **Don't write:**
 
@@ -94,17 +119,17 @@ Use these standard categories from [Keep a Changelog](https://keepachangelog.com
 
 ## Experimental features
 
-Features gated behind the experimental features setting use a consistent format that signals the gating _and_ invites curiosity.
+Features gated behind the experimental features setting use a consistent prefix that signals the gating without drawing extra attention.
 
 **Format:**
 
 ```
--   🧪 **Experimental** — Description of the feature, written like any other entry.
+-   Experimental — Description of the feature, written like any other entry.
 ```
 
 **Rules:**
 
--   Lead with `🧪 **Experimental** — ` (test-tube emoji + bold label + em-dash + space).
+-   Lead with `Experimental — ` (plain label + em-dash + space — no emoji, no bold).
 -   Don't add "Requires experimental features to be enabled" or trailing "(experimental)" — the prefix already says it.
 -   Place experimental entries at the **bottom** of their subsection (Added/Changed/Fixed/Security). Stable items first, experimental opt-ins after.
 -   If a feature also has a developer-facing filter or hook to toggle it, mention that in the body of the entry, not as boilerplate.
@@ -115,25 +140,84 @@ Features gated behind the experimental features setting use a consistent format 
 The Unreleased section starts with a one-line blockquote that explains what the marker means. This lives once at the top of Unreleased — don't duplicate it in older releases:
 
 ```
-> 🧪 **Experimental** entries are gated behind the experimental features setting (Settings → Simple History → Experimental). Enable it to try them, then share feedback so we know what to ship for everyone.
+> Experimental entries are gated behind the experimental features setting (Settings → Simple History → Experimental). Enable it to try them, then share feedback so we know what to ship for everyone.
 ```
 
 **Why this format:**
 
--   The 🧪 emoji reads as "try this, it's new" — a curiosity hook, not a warning.
--   Leading the line (rather than trailing) makes it scannable: a reader skimming the changelog can spot experimental items immediately.
--   Placing them last in each section means readers focused on stable shipping changes can stop scanning at the first 🧪.
--   The format matches the style already used for headings in the readme description (🔍 ✨ 🚀 💚).
+-   The plain `Experimental` prefix labels the entry without making it stand out — experimental opt-ins shouldn't compete with stable shipping changes for attention.
+-   Leading the line (rather than trailing) keeps it consistent and easy to spot when you're looking for it.
+-   Placing experimental items last in each section means readers focused on stable changes hit them only after the entries that apply to everyone.
 
 **Examples:**
 
 ```
-✅ 🧪 **Experimental** — Failed application password authentication on REST API and XML-RPC requests is now logged as a warning…
-✅ 🧪 **Experimental** — "History" column on post and page list tables showing recent activity at a glance.
+✅ Experimental — Failed application password authentication on REST API and XML-RPC requests is now logged as a warning…
+✅ Experimental — "History" column on post and page list tables showing recent activity at a glance.
 ❌ "History" column on post and page list tables… (experimental)            (trailing tag — old format)
-❌ "History" column on post and page list tables… Requires experimental features to be enabled.   (boilerplate phrase — superseded by the 🧪 prefix)
-❌ 🧪 History column…                                                        (missing **Experimental** label)
+❌ "History" column on post and page list tables… Requires experimental features to be enabled.   (boilerplate phrase — superseded by the prefix)
+❌ History column…                                                          (missing Experimental label)
 ```
+
+## Short names on the main Added entries
+
+Start the one to three most important **Added** entries of a release with a short bold name for the feature, a few words at most:
+
+```
+-   **Table view** for the event log. Sort and filter your events, save views and export them.
+-   **Splunk forwarding**: send events to the Splunk HTTP Event Collector.
+```
+
+The "What's new" card shown to lapsed Premium customers (issue 15) uses these names as its bullet labels, and only entries with a bold name count as highlights. Leave small additions and `Experimental —` entries without one. The bold renders fine on wordpress.org.
+
+## Link features the first time they appear
+
+Many readers only see the latest release, often in WordPress's "View version details" popup during an update. When an entry names a feature that has its own page on simple-history.com (Premium, weekly email, table view, log forwarding, …), link the first mention of it in that release so curious readers can find out more. This is for readers, not SEO: wordpress.org makes readme links `nofollow`.
+
+-   Link once per release: the first mention in that version's section, not again in later entries.
+-   Link to the page about the feature (`/features/…`, `/support/…`), not the pricing page. Use `/add-ons/premium/` only when the entry is about Premium in general.
+-   Only link pages that really cover the feature. Check the URL resolves (`curl -sIL`) and use the final URL after redirects.
+-   One or two links per release. More starts to read like an ad, and wordpress.org reviewers dislike promotional readmes.
+-   No links in Security or `Experimental —` entries. Experimental entries stay low-key, and most sites never see the feature.
+-   Never link inside a bold feature name. `Changelog_Parser` reads a bold name only if it is plain text of at most 60 characters, so `**[Table view](…)**` drops the feature from the lapsed card's highlights. Link a later word in the entry instead.
+-   Add UTM parameters so clicks show up in GA4:
+
+```
+?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_changelog_<feature>
+```
+
+```
+-   The one-click [weekly email](https://simple-history.com/features/weekly-email-report/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_changelog_weekly_email) offer and its confirmation now name everyone who will get the email.
+```
+
+These links don't affect the "What's new" box, which takes the first simple-history.com link whose slug ends in `-released` as the release post (see below). So never link a feature or support page whose URL ends in `-released`.
+
+## Release summary paragraph
+
+Each versioned section opens with a short summary paragraph, then the release post link on its own line (see "Release post link" below). It is read on wordpress.org and in WordPress's "View version details" popup, by someone deciding whether to update.
+
+-   Open with a concrete statement of the main change: "Two-factor logins are logged when the code is accepted." Not a question ("Too many events…?") and not "This release is about…".
+-   One to three sentences. Leave out fixes ("and some minor fixes here and there") and requirements ("Requires Simple History 5.34.0"); the sections below cover them.
+-   Plain text: no emoji, no italics or bold.
+-   Premium versions get a summary too.
+
+```
+### 5.35.0 (October 2026)
+
+Two-factor logins are logged when the code is accepted, and only administrators see IP addresses. Also new: suggested privacy policy text and simpler weekly email settings.
+[Screenshots and details in the release post](https://simple-history.com/2026/simple-history-5-35-0-released/)
+```
+
+## Release post link
+
+The plugin's "What's new" box (issue 15) finds the release post by its URL, not by the link text: the first `simple-history.com` link in the version's section whose slug ends in `-released`. Slugs are fixed: `simple-history-X-Y-Z-released` for core and `premium-X-Y-Z-released` for Premium. Links to feature pages in the summary are ignored.
+
+So the link text is free. Don't fall back to "Read more" every time; pick what fits the release and vary it between versions. When drafting, suggest two or three options to Pär:
+
+-   `[Screenshots and details in the release post](…)`: the default, says why to click.
+-   `[What's new in 5.36.0](…)`: short, for a small release.
+-   `[See the table view in action](…)`: names the headline feature, for a release built around one thing.
+-   `[Release post for 5.36.0](…)`: plain, when nothing else fits.
 
 ## Unreleased Section
 
@@ -143,7 +227,7 @@ When releasing, move Unreleased entries into a new versioned section with the re
 
 ## Release: the "What's new" update notice
 
-At release time, besides the changelog, add the **in-plugin "Highlights in this version"** notice that users see when they update. It's separate from `readme.txt`:
+Optional, for feature releases only (see the `release` skill, step 4): add the **in-plugin "Highlights in this version"** notice that users see when they update. Small releases skip it. It's separate from `readme.txt`:
 
 -   File: `inc/services/class-simple-history-updates.php`
 -   Register `add_filter( 'simple_history/pluginlogger/plugin_updated_details/simple-history/X.Y.Z', [ $this, 'on_plugin_updated_details_X_Y_Z' ] );` in `loaded()`

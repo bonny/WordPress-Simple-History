@@ -88,6 +88,21 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			],
 		);
 
+		// GET /wp-json/simple-history/v1/events/aggregate.
+		// Counts of the matching events, grouped into buckets.
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/aggregate',
+			[
+				[
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => [ $this, 'get_aggregate' ],
+					'permission_callback' => [ $this, 'get_items_permissions_check' ],
+					'args'                => $this->get_collection_params_for_aggregate(),
+				],
+			],
+		);
+
 		// GET /wp-json/simple-history/v1/events/has-updates.
 		// Same args as /wp-json/simple-history/v1/events but returns only information
 		// if there are new events or not.
@@ -252,6 +267,19 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			);
 		}
 
+		// User must be allowed to view the history log, matching the collection
+		// endpoint. The per event check below would otherwise let a user who
+		// cannot open the history page still read single events by id, for any
+		// logger whose own capability they hold. The reaction routes share this
+		// callback, so they inherit the same floor.
+		if ( ! Helpers::current_user_can_view_history() ) {
+			return new WP_Error(
+				'rest_forbidden_context',
+				__( 'Sorry, you are not allowed to view events.', 'simple-history' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
 		// Event must exist.
 		if ( ! Helpers::event_exists( $request['id'] ) ) {
 			return new WP_Error(
@@ -296,6 +324,28 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 	}
 
 	/**
+	 * Run a Log_Query, converting invalid-argument exceptions to a REST error.
+	 *
+	 * Invalid filter values (e.g. a malformed date_from or months value) make
+	 * Log_Query throw an InvalidArgumentException. Without this, that surfaces
+	 * as an HTTP 500; converting it to a WP_Error returns a clean 400 instead.
+	 *
+	 * @param array $args Query arguments.
+	 * @return array|\WP_Error Query result, or a 400 error for invalid arguments.
+	 */
+	protected function run_log_query( $args ) {
+		try {
+			return ( new Log_Query() )->query( $args );
+		} catch ( \InvalidArgumentException $exception ) {
+			return new WP_Error(
+				'rest_invalid_param',
+				$exception->getMessage(),
+				[ 'status' => 400 ]
+			);
+		}
+	}
+
+	/**
 	 * Retrieves the query params for the posts collection for has_updates.
 	 *
 	 * @return array Collection parameters.
@@ -307,6 +357,36 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		$query_params['since_id']['required'] = true;
 
 		return $query_params;
+	}
+
+	/**
+	 * Sanitize the role parameters.
+	 *
+	 * Role slugs can contain spaces, and the default array sanitizing splits
+	 * a string on spaces as well as commas: `VIP Member` would become two
+	 * roles. A string is split on commas only, the same as Log_Query does,
+	 * and array items are kept as they are.
+	 *
+	 * @param mixed $value Parameter value.
+	 * @return array<int,string> Role slugs.
+	 */
+	public static function sanitize_user_roles_param( $value ) {
+		if ( is_string( $value ) ) {
+			$roles = array_map( 'trim', explode( ',', $value ) );
+
+			return array_values( array_filter( $roles, 'strlen' ) );
+		}
+
+		if ( ! is_array( $value ) ) {
+			return array();
+		}
+
+		$roles = array_map(
+			static fn( $role ) => is_scalar( $role ) ? (string) $role : '',
+			$value
+		);
+
+		return array_values( array_filter( $roles, 'strlen' ) );
 	}
 
 	/**
@@ -491,6 +571,15 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			),
 		);
 
+		$query_params['user_roles'] = array(
+			'description'       => __( 'Limit result set to events by users with these roles, as role slugs. Matches the role the user had when the event was logged.', 'simple-history' ),
+			'type'              => 'array',
+			'items'             => array(
+				'type' => 'string',
+			),
+			'sanitize_callback' => array( __CLASS__, 'sanitize_user_roles_param' ),
+		);
+
 		$query_params['user'] = array(
 			'description' => __( 'Limit result set to rows with user id.', 'simple-history' ),
 			'type'        => 'integer',
@@ -524,7 +613,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		);
 
 		$query_params['ip_address'] = array(
-			'description'       => __( 'Limit result set to events from a specific IP address. Supports anonymized IPs with ".x" suffix.', 'simple-history' ),
+			'description'       => __( 'Limit result set to events from a specific IP address. Supports masked IPv4 addresses ending in ".x".', 'simple-history' ),
 			'type'              => 'string',
 			'validate_callback' => static function ( $value ) {
 				return Helpers::is_valid_ip_address_filter( $value );
@@ -556,6 +645,20 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			'description' => __( 'Return ungrouped events without occasions grouping.', 'simple-history' ),
 			'type'        => 'boolean',
 			'default'     => false,
+		);
+
+		$query_params['orderby'] = array(
+			'description' => __( 'Column to sort events by. Sorting by anything other than date returns ungrouped events, because occasion grouping depends on date order.', 'simple-history' ),
+			'type'        => 'string',
+			'default'     => 'date',
+			'enum'        => array( 'date', 'id', 'level', 'logger', 'message' ),
+		);
+
+		$query_params['order'] = array(
+			'description' => __( 'Sort direction.', 'simple-history' ),
+			'type'        => 'string',
+			'default'     => 'desc',
+			'enum'        => array( 'asc', 'desc' ),
 		);
 
 		// Surrounding events parameters (admin only).
@@ -609,6 +712,15 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			'items'       => array(
 				'type' => 'integer',
 			),
+		);
+
+		$query_params['exclude_user_roles'] = array(
+			'description'       => __( 'Exclude events by users with these roles, as role slugs. Events without a user are kept.', 'simple-history' ),
+			'type'              => 'array',
+			'items'             => array(
+				'type' => 'string',
+			),
+			'sanitize_callback' => array( __CLASS__, 'sanitize_user_roles_param' ),
 		);
 
 		$query_params['exclude_user'] = array(
@@ -688,6 +800,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 					'description' => __( 'The uninterpolated message of the event.', 'simple-history' ),
 					'type'        => 'string',
 				),
+				'message_template'           => array(
+					'description' => __( 'The message template of the event in the site language, with its placeholders. Falls back to the stored template when the logger no longer knows the message key.', 'simple-history' ),
+					'type'        => 'string',
+				),
 				'logger'                     => array(
 					'description' => __( 'The logger of the event.', 'simple-history' ),
 					'type'        => 'string',
@@ -751,6 +867,11 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 					'description' => __( 'Whether the event is sticky.', 'simple-history' ),
 					'type'        => 'boolean',
 				),
+				'annotation'                 => array(
+					'description' => __( 'A note attached to the event, if it has one.', 'simple-history' ),
+					'type'        => array( 'object', 'null' ),
+					'readonly'    => true,
+				),
 				'sticky_appended'            => array(
 					'description' => __( 'Whether the event is sticky and appended to the result set.', 'simple-history' ),
 					'type'        => 'boolean',
@@ -785,6 +906,20 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 						),
 					),
 				),
+				'object_history_link'        => array(
+					'description' => __( 'Link to the log filtered to the object the event is about, such as a post. Null when the event has none.', 'simple-history' ),
+					'type'        => array( 'object', 'null' ),
+					'readonly'    => true,
+					'properties'  => array(
+						'url'   => array(
+							'type'   => 'string',
+							'format' => 'uri',
+						),
+						'label' => array(
+							'type' => 'string',
+						),
+					),
+				),
 			),
 		);
 
@@ -802,6 +937,21 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 	public function get_items_permissions_check( $request ) {
 		// User must be logged in.
 		if ( ! is_user_logged_in() ) {
+			return new WP_Error(
+				'rest_forbidden_context',
+				__( 'Sorry, you are not allowed to view events.', 'simple-history' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		// User must be allowed to view the history log, same gate as the admin
+		// page and the dashboard widget. Without it, any logged in user reaches
+		// this endpoint and receives events from every logger whose own
+		// capability they happen to hold — some ship below the view floor, so
+		// e.g. an author could read Notes logger events despite being blocked
+		// from the history page. The per logger filter in Log_Query stays as
+		// defence in depth.
+		if ( ! Helpers::current_user_can_view_history() ) {
 			return new WP_Error(
 				'rest_forbidden_context',
 				__( 'Sorry, you are not allowed to view events.', 'simple-history' ),
@@ -831,6 +981,129 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 	 * @return \WP_REST_Response|\WP_Error Response object or error.
 	 */
 	public function get_has_updates( $request ) {
+		$args = $this->get_query_args_from_request( $request );
+
+		// Force ungrouped for accurate count — grouping is irrelevant for
+		// "has updates" check.
+		//
+		// This belongs here and not in get_query_args_from_request(), which
+		// get_items() also calls: forcing it there routes the events listing
+		// to query_overview_simple(), which hardcodes the occasions count to
+		// 1 and has no include_sticky handling at all. Occasion grouping and
+		// pinned events both disappear, and the public `ungrouped` parameter
+		// stops meaning anything.
+		$args['ungrouped'] = true;
+
+		// And it is not a surrounding-events query, whatever the request
+		// said. Log_Query::query() checks this key before anything else and
+		// returns early, so leaving it in place made the notifier answer with
+		// a count of the events around some other event and ignore since_id
+		// entirely — the forced ungrouped above never getting a chance to
+		// matter. Unreachable from the UI, but wrong is wrong.
+		unset( $args['surrounding_event_id'], $args['surrounding_count'] );
+
+		$query_result = $this->run_log_query( $args );
+
+		if ( is_wp_error( $query_result ) ) {
+			return $query_result;
+		}
+
+		return rest_ensure_response(
+			[
+				'new_events_count' => $query_result['total_row_count'],
+			]
+		);
+	}
+
+	/**
+	 * Count the matching events, grouped into buckets.
+	 *
+	 * Same filters as the events listing, so a histogram drawn from this
+	 * describes exactly the events the table below it would show.
+	 *
+	 * @since 5.34.0
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_aggregate( $request ) {
+		$args = $this->get_query_args_from_request( $request );
+
+		$args['group_by']       = $request['group_by'];
+		$args['interval']       = $request['interval'];
+		$args['split_by_level'] = $request['split_by_level'];
+
+		// Same guard run_log_query() uses: prepare_args() throws on an
+		// argument it cannot make sense of, and an exception out of a REST
+		// callback is a 500 where this is a 400.
+		try {
+			$buckets = ( new Log_Query() )->query_aggregate( $args );
+		} catch ( \InvalidArgumentException $exception ) {
+			return new WP_Error(
+				'rest_invalid_param',
+				$exception->getMessage(),
+				[ 'status' => 400 ]
+			);
+		}
+
+		if ( is_wp_error( $buckets ) ) {
+			return $buckets;
+		}
+
+		return rest_ensure_response( $buckets );
+	}
+
+	/**
+	 * Query parameters the aggregate endpoint accepts.
+	 *
+	 * Every filter the listing takes, plus the three that decide how the
+	 * counting is bucketed.
+	 *
+	 * @since 5.34.0
+	 * @return array
+	 */
+	public function get_collection_params_for_aggregate() {
+		$params = $this->get_collection_params();
+
+		// Paging means nothing to a set of counts, and leaving them in would
+		// suggest an aggregate could be paged through.
+		unset( $params['page'], $params['per_page'], $params['offset'] );
+
+		$params['group_by'] = [
+			'description' => __( 'What to count the events by.', 'simple-history' ),
+			'type'        => 'string',
+			'enum'        => [ 'date', 'level', 'logger', 'initiator' ],
+			'default'     => 'date',
+		];
+
+		$params['interval'] = [
+			'description' => __( 'Bucket size when counting by date.', 'simple-history' ),
+			'type'        => 'string',
+			'enum'        => [ 'day', 'hour' ],
+			'default'     => 'day',
+		];
+
+		$params['split_by_level'] = [
+			'description' => __( 'Also split each bucket by log level.', 'simple-history' ),
+			'type'        => 'boolean',
+			'default'     => false,
+		];
+
+		return $params;
+	}
+
+	/**
+	 * Turn a REST request into Log_Query arguments.
+	 *
+	 * Shared by the events listing and the aggregate endpoint: both accept
+	 * the same filters and must agree on every one of them, or "how many
+	 * events match" would answer a different question from "which events
+	 * match".
+	 *
+	 * @since 5.34.0
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return array Arguments for Log_Query.
+	 */
+	protected function get_query_args_from_request( $request ) {
 		// Retrieve the list of registered collection query parameters.
 		$registered = $this->get_collection_params();
 		$args       = [];
@@ -864,14 +1137,31 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			'loggers'                 => 'loggers',
 			'messages'                => 'messages',
 			'users'                   => 'users',
+			'user_roles'              => 'user_roles',
 			'user'                    => 'user',
+			'include_sticky'          => 'include_sticky',
+			'only_sticky'             => 'only_sticky',
 			'initiator'               => 'initiator',
 			'ip_address'              => 'ip_address',
 			'context_filters'         => 'context_filters',
 			'metadata_search'         => 'metadata_search',
 			'ai_only'                 => 'ai_only',
 			'ungrouped'               => 'ungrouped',
+			'orderby'                 => 'orderby',
+			'order'                   => 'order',
 			'skip_count_query'        => 'skip_count_query',
+			// Surrounding events parameters.
+			'surrounding_event_id'    => 'surrounding_event_id',
+			'surrounding_count'       => 'surrounding_count',
+			// Exclusion filters.
+			'exclude_search'          => 'exclude_search',
+			'exclude_loglevels'       => 'exclude_loglevels',
+			'exclude_loggers'         => 'exclude_loggers',
+			'exclude_messages'        => 'exclude_messages',
+			'exclude_users'           => 'exclude_users',
+			'exclude_user_roles'      => 'exclude_user_roles',
+			'exclude_user'            => 'exclude_user',
+			'exclude_initiator'       => 'exclude_initiator',
 		);
 
 		/*
@@ -886,21 +1176,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			$args[ $wp_param ] = $request[ $api_param ];
 		}
 
-		// Force ungrouped for accurate count — grouping is irrelevant for "has updates" check.
-		$args['ungrouped'] = true;
-
-		$log_query    = new Log_Query();
-		$query_result = $log_query->query( $args );
-
-		if ( is_wp_error( $query_result ) ) {
-			return $query_result;
-		}
-
-		return rest_ensure_response(
-			[
-				'new_events_count' => $query_result['total_row_count'],
-			]
-		);
+		return $args;
 	}
 
 	/**
@@ -921,76 +1197,9 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		// phpcs:ignore Squiz.Commenting.InlineComment.InvalidEndChar
 		// return new WP_Error( 'simple_history_error', 'Something went wrong 🤷', array( 'status' => 500 ) );
 
-		// Retrieve the list of registered collection query parameters.
-		$registered = $this->get_collection_params();
-		$args       = [];
+		$args = $this->get_query_args_from_request( $request );
 
-		/*
-		 * This array defines mappings between public API query parameters whose
-		 * values are accepted as-passed, and their internal WP_Query parameter
-		 * name equivalents (some are the same). Only values which are also
-		 * present in $registered will be set.
-		 */
-		$parameter_mappings = array(
-			'include'                 => 'post__in',
-			'offset'                  => 'offset',
-			'page'                    => 'paged',
-			'per_page'                => 'posts_per_page',
-			'search'                  => 'search',
-			'logRowID'                => 'logRowID',
-			'occasionsID'             => 'occasionsID',
-			'occasionsCount'          => 'occasionsCount',
-			'occasionsCountMaxReturn' => 'occasionsCountMaxReturn',
-			'type'                    => 'type',
-			'max_id_first_page'       => 'max_id_first_page',
-			'since_id'                => 'since_id',
-			'since_date'              => 'since_date',
-			'date_from'               => 'date_from',
-			'date_to'                 => 'date_to',
-			'dates'                   => 'dates',
-			'lastdays'                => 'lastdays',
-			'months'                  => 'months',
-			'loglevels'               => 'loglevels',
-			'loggers'                 => 'loggers',
-			'messages'                => 'messages',
-			'users'                   => 'users',
-			'user'                    => 'user',
-			'include_sticky'          => 'include_sticky',
-			'only_sticky'             => 'only_sticky',
-			'initiator'               => 'initiator',
-			'ip_address'              => 'ip_address',
-			'context_filters'         => 'context_filters',
-			'metadata_search'         => 'metadata_search',
-			'ai_only'                 => 'ai_only',
-			'ungrouped'               => 'ungrouped',
-			'skip_count_query'        => 'skip_count_query',
-			// Surrounding events parameters.
-			'surrounding_event_id'    => 'surrounding_event_id',
-			'surrounding_count'       => 'surrounding_count',
-			// Exclusion filters.
-			'exclude_search'          => 'exclude_search',
-			'exclude_loglevels'       => 'exclude_loglevels',
-			'exclude_loggers'         => 'exclude_loggers',
-			'exclude_messages'        => 'exclude_messages',
-			'exclude_users'           => 'exclude_users',
-			'exclude_user'            => 'exclude_user',
-			'exclude_initiator'       => 'exclude_initiator',
-		);
-
-		/*
-		 * For each known parameter which is both registered and present in the request,
-		 * set the parameter's value on the query $args.
-		 */
-		foreach ( $parameter_mappings as $api_param => $wp_param ) {
-			if ( ! isset( $registered[ $api_param ], $request[ $api_param ] ) ) {
-				continue;
-			}
-
-			$args[ $wp_param ] = $request[ $api_param ];
-		}
-
-		$log_query    = new Log_Query();
-		$query_result = $log_query->query( $args );
+		$query_result = $this->run_log_query( $args );
 
 		if ( is_wp_error( $query_result ) ) {
 			return $query_result;
@@ -1069,6 +1278,62 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 	}
 
 	/**
+	 * Get the message template of an event in the site language.
+	 *
+	 * The stored message is the template as it read when the event was
+	 * logged, in the language the site had then. The logger knows the same
+	 * template in the current language, so prefer that. Fall back to the
+	 * stored one when the logger is gone or no longer has the message key.
+	 *
+	 * @param object $item Event row.
+	 * @return string Message template with its placeholders.
+	 */
+	private function get_message_template( $item ) {
+		$message_key = $item->context['_message_key'] ?? '';
+		$logger      = $this->simple_history->get_instantiated_logger_by_slug( $item->logger );
+
+		if ( $message_key === '' || ! $logger ) {
+			return $item->message;
+		}
+
+		return $logger->get_translated_message( $message_key ) ?? $item->message;
+	}
+
+	/**
+	 * Display name for whoever wrote an annotation.
+	 *
+	 * Only the name, never the email: an annotation is shown to everyone who
+	 * can read the log, which is a wider audience than the one that can write
+	 * one.
+	 *
+	 * @since 5.34.0
+	 * @param int $user_id User id.
+	 * @return string Display name, or an empty string.
+	 */
+	protected static function get_annotation_user_name( $user_id ) {
+		$user = $user_id ? get_userdata( (int) $user_id ) : false;
+
+		return $user ? $user->display_name : '';
+	}
+
+	/**
+	 * Cast a stored annotation field to a string, or give up on it.
+	 *
+	 * An annotation is JSON in a context row, and a context row is reachable
+	 * by anything that can write to the table — so the decoded value is not
+	 * guaranteed to be the shape this class wrote. `(string)` on an array
+	 * emits a notice, and on an object it is an uncatchable fatal, either of
+	 * which takes down the whole listing rather than the one bad event.
+	 *
+	 * @since 5.34.0
+	 * @param mixed $value Decoded value.
+	 * @return string The value as a string, or an empty string.
+	 */
+	protected static function scalar_or_empty_string( $value ) {
+		return is_scalar( $value ) ? (string) $value : '';
+	}
+
+	/**
 	 * Prepares a single post output for response.
 	 *
 	 * @param object           $item    Post object.
@@ -1100,7 +1365,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 
 		if ( rest_is_field_included( 'via', $fields ) ) {
 			$row_logger  = $this->simple_history->get_instantiated_logger_by_slug( $item->logger );
-			$data['via'] = $row_logger ? $row_logger->get_info_value_by_key( 'name_via' ) : '';
+			$data['via'] = $row_logger ? $row_logger->get_via( $item ) : '';
 		}
 
 		if ( rest_is_field_included( 'message', $fields ) ) {
@@ -1117,6 +1382,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 
 		if ( rest_is_field_included( 'message_uninterpolated', $fields ) ) {
 			$data['message_uninterpolated'] = $item->message;
+		}
+
+		if ( rest_is_field_included( 'message_template', $fields ) ) {
+			$data['message_template'] = $this->get_message_template( $item );
 		}
 
 		if ( rest_is_field_included( 'details_data', $fields ) ) {
@@ -1152,6 +1421,12 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			$user_avatar_url  = $user_avatar_data['url'] ?? '';
 			$user_object      = get_user_by( 'id', $context['_user_id'] ?? null );
 
+			// Deliberately not gated on the user-card capability. The initiator
+			// is the person who performed an event the reader is already
+			// allowed to see, so this is context for visible activity rather
+			// than a directory: it cannot be walked to reach users who never
+			// appear in the log. The card is gated instead, because that one
+			// answers arbitrary user ids and so could be harvested.
 			$user_info = [
 				'user_id'           => $context['_user_id'] ?? null,
 				'user_login'        => $context['_user_login'] ?? null,
@@ -1176,7 +1451,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 				$item
 			);
 
-			if ( $include_ip_addresses_for_event ) {
+			if ( $include_ip_addresses_for_event && Helpers::current_user_can_view_ip_addresses() ) {
 				// Look for additional ip addresses.
 				$arr_found_additional_ip_headers = Helpers::get_event_ip_number_headers( $item );
 
@@ -1204,6 +1479,45 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			$data['sticky'] = isset( $item->context['_sticky'] );
 		}
 
+		if ( rest_is_field_included( 'annotation', $fields ) ) {
+			// Read-only here. Writing one is a premium route, gated on
+			// manage_options the same way sticky is.
+			//
+			// Decoded straight from the context already loaded with the row,
+			// rather than through Event::get_annotation(): that constructor
+			// reloads the event, which would be one extra query per row in a
+			// hundred-row listing.
+			$annotation = json_decode( $context['_annotation'] ?? '', true );
+
+			if ( ! is_array( $annotation ) ) {
+				$annotation = null;
+			}
+
+			// Every field is read defensively. The stored value is JSON in a
+			// context row, and a context row is reachable by anything that can
+			// write to the table — so a hand-edited or half-written
+			// `_annotation` must not be able to turn one bad event into a 500
+			// for the whole listing. `count()` on a non-array is a TypeError
+			// on PHP 8, and a missing `text` is an undefined-index warning.
+			//
+			// The two string fields go through scalar_or_empty_string()
+			// rather than a bare cast, which is what the paragraph above
+			// always claimed and did not do: `(string)` on an array emits
+			// "Array to string conversion", and on an object it is a fatal —
+			// so one hand-edited row took the whole listing down.
+			$data['annotation'] = $annotation === null
+				? null
+				: [
+					'text'           => self::scalar_or_empty_string( $annotation['text'] ?? null ),
+					'user_id'        => (int) ( $annotation['user_id'] ?? 0 ),
+					'user_name'      => self::get_annotation_user_name( $annotation['user_id'] ?? 0 ),
+					'updated_at'     => self::scalar_or_empty_string( $annotation['updated_at'] ?? null ),
+					'revision_count' => is_array( $annotation['history'] ?? null )
+						? count( $annotation['history'] )
+						: 0,
+				];
+		}
+
 		if ( rest_is_field_included( 'sticky_appended', $fields ) ) {
 			$data['sticky_appended'] = isset( $item->sticky_appended );
 		}
@@ -1212,7 +1526,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			$data['backfilled'] = isset( $item->context[ Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] );
 		}
 
-		if ( rest_is_field_included( 'reactions', $fields ) && Helpers::experimental_features_is_enabled() ) {
+		if ( rest_is_field_included( 'reactions', $fields ) && Helpers::reactions_are_enabled() ) {
 			$raw            = $item->context['_reactions'] ?? null;
 			$reactions_data = $raw ? (array) json_decode( $raw, true ) : [];
 			$current_user   = get_current_user_id();
@@ -1253,7 +1567,26 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		}
 
 		if ( rest_is_field_included( 'context', $fields ) ) {
-			$data['context'] = $item->context;
+			$context_for_output = $item->context ?? [];
+
+			// IP addresses, and the WP-CLI server usernames and SSH client IPs,
+			// only for users with the view IP address capability.
+			$context_for_output = Helpers::filter_ip_addresses_for_current_user( $context_for_output );
+
+			// `_annotation` never goes out raw.
+			//
+			// The `annotation` field above deliberately publishes only the
+			// current text and a count of earlier versions — the history
+			// itself, every previous note with its author and timestamp, is
+			// withheld. Raw context went around that completely: the same
+			// JSON blob came back through `_fields=context`, and core's own
+			// event-details modal prints every context key, so the whole
+			// revision history of a note was one click away for anyone who
+			// can read the log. The shaped field above is the public form of
+			// an annotation; this is the private one.
+			unset( $context_for_output['_annotation'] );
+
+			$data['context'] = $context_for_output;
 		}
 
 		if ( rest_is_field_included( 'permalink', $fields ) ) {
@@ -1266,6 +1599,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 
 		if ( rest_is_field_included( 'action_links', $fields ) ) {
 			$data['action_links'] = $this->simple_history->get_action_links( $item );
+		}
+
+		if ( rest_is_field_included( 'object_history_link', $fields ) ) {
+			$data['object_history_link'] = $this->simple_history->get_object_history_link( $item );
 		}
 
 		// Wrap the data in a response object.
@@ -1458,10 +1795,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 	 * @return \WP_REST_Response|\WP_Error Response object on success, or WP_Error object on failure.
 	 */
 	public function react_to_event( $request ) {
-		if ( ! Helpers::experimental_features_is_enabled() ) {
+		if ( ! Helpers::reactions_are_enabled() ) {
 			return new WP_Error(
 				'rest_reactions_disabled',
-				__( 'Reactions are an experimental feature that is not enabled.', 'simple-history' ),
+				__( 'Reactions are not enabled.', 'simple-history' ),
 				array( 'status' => 404 )
 			);
 		}
@@ -1498,10 +1835,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 	 * @return \WP_REST_Response|\WP_Error Response object on success, or WP_Error object on failure.
 	 */
 	public function unreact_to_event( $request ) {
-		if ( ! Helpers::experimental_features_is_enabled() ) {
+		if ( ! Helpers::reactions_are_enabled() ) {
 			return new WP_Error(
 				'rest_reactions_disabled',
-				__( 'Reactions are an experimental feature that is not enabled.', 'simple-history' ),
+				__( 'Reactions are not enabled.', 'simple-history' ),
 				array( 'status' => 404 )
 			);
 		}
@@ -1640,6 +1977,15 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 					$stats['missed_label'] = number_format_i18n( $missed ) . ' more ' . $type;
 				}
 			}
+
+			// For locales whose thousands separator is a space (Swedish, French, ...),
+			// WP_Locale stores the separator as the literal string "&nbsp;", so
+			// number_format_i18n() returns "1&nbsp;234". That is fine in a PHP template,
+			// but this value goes out over REST and is rendered by React as a text node,
+			// which escapes it — the user would literally read "1&nbsp;234 more posts".
+			// A REST payload should carry data, not HTML entities, so decode to a real
+			// non-breaking space here.
+			$stats['missed_label'] = html_entity_decode( $stats['missed_label'], ENT_QUOTES, 'UTF-8' );
 		}
 		unset( $stats );
 

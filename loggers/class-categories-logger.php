@@ -274,6 +274,10 @@ class Categories_Logger extends Logger {
 		// Default to original log message.
 		$message = $row->message;
 
+		// Escaped up front, before the early return further down, so both
+		// interpolate() exits are covered.
+		$context = $this->esc_html_context_keys( $context, [ 'term_name', 'to_term_name', 'from_term_name' ] );
+
 		// Get term that was created, edited, or removed.
 		$term_id = isset( $context['term_id'] ) ? (int) $context['term_id'] : null;
 
@@ -291,27 +295,30 @@ class Categories_Logger extends Logger {
 			admin_url( 'term.php' )
 		);
 
-		$context['tax_edit_link'] = $tax_edit_link;
+		$context['tax_edit_link'] = esc_url( $tax_edit_link );
+
+		// Taxonomy slugs are used raw for lookups below and escaped only for output.
+		$taxonomy_keys = [ 'term_taxonomy', 'from_term_taxonomy', 'to_term_taxonomy' ];
 
 		$term_object = get_term( $term_id, $term_taxonomy );
 
 		if ( is_wp_error( $term_object ) ) {
-			return helpers::interpolate( $message, $context, $row );
+			return helpers::interpolate( $message, $this->esc_html_context_keys( $context, $taxonomy_keys ), $row );
 		}
 
 		$term_edit_link            = isset( $term_object ) ? get_edit_tag_link( $term_id, $term_object->taxonomy ) : null;
-		$context['term_edit_link'] = $term_edit_link;
+		$context['term_edit_link'] = $term_edit_link ? esc_url( $term_edit_link ) : $term_edit_link;
 
 		// Get taxonomy name to use in log but fall back to taxonomy slug if
 		// taxonomy has been deleted.
-		$context['termTaxonomySlugOrName']   = $context['term_taxonomy'] ?? null;
-		$context['toTermTaxonomySlugOrName'] = $context['to_term_taxonomy'] ?? null;
+		$context['termTaxonomySlugOrName']   = esc_html( $context['term_taxonomy'] ?? '' );
+		$context['toTermTaxonomySlugOrName'] = esc_html( $context['to_term_taxonomy'] ?? '' );
 
 		if ( isset( $context['term_taxonomy'] ) && $context['term_taxonomy'] ) {
 			$termTaxonomyObject = get_taxonomy( $context['term_taxonomy'] );
 			if ( is_a( $termTaxonomyObject, 'WP_Taxonomy' ) ) {
 				$termTaxonomyObjectLabels          = get_taxonomy_labels( $termTaxonomyObject );
-				$context['termTaxonomySlugOrName'] = $termTaxonomyObjectLabels->singular_name;
+				$context['termTaxonomySlugOrName'] = esc_html( $termTaxonomyObjectLabels->singular_name );
 			}
 		}
 
@@ -319,7 +326,7 @@ class Categories_Logger extends Logger {
 			$termTaxonomyObject = get_taxonomy( $context['to_term_taxonomy'] );
 			if ( is_a( $termTaxonomyObject, 'WP_Taxonomy' ) ) {
 				$termTaxonomyObjectLabels            = get_taxonomy_labels( $termTaxonomyObject );
-				$context['toTermTaxonomySlugOrName'] = $termTaxonomyObjectLabels->singular_name;
+				$context['toTermTaxonomySlugOrName'] = esc_html( $termTaxonomyObjectLabels->singular_name );
 			}
 		}
 
@@ -343,7 +350,7 @@ class Categories_Logger extends Logger {
 			);
 		}
 
-		return helpers::interpolate( $message, $context, $row );
+		return helpers::interpolate( $message, $this->esc_html_context_keys( $context, $taxonomy_keys ), $row );
 	}
 
 	/**

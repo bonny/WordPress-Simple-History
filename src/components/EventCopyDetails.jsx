@@ -2,8 +2,14 @@ import apiFetch from '@wordpress/api-fetch';
 import { useEffect, useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { info } from '@wordpress/icons';
+import { dateI18n } from '@wordpress/date';
 import { addQueryArgs } from '@wordpress/url';
 import { CopyMenuItem } from './CopyMenuItem';
+import { getEventDate, htmlToPlainText } from '../functions';
+
+// Copied text should read in the same zone as the row it was copied from, and
+// the log renders event times in the visitor's own.
+const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // Module-level cache of per-event context payloads. Capped to keep memory bounded
 // in long admin sessions where the user opens the actions menu on many events.
@@ -104,9 +110,11 @@ function formatEventDetails( event ) {
 		: '';
 
 	// Format date: YYYY-MM-DD (month d yyyy) at HH:mm:ss
+	// Read off the event's absolute time: the getters below are browser-local,
+	// so date_local would round-trip back to the site's wall clock instead.
 	let formattedDate = '';
-	if ( event.date_local ) {
-		const dateObj = new Date( event.date_local.replace( ' ', 'T' ) );
+	const dateObj = getEventDate( event );
+	if ( dateObj ) {
 		const year = dateObj.getFullYear();
 		const month = dateObj.toLocaleString( 'default', { month: 'long' } );
 		const day = dateObj.getDate();
@@ -197,7 +205,19 @@ function formatDetailsDataAsMarkdown( detailsData ) {
 			lines.push( '' );
 		}
 
-		const hasPrev = group.items.some(
+		// An item with a list of changes, like post content stored as a
+		// diff of the changed lines, gets one row per change.
+		const items = group.items.flatMap( ( item ) =>
+			Array.isArray( item.changes ) && item.changes.length > 0
+				? item.changes.map( ( change ) => ( {
+						name: item.name,
+						prev_value: change.prev_value,
+						new_value: change.new_value,
+				  } ) )
+				: [ item ]
+		);
+
+		const hasPrev = items.some(
 			( item ) =>
 				item.prev_value !== undefined &&
 				item.prev_value !== null &&
@@ -207,7 +227,7 @@ function formatDetailsDataAsMarkdown( detailsData ) {
 		if ( hasPrev ) {
 			lines.push( '| Field | Previous | New |' );
 			lines.push( '| --- | --- | --- |' );
-			for ( const item of group.items ) {
+			for ( const item of items ) {
 				lines.push(
 					`| ${ mdEscape( item.name ) } | ${ mdEscape(
 						item.prev_value
@@ -217,7 +237,7 @@ function formatDetailsDataAsMarkdown( detailsData ) {
 		} else {
 			lines.push( '| Field | Value |' );
 			lines.push( '| --- | --- |' );
-			for ( const item of group.items ) {
+			for ( const item of items ) {
 				lines.push(
 					`| ${ mdEscape( item.name ) } | ${ mdEscape(
 						item.new_value
@@ -230,26 +250,6 @@ function formatDetailsDataAsMarkdown( detailsData ) {
 	}
 
 	return sections.join( '\n\n' );
-}
-
-/**
- * Strip HTML tags and decode entities for a plain-text fallback.
- *
- * Only used when details_data is empty but details_html is present (older
- * loggers that haven't migrated to the Event Details API yet).
- *
- * @param {string} html
- * @return {string}
- */
-function htmlToPlainText( html ) {
-	if ( ! html || typeof html !== 'string' ) {
-		return '';
-	}
-	const tmp = document.createElement( 'div' );
-	tmp.innerHTML = html;
-	return ( tmp.textContent || tmp.innerText || '' )
-		.replace( /\n{3,}/g, '\n\n' )
-		.trim();
 }
 
 /**
@@ -272,8 +272,12 @@ function formatEventAsMarkdown( event ) {
 	const heading = message ? message.replace( /\n/g, ' ' ) : 'Event';
 
 	const rows = [];
-	if ( event.date_local ) {
-		rows.push( [ 'When', event.date_local ] );
+	const when = getEventDate( event );
+	if ( when ) {
+		rows.push( [
+			'When',
+			dateI18n( 'Y-m-d H:i:s', when, browserTimeZone ),
+		] );
 	}
 	if ( who ) {
 		rows.push( [ 'Who', who ] );

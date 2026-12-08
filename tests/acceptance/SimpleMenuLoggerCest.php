@@ -39,6 +39,9 @@ class SimpleMenuLoggerCest
         $I->amOnAdminPage('nav-menus.php');
         $I->checkOption('#pagechecklist-most-recent input:first-of-type');
         $I->click("#submit-posttype-page"); // Click add to Menu
+        // Items are added over AJAX. Wait for each before going on, or the
+        // save can run before the item is in the menu.
+        $I->waitForElement('#menu-to-edit li.menu-item', 10);
 
         $I->click('#add-custom-links'); // Expand custom links accordion header.
         $I->waitForElementVisible('#custom-menu-item-url');
@@ -47,7 +50,8 @@ class SimpleMenuLoggerCest
         $I->fillField("#custom-menu-item-name", 'SVT Text TV');
         // Click Add to Menu
         $I->click('#submit-customlinkdiv');
-        
+        $I->waitForText('SVT Text TV', 10, '#menu-to-edit');
+
         // Give menu a name.
         $I->fillField('#menu-name', 'My new menu changed');
         

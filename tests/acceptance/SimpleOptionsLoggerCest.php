@@ -37,12 +37,13 @@ class SimpleOptionsLoggerCest
             [
                 'field' => '#new_admin_email',
                 'fill' => 'par.thernstrom@gmail.com',
-                'expected' => 'Updated setting "new_admin_email" on the "general" settings page',
+                // Since 5.38.0 a requested change has its own event. The
+                // address only changes once the confirmation link is used.
+                'expected' => 'Requested change of administration email address to "par.thernstrom@gmail.com"',
                 'expectedContext' => [
-                    'option' => 'new_admin_email',
-                    'old_value' => 'test@example.com',
-                    'new_value' => 'par.thernstrom@gmail.com',
-                    'option_page' => 'general',        
+                    'admin_email_new' => 'par.thernstrom@gmail.com',
+                    'admin_email' => 'test@example.com',
+                    'option_page' => 'general',
                 ]
             ],
         ];
@@ -114,7 +115,9 @@ class SimpleOptionsLoggerCest
     }
 
     public function testReadingOptionsPage(Admin $I) {
-        $I->havePageInDatabase(['post_title' => 'Test page']);
+        // The page id depends on how many posts the fixture holds, so read it
+        // back rather than assume it.
+        $page_id = $I->havePageInDatabase(['post_title' => 'Test page']);
         $I->amOnAdminPage('options-reading.php');
         
         $I->selectOption('[name=show_on_front]', 'page');
@@ -128,7 +131,7 @@ class SimpleOptionsLoggerCest
             'option_page' => 'reading',
             'option' => 'page_on_front',
             'old_value' => '0',
-            'new_value' => '3',
+            'new_value' => (string) $page_id,
         ], 0);
 
         $I->seeLogMessage('Updated setting "show_on_front" on the "reading" settings page', 1);

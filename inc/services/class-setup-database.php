@@ -3,6 +3,7 @@
 namespace Simple_History\Services;
 
 use Simple_History\Event_Details\Event_Details_Group;
+use Simple_History\Event_Details\Event_Details_Group_Single_Item_Formatter;
 use Simple_History\Event_Details\Event_Details_Item;
 use Simple_History\Event_Details\Event_Details_Item_RAW_Formatter;
 use Simple_History\Helpers;
@@ -41,6 +42,7 @@ class Setup_Database extends Service {
 		$this->setup_version_6_to_version_7();
 		$this->setup_version_7_to_version_8();
 		$this->setup_version_8_to_version_9();
+		$this->setup_version_9_to_version_10();
 	}
 
 	/**
@@ -163,6 +165,10 @@ class Setup_Database extends Service {
 
 		// Flag this as a fresh install so later migration steps can detect it.
 		$this->is_fresh_install = true;
+
+		// Warn once, shortly before the first events logged on this site are removed.
+		// Only new installs: existing sites are already past their first cleanup.
+		First_Purge_Notice_Service::set_pending();
 
 		// Show a welcome admin notice on the next admin page load.
 		// Only set pending if the option doesn't exist yet (true first install, not table recovery).
@@ -443,6 +449,50 @@ class Setup_Database extends Service {
 	}
 
 	/**
+	 * Update from db version 9 to version 10.
+	 *
+	 * Create rows with default values for all settings that did not get one
+	 * on install. Without a row, the first save of the settings page creates
+	 * the missing options via add_option(), which the settings logger would
+	 * record as a "Modified settings" event even when nothing was changed.
+	 * Storing the rows also lets the options autoload.
+	 */
+	private function setup_version_9_to_version_10() {
+		if ( $this->get_db_version() !== 9 ) {
+			return;
+		}
+
+		// RSS is disabled by default, but users that used the plugin before the
+		// feed became opt-in (detected via an existing RSS secret) keep it
+		// enabled, mirroring the lazy init in the RSS dropin.
+		$rss_feed_default = get_option( 'simple_history_rss_secret' ) === false ? '0' : '1';
+
+		// Auto-backfill pending: a missing row means the backfill already ran
+		// (the flag used to be deleted afterwards, costing one extra query on
+		// every admin page) or the install predates the feature — both mean
+		// "not pending", so 0. Fresh installs get the row set to true by
+		// setup_new_to_version_1() before this step runs.
+		$options_with_defaults = [
+			'simple_history_pager_size'           => 20,
+			'simple_history_pager_size_dashboard' => 5,
+			'simple_history_menu_page_location'   => 'top',
+			'simple_history_enable_rss_feed'      => $rss_feed_default,
+			'simple_history_reactions_enabled'    => '1',
+			Auto_Backfill_Service::PENDING_OPTION => 0,
+		];
+
+		foreach ( $options_with_defaults as $option_name => $default_value ) {
+			if ( get_option( $option_name ) !== false ) {
+				continue;
+			}
+
+			update_option( $option_name, $default_value, true );
+		}
+
+		$this->update_db_to_version( 10 );
+	}
+
+	/**
 	 * Add welcome messages to the log.
 	 *
 	 * Fired from action simple_history/loggers_loaded.
@@ -562,6 +612,22 @@ class Setup_Database extends Service {
 			)
 		);
 
+		// Offer the weekly email summary. The button is empty for users who can not
+		// change the setting or already get the email, and then the row is skipped.
+		$opt_in_html = Email_Report_Service::get_opt_in_html();
+
+		if ( $opt_in_html !== '' ) {
+			$message .= sprintf(
+				$row_template,
+				'📬',
+				sprintf(
+					'%1$s%2$s',
+					esc_html__( 'Get a summary of this site\'s activity by email every week, so you know what changed even when you are not logged in.', 'simple-history' ),
+					$opt_in_html
+				)
+			);
+		}
+
 		// Close sh-FeedIntroduction.
 		$message .= '</div>';
 
@@ -569,7 +635,9 @@ class Setup_Database extends Service {
 
 		$welcome_item = ( new Event_Details_Item( 'is_welcome_message' ) )->set_formatter( $item_table_row_raw_formatter );
 
-		$details_group = new Event_Details_Group();
+		// Single item formatter, not the default key/value list: that list is a two-column
+		// grid, and a block of HTML without a key lands in the narrow key column.
+		$details_group = ( new Event_Details_Group() )->set_formatter( new Event_Details_Group_Single_Item_Formatter() );
 		$details_group->add_items(
 			[
 				$welcome_item,

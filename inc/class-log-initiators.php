@@ -35,8 +35,6 @@ class Log_Initiators {
 	 * @return string|false Human readable initiator string, or false if initiator is not set.
 	 */
 	public static function get_initiator_text_from_row( $row ) {
-		$context = array();
-
 		if ( ! isset( $row->initiator ) ) {
 			return false;
 		}
@@ -67,9 +65,9 @@ class Log_Initiators {
 					$initiatorText = sprintf(
 						/* translators: 1: user id, 2: user email address, 3: user account name. */
 						__( 'Deleted user (had id %1$s, email %2$s, login %3$s)', 'simple-history' ),
-						$context['_user_id'] ?? '', // 1
-						$context['_user_email'] ?? '', // 2
-						$context['_user_login'] ?? '' // 3
+						$row->context['_user_id'] ?? '', // 1
+						$row->context['_user_email'] ?? '', // 2
+						$row->context['_user_login'] ?? '' // 3
 					);
 				} else {
 					// No user context provided (e.g., for filter options), use generic label.
@@ -106,6 +104,37 @@ class Log_Initiators {
 		];
 
 		return $labels[ $initiator ] ?? $initiator;
+	}
+
+	/**
+	 * Get the initiator implied by how the current request is running, if any.
+	 *
+	 * WP-CLI is always WP_CLI. A WP-Cron run or an executing Action Scheduler
+	 * action is WordPress, even when an administrator is logged in: with
+	 * ALTERNATE_WP_CRON, cron runs inside the visitor's own request, and Action
+	 * Scheduler's async runner forwards the admin's cookies.
+	 *
+	 * Returns null for an ordinary request, where who is responsible depends on
+	 * the event. Loggers that log later than the change happened (for example at
+	 * shutdown) should call this when the change happens, since the Action
+	 * Scheduler state is gone by then.
+	 *
+	 * @return string|null One of the initiator constants, or null.
+	 */
+	public static function get_automatic_initiator() {
+		if ( Helpers::is_wp_cli() ) {
+			return self::WP_CLI;
+		}
+
+		if ( wp_doing_cron() ) {
+			return self::WORDPRESS;
+		}
+
+		if ( Services\Action_Scheduler_Tracker::is_running_scheduled_action() ) {
+			return self::WORDPRESS;
+		}
+
+		return null;
 	}
 
 	/**

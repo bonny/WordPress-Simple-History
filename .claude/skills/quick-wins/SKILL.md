@@ -2,6 +2,7 @@
 name: quick-wins
 description: Surface and triage local issues that are safe and quick for an AI to implement and easy for a human to verify. Use when the user wants to "knock out issues", asks for "quick wins", "low-hanging fruit", "what's easy to do right now", or wants a batch of small tasks to work through in one session.
 allowed-tools: Bash, Read
+disable-model-invocation: false
 ---
 
 # Quick Wins — find AI-friendly issues to knock out
@@ -17,11 +18,11 @@ Use this skill when the user wants to power through a batch of small issues. The
 
 ### Step 1 — list candidate issues
 
-Pull all `2-todo` issues with their size/complexity:
+Pull all `2-todo` issues with their size/complexity. `project: website` issues are left out: that work happens on simple-history.com, not in this repo.
 
 ```bash
-obsidian base:query vault=nvALT path="Simple History issues.base" format=json \
-  | jq '[.[] | select(.status == "2-todo") | {name, prio, type, size, complexity}]'
+obsidian base:query vault=nvALT path="Simple History issues.base" view="Everything" format=json \
+  | jq '[.[] | select(.status == "2-todo" and .meta != "true" and .Project != "website") | {name, prio, type, size, complexity}]'
 ```
 
 Filenames also act as a length proxy (longer file = more spec written down):
@@ -80,12 +81,14 @@ Group findings into three tiers and present to the user. Don't pick — let the 
 Follow the normal `local-issues` workflow:
 
 1. `obsidian property:set ... status=1-in-progress`
-2. Implement the change
-3. Verify by running the steps in the issue
-4. Run linters and relevant tests
-5. Commit (per `git-commits` skill)
-6. `obsidian property:set ... status=8-done` and `review=pending`
-7. Append a `> [!agent]` block summarising what changed and how the user can verify
+2. If the change is visible: take the **before** screenshots now, on the unchanged code
+3. Implement the change
+4. Verify by running the steps in the issue
+5. Run linters and relevant tests
+6. Commit (per `git-commits` skill)
+7. If the change is visible: take the **after** screenshots, and put both sets in the note's `## Screenshots` section with `### Before` / `### After` headings (see "Screenshots in the issue note" in the **local-issues** skill)
+8. Append a `> [!agent]` block summarising what changed and how the user can verify
+9. Last: `obsidian property:set ... status=8-done` and `review=pending`, so an issue never shows as ready for review before its note is complete
 
 If the user says "do them all" or "knock them out", work through one at a time, marking each done before starting the next. Do **not** batch into a single commit — one issue, one commit, so review can happen per-issue.
 

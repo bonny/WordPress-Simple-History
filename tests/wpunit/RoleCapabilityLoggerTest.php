@@ -44,18 +44,12 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 	public function setUp(): void {
 		parent::setUp();
 
-		// Enable experimental features so the logger is registered.
-		update_option( 'simple_history_experimental_features_enabled', '1' );
-
 		$this->sh = Simple_History::get_instance();
 		$this->logger = $this->sh->get_instantiated_logger_by_slug( 'SimpleRoleCapabilityLogger' );
 
-		// If the logger wasn't loaded at boot (experimental flag wasn't set yet),
-		// instantiate and load it manually for this test run.
-		if ( ! $this->logger instanceof Role_Capability_Logger ) {
-			$this->logger = new Role_Capability_Logger( $this->sh );
-			$this->logger->loaded();
-		}
+		// The logger is the one loaded at boot and lives across tests, so
+		// start each test without changes left over from an earlier one.
+		$this->reset_logger_state();
 
 		$this->admin_user_id = $this->factory->user->create(
 			[
@@ -72,7 +66,30 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		remove_role( 'test_role' );
 		remove_role( 'test_role_2' );
 		remove_role( 'test_empty_role' );
+		remove_role( 'test_one_role' );
+		remove_role( 'test_two_role' );
+		remove_role( 'test_zero_role' );
+		remove_role( 'test_deleted_role' );
+
+		$editor = get_role( 'editor' );
+
+		foreach ( [ 'test_one_cap', 'test_many_cap_a', 'test_many_cap_b', 'test_many_cap_c' ] as $cap ) {
+			$editor->remove_cap( $cap );
+		}
+
+		unset( $_SERVER['REQUEST_METHOD'], $_GET['_wpnonce'] );
+		remove_filter( 'wp_doing_cron', '__return_true' );
+
 		parent::tearDown();
+	}
+
+	/**
+	 * Latest event's context as key => value.
+	 *
+	 * @return array<string, string>
+	 */
+	private function latest_context_values() {
+		return array_column( get_latest_context( false ), 'value', 'key' );
 	}
 
 	/**
@@ -82,16 +99,23 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 	private function flush_logger() {
 		$this->logger->on_shutdown_log_role_changes();
 
-		// Reset internal state via reflection so the next test starts fresh.
+		$this->reset_logger_state();
+	}
+
+	/**
+	 * Reset the logger's internal state via reflection, so the next
+	 * change starts from a clean baseline.
+	 */
+	private function reset_logger_state() {
 		$reflection = new ReflectionClass( $this->logger );
 
 		$initial = $reflection->getProperty( 'initial_roles' );
 		$initial->setAccessible( true );
 		$initial->setValue( $this->logger, null );
 
-		$captured = $reflection->getProperty( 'captured_plugin_context' );
-		$captured->setAccessible( true );
-		$captured->setValue( $this->logger, array() );
+		$attributions = $reflection->getProperty( 'attributions' );
+		$attributions->setAccessible( true );
+		$attributions->setValue( $this->logger, array() );
 
 		$ctx = $reflection->getProperty( 'plugin_context' );
 		$ctx->setAccessible( true );
@@ -105,6 +129,20 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertNotNull( $this->logger, 'Role Capability Logger should be instantiated' );
 		$this->assertInstanceOf( Role_Capability_Logger::class, $this->logger );
 		$this->assertEquals( 'SimpleRoleCapabilityLogger', $this->logger->get_slug() );
+	}
+
+	/**
+	 * The logger is a regular core logger: it is registered with
+	 * experimental features turned off.
+	 */
+	public function test_logger_is_registered_without_experimental_features() {
+		add_filter( 'simple_history/experimental_features_enabled', '__return_false', 99 );
+
+		$core_loggers = $this->sh->get_core_loggers();
+
+		remove_filter( 'simple_history/experimental_features_enabled', '__return_false', 99 );
+
+		$this->assertContains( Role_Capability_Logger::class, $core_loggers );
 	}
 
 	/**
@@ -155,7 +193,7 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 			$context
 		);
 		$this->assertContains(
-			[ 'key' => 'cap_count', 'value' => '2' ],
+			[ 'key' => 'role_cap_count', 'value' => '2' ],
 			$context
 		);
 	}
@@ -170,7 +208,7 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$context = get_latest_context();
 
 		$this->assertContains(
-			[ 'key' => 'capabilities', 'value' => 'edit_posts, read, upload_files' ],
+			[ 'key' => 'role_capabilities', 'value' => 'edit_posts, read, upload_files' ],
 			$context
 		);
 	}
@@ -189,7 +227,7 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 			$context
 		);
 		$this->assertContains(
-			[ 'key' => 'cap_count', 'value' => '0' ],
+			[ 'key' => 'role_cap_count', 'value' => '0' ],
 			$context
 		);
 	}
@@ -252,17 +290,103 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 			$context
 		);
 		$this->assertContains(
-			[ 'key' => 'capabilities', 'value' => 'test_custom_cap' ],
+			[ 'key' => 'role_capabilities', 'value' => 'test_custom_cap' ],
 			$context
 		);
 		$this->assertContains(
-			[ 'key' => 'cap_count', 'value' => '1' ],
+			[ 'key' => 'role_cap_count', 'value' => '1' ],
 			$context
 		);
 
 		// Clean up.
 		$role->remove_cap( 'test_custom_cap' );
 		$this->flush_logger();
+	}
+
+	/**
+	 * Test that granting a capability that controls the site is a warning.
+	 */
+	public function test_sensitive_cap_added_to_role_is_warning() {
+		$role = get_role( 'editor' );
+		$role->add_cap( 'test_custom_cap' );
+		$role->add_cap( 'install_plugins' );
+		$this->flush_logger();
+
+		$latest_row = get_latest_row();
+
+		$this->assertEquals( 'warning', $latest_row['level'] );
+		$this->assertContains(
+			[ 'key' => 'role_capabilities', 'value' => 'install_plugins, test_custom_cap' ],
+			get_latest_context()
+		);
+
+		// Clean up.
+		$role->remove_cap( 'test_custom_cap' );
+		$role->remove_cap( 'install_plugins' );
+		$this->flush_logger();
+	}
+
+	/**
+	 * Test that removing a capability that controls the site is a notice.
+	 */
+	public function test_sensitive_cap_removed_from_role_is_notice() {
+		add_role( 'test_role', 'Test Role', [ 'read' => true, 'install_plugins' => true ] );
+		$this->flush_logger();
+
+		get_role( 'test_role' )->remove_cap( 'install_plugins' );
+		$this->flush_logger();
+
+		$this->assertEquals( 'notice', get_latest_row()['level'] );
+		$this->assertContains(
+			[ 'key' => '_message_key', 'value' => 'role_caps_removed' ],
+			get_latest_context()
+		);
+	}
+
+	/**
+	 * Test that creating a role that can control the site is a warning.
+	 */
+	public function test_role_created_with_sensitive_cap_is_warning() {
+		add_role( 'test_role', 'Test Role', [ 'read' => true, 'switch_themes' => true ] );
+		$this->flush_logger();
+
+		$this->assertEquals( 'warning', get_latest_row()['level'] );
+		$this->assertContains(
+			[ 'key' => '_message_key', 'value' => 'role_created' ],
+			get_latest_context()
+		);
+	}
+
+	/**
+	 * Test that granting a sensitive capability that was stored as false is a warning.
+	 */
+	public function test_sensitive_cap_flipped_from_false_is_warning() {
+		add_role( 'test_role', 'Test Role', [ 'read' => true, 'edit_users' => false ] );
+		$this->flush_logger();
+
+		get_role( 'test_role' )->add_cap( 'edit_users' );
+		$this->flush_logger();
+
+		$this->assertEquals( 'warning', get_latest_row()['level'] );
+		$this->assertContains(
+			[ 'key' => '_message_key', 'value' => 'role_caps_added' ],
+			get_latest_context()
+		);
+	}
+
+	/**
+	 * Test that every sensitive capability is a real WordPress capability name.
+	 */
+	public function test_sensitive_caps_are_known_capabilities() {
+		$caps = ( new \ReflectionClass( Role_Capability_Logger::class ) )->getConstant( 'SENSITIVE_CAPS' );
+
+		// Multisite capabilities and meta capabilities that can still be granted to a role directly.
+		$known = array_merge(
+			array_keys( get_role( 'administrator' )->capabilities ),
+			[ 'manage_network', 'manage_network_options', 'manage_network_plugins', 'manage_network_themes', 'manage_network_users', 'manage_sites', 'delete_site', 'delete_sites', 'setup_network', 'upgrade_network', 'erase_others_personal_data', 'export_others_personal_data' ]
+		);
+
+		$this->assertSame( [], array_values( array_diff( $caps, $known ) ) );
 	}
 
 	/**
@@ -280,7 +404,7 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$latest_row = get_latest_row();
 
 		$this->assertEquals( 'SimpleRoleCapabilityLogger', $latest_row['logger'] );
-		$this->assertEquals( 'warning', $latest_row['level'] );
+		$this->assertEquals( 'notice', $latest_row['level'] );
 
 		$context = get_latest_context();
 
@@ -293,7 +417,7 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 			$context
 		);
 		$this->assertContains(
-			[ 'key' => 'capabilities', 'value' => 'test_custom_cap' ],
+			[ 'key' => 'role_capabilities', 'value' => 'test_custom_cap' ],
 			$context
 		);
 	}
@@ -323,11 +447,11 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 			$context
 		);
 		$this->assertContains(
-			[ 'key' => 'old_name', 'value' => $old_name ],
+			[ 'key' => 'role_name_prev', 'value' => $old_name ],
 			$context
 		);
 		$this->assertContains(
-			[ 'key' => 'new_name', 'value' => 'Basic Reader' ],
+			[ 'key' => 'role_name', 'value' => 'Basic Reader' ],
 			$context
 		);
 
@@ -377,11 +501,11 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 			$context
 		);
 		$this->assertContains(
-			[ 'key' => 'cap_count', 'value' => '2' ],
+			[ 'key' => 'role_cap_count', 'value' => '2' ],
 			$context
 		);
 		$this->assertContains(
-			[ 'key' => 'capabilities', 'value' => 'batch_cap_one, batch_cap_two' ],
+			[ 'key' => 'role_capabilities', 'value' => 'batch_cap_one, batch_cap_two' ],
 			$context
 		);
 
@@ -461,12 +585,12 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$context = get_latest_context();
 
 		$this->assertContains(
-			[ 'key' => 'cap_count', 'value' => '1' ],
+			[ 'key' => 'role_cap_count', 'value' => '1' ],
 			$context,
 			'Only granted (true) caps should be counted'
 		);
 		$this->assertContains(
-			[ 'key' => 'capabilities', 'value' => 'read' ],
+			[ 'key' => 'role_capabilities', 'value' => 'read' ],
 			$context
 		);
 	}
@@ -514,6 +638,271 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Messages say "1 capability" for one and "N capabilities" for more or none.
+	 */
+	public function test_message_uses_singular_and_plural_capability_count() {
+		$role = get_role( 'editor' );
+
+		// One capability added and removed.
+		$role->add_cap( 'test_one_cap' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Added 1 capability to role "Editor"',
+			$this->render_latest_message()
+		);
+
+		$role->remove_cap( 'test_one_cap' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Removed 1 capability from role "Editor"',
+			$this->render_latest_message()
+		);
+
+		// Several capabilities added and removed in one request.
+		$role->add_cap( 'test_many_cap_a' );
+		$role->add_cap( 'test_many_cap_b' );
+		$role->add_cap( 'test_many_cap_c' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Added 3 capabilities to role "Editor"',
+			$this->render_latest_message()
+		);
+
+		$role->remove_cap( 'test_many_cap_a' );
+		$role->remove_cap( 'test_many_cap_b' );
+		$role->remove_cap( 'test_many_cap_c' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Removed 3 capabilities from role "Editor"',
+			$this->render_latest_message()
+		);
+
+		// Created roles with one, several and no capabilities.
+		add_role( 'test_one_role', 'One Role', [ 'read' => true ] );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Created role "One Role" (test_one_role) with 1 capability',
+			$this->render_latest_message()
+		);
+
+		add_role( 'test_two_role', 'Two Role', [ 'read' => true, 'edit_posts' => true ] );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Created role "Two Role" (test_two_role) with 2 capabilities',
+			$this->render_latest_message()
+		);
+
+		add_role( 'test_zero_role', 'Zero Role', [] );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Created role "Zero Role" (test_zero_role) with 0 capabilities',
+			$this->render_latest_message()
+		);
+
+		remove_role( 'test_one_role' );
+		remove_role( 'test_two_role' );
+		remove_role( 'test_zero_role' );
+		$this->flush_logger();
+	}
+
+	/**
+	 * Messages without a capability count are unchanged.
+	 */
+	public function test_message_without_capability_count_is_unchanged() {
+		add_role( 'test_deleted_role', 'Deleted Role', [ 'read' => true ] );
+		$this->flush_logger();
+
+		remove_role( 'test_deleted_role' );
+		$this->flush_logger();
+
+		$this->assertSame(
+			'Deleted role "Deleted Role" (test_deleted_role)',
+			$this->render_latest_message()
+		);
+	}
+
+	/**
+	 * Events logged while the logger was experimental used unprefixed
+	 * context keys. They still render with the current messages.
+	 */
+	public function test_legacy_context_keys_render_messages() {
+		$rows = [
+			'Added 1 capability to role "Editor"' => [
+				'_message_key' => 'role_caps_added',
+				'role_slug'    => 'editor',
+				'role_name'    => 'Editor',
+				'cap_count'    => '1',
+				'capabilities' => 'test_cap',
+			],
+			'Removed 2 capabilities from role "Editor"' => [
+				'_message_key' => 'role_caps_removed',
+				'role_slug'    => 'editor',
+				'role_name'    => 'Editor',
+				'cap_count'    => '2',
+				'capabilities' => 'test_cap_a, test_cap_b',
+			],
+			'Created role "Shop Manager" (shop_manager) with 3 capabilities' => [
+				'_message_key' => 'role_created',
+				'role_slug'    => 'shop_manager',
+				'role_name'    => 'Shop Manager',
+				'cap_count'    => '3',
+				'capabilities' => 'a, b, c',
+			],
+		];
+
+		foreach ( $rows as $expected => $context ) {
+			$row = (object) [
+				'message' => 'Old stored message',
+				'context' => $context,
+			];
+
+			$output = html_entity_decode( $this->logger->get_log_row_plain_text_output( $row ), ENT_QUOTES );
+
+			$this->assertSame( $expected, $output );
+			$this->assertArrayNotHasKey( 'role_cap_count', $row->context, 'The caller\'s row should not be changed' );
+		}
+	}
+
+	/**
+	 * An old display name event, stored with old_name and new_name, renders
+	 * the same as a new one.
+	 */
+	public function test_legacy_display_name_event_renders_like_new_one() {
+		global $wpdb;
+		$role_key = $wpdb->prefix . 'user_roles';
+		$roles    = get_option( $role_key );
+		$old_name = $roles['subscriber']['name'];
+
+		$roles['subscriber']['name'] = 'Basic Reader';
+		update_option( $role_key, $roles );
+		$this->flush_logger();
+
+		$new_output = $this->render_latest_message();
+
+		$roles['subscriber']['name'] = $old_name;
+		update_option( $role_key, $roles );
+		$this->flush_logger();
+
+		$legacy_row = (object) [
+			'message' => 'Old stored message',
+			'context' => [
+				'_message_key' => 'role_display_name_changed',
+				'role_slug'    => 'subscriber',
+				'old_name'     => $old_name,
+				'new_name'     => 'Basic Reader',
+			],
+		];
+
+		$legacy_output = html_entity_decode( $this->logger->get_log_row_plain_text_output( $legacy_row ), ENT_QUOTES );
+
+		$this->assertSame( 'Renamed role "' . $old_name . '" to "Basic Reader" (subscriber)', $new_output );
+		$this->assertSame( $new_output, $legacy_output );
+	}
+
+	/**
+	 * The capability list of an old event is shown in the details panel,
+	 * and long old lists are left out like new ones.
+	 */
+	public function test_legacy_context_keys_in_details() {
+		$row = (object) [
+			'context' => [
+				'_message_key' => 'role_caps_added',
+				'role_slug'    => 'editor',
+				'role_name'    => 'Editor',
+				'cap_count'    => '2',
+				'capabilities' => 'test_cap_a, test_cap_b',
+			],
+		];
+
+		$output = $this->logger->get_log_row_details_output( $row );
+
+		$this->assertInstanceOf( \Simple_History\Event_Details\Event_Details_Group::class, $output );
+		$this->assertSame( 'test_cap_a, test_cap_b', $output->items[0]->new_value );
+
+		$row->context['cap_count'] = '30';
+
+		$this->assertEmpty( $this->logger->get_log_row_details_output( $row ) );
+	}
+
+	/**
+	 * Events that change what the role's users can do link to those users.
+	 */
+	public function test_action_links_for_existing_role() {
+		foreach ( [ 'role_created', 'role_caps_added', 'role_caps_removed' ] as $message_key ) {
+			$row = (object) [
+				'context' => [
+					'_message_key' => $message_key,
+					'role_slug'    => 'editor',
+					'role_name'    => 'Editor',
+				],
+			];
+
+			$this->assertSame(
+				[
+					[
+						'url'    => admin_url( 'users.php?role=editor' ),
+						'label'  => 'Users with this role',
+						'action' => 'view',
+					],
+				],
+				$this->logger->get_action_links( $row ),
+				$message_key
+			);
+		}
+	}
+
+	/**
+	 * Renames, deleted roles and roles that no longer exist get no links.
+	 */
+	public function test_action_links_without_role() {
+		$rows = [
+			[
+				'_message_key' => 'role_display_name_changed',
+				'role_slug'    => 'editor',
+				'role_name'    => 'Editor',
+			],
+			[
+				'_message_key' => 'role_deleted',
+				'role_slug'    => 'editor',
+				'role_name'    => 'Editor',
+			],
+			[
+				'_message_key' => 'role_caps_added',
+				'role_slug'    => 'test_role_that_is_gone',
+				'role_name'    => 'Gone',
+			],
+		];
+
+		foreach ( $rows as $context ) {
+			$this->assertSame( [], $this->logger->get_action_links( (object) [ 'context' => $context ] ), $context['_message_key'] );
+		}
+	}
+
+	/**
+	 * Users who cannot list users get no links.
+	 */
+	public function test_action_links_need_list_users() {
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'editor' ] ) );
+
+		$row = (object) [
+			'context' => [
+				'_message_key' => 'role_caps_added',
+				'role_slug'    => 'editor',
+				'role_name'    => 'Editor',
+			],
+		];
+
+		$this->assertSame( [], $this->logger->get_action_links( $row ) );
+	}
+
+	/**
 	 * Test search labels exist.
 	 */
 	public function test_search_labels() {
@@ -521,19 +910,30 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertArrayHasKey( 'labels', $info );
 		$this->assertArrayHasKey( 'search', $info['labels'] );
 		$this->assertArrayHasKey( 'options', $info['labels']['search'] );
+		$this->assertSame( 'All role and capability changes', $info['labels']['search']['label_all'] );
+
+		// Every message can be found through one of the search options.
+		$searchable = array_merge( ...array_values( $info['labels']['search']['options'] ) );
+		sort( $searchable );
+
+		$message_keys = array_keys( $info['messages'] );
+		sort( $message_keys );
+
+		$this->assertSame( $message_keys, $searchable );
 	}
 
 	/**
-	 * Test get_log_row_details_output with capabilities context.
+	 * Get the latest logged row as an object with its context attached,
+	 * in the shape get_log_row_details_output() expects.
+	 *
+	 * @return object
 	 */
-	public function test_log_row_details_with_caps() {
-		add_role( 'test_role', 'Test Role', [ 'read' => true ] );
-		$this->flush_logger();
-
-		// Get the latest row as an object for get_log_row_details_output.
+	private function get_latest_row_with_context() {
 		global $wpdb;
+
 		$db_table = $this->sh->get_events_table_name();
 		$db_table_contexts = $this->sh->get_contexts_table_name();
+
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$row = $wpdb->get_row( "SELECT * FROM {$db_table} ORDER BY id DESC LIMIT 1" );
 
@@ -543,15 +943,122 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 			$wpdb->prepare( "SELECT `key`, `value` FROM {$db_table_contexts} WHERE history_id = %d", $row->id ),
 			ARRAY_A
 		);
+
 		$row->context = [];
+
 		foreach ( $context_rows as $ctx ) {
 			$row->context[ $ctx['key'] ] = $ctx['value'];
 		}
+
+		return $row;
+	}
+
+	/**
+	 * The latest event's message as the log shows it, with HTML entities
+	 * decoded so tests can compare against plain quotes.
+	 *
+	 * @return string
+	 */
+	private function render_latest_message() {
+		$output = $this->logger->get_log_row_plain_text_output( $this->get_latest_row_with_context() );
+
+		return html_entity_decode( $output, ENT_QUOTES );
+	}
+
+	/**
+	 * Get the names of the items in an event details group.
+	 *
+	 * @param \Simple_History\Event_Details\Event_Details_Group $group Group to read.
+	 * @return array<string>
+	 */
+	private function get_details_item_names( $group ) {
+		return array_map(
+			function ( $item ) {
+				return $item->name;
+			},
+			$group->items
+		);
+	}
+
+	/**
+	 * Test get_log_row_details_output with capabilities context.
+	 */
+	public function test_log_row_details_with_caps() {
+		add_role( 'test_role', 'Test Role', [ 'read' => true ] );
+		$this->flush_logger();
+
+		$row = $this->get_latest_row_with_context();
 
 		$output = $this->logger->get_log_row_details_output( $row );
 
 		// Should return Event_Details_Group with capabilities item.
 		$this->assertInstanceOf( \Simple_History\Event_Details\Event_Details_Group::class, $output );
+		$this->assertContains(
+			'Capabilities',
+			$this->get_details_item_names( $output ),
+			'Short capability lists should be shown in the details panel'
+		);
+	}
+
+	/**
+	 * Long capability lists are left out of the details panel, because listing
+	 * 80+ slugs floods the panel and buries the other items.
+	 *
+	 * The count stays in the event message and the full list stays in context.
+	 */
+	public function test_log_row_details_omits_long_caps_list() {
+		$caps = [];
+
+		for ( $i = 0; $i < 30; $i++ ) {
+			$caps[ 'test_cap_' . $i ] = true;
+		}
+
+		add_role( 'test_role', 'Test Role', $caps );
+		$this->flush_logger();
+
+		$row = $this->get_latest_row_with_context();
+
+		$this->assertEquals( 30, (int) $row->context['role_cap_count'], 'Sanity check: all caps should be counted' );
+
+		$output = $this->logger->get_log_row_details_output( $row );
+
+		// No other details items exist for this event, so the whole group is empty.
+		$this->assertEmpty( $output, 'A 30 capability list should not be shown in the details panel' );
+
+		// The full list is still stored in context, reachable via the event
+		// details modal and the REST API.
+		$this->assertStringContainsString(
+			'test_cap_29',
+			$row->context['role_capabilities'],
+			'Full capability list should still be stored in context'
+		);
+	}
+
+	/**
+	 * Long capability lists are omitted, but other details items are kept.
+	 */
+	public function test_log_row_details_keeps_other_items_when_caps_omitted() {
+		$caps = [];
+
+		for ( $i = 0; $i < 30; $i++ ) {
+			$caps[ 'test_cap_' . $i ] = true;
+		}
+
+		add_role( 'test_role', 'Test Role', $caps );
+		$this->flush_logger();
+
+		$row = $this->get_latest_row_with_context();
+
+		// Simulate the role having been created during a plugin activation.
+		$row->context['plugin_context_name'] = 'Yoast SEO';
+		$row->context['plugin_context_action'] = 'activation';
+
+		$output = $this->logger->get_log_row_details_output( $row );
+
+		$item_names = $this->get_details_item_names( $output );
+
+		$this->assertContains( 'During activation of', $item_names, 'Plugin context should still be shown' );
+		$this->assertNotContains( 'Capabilities', $item_names, 'Long capability list should be omitted' );
 	}
 
 	/**
@@ -570,5 +1077,129 @@ class RoleCapabilityLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$output = $this->logger->get_log_row_details_output( $row );
 
 		$this->assertEmpty( $output, 'Deleted role without plugin context or caps should return empty' );
+	}
+
+	/**
+	 * A plugin's upgrade routine on a page view is not the logged-in user's doing.
+	 * Issue 331.
+	 */
+	public function test_change_on_read_request_is_wordpress_without_user() {
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+
+		add_role( 'test_role', 'Read Request Role', [ 'read' => true ] );
+		$this->flush_logger();
+
+		$context = $this->latest_context_values();
+
+		$this->assertSame( 'wp', get_latest_row()['initiator'] );
+		$this->assertArrayNotHasKey( '_user_id', $context );
+	}
+
+	/**
+	 * A form post is the user's own action.
+	 */
+	public function test_change_on_write_request_is_the_user() {
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+
+		add_role( 'test_role', 'Write Request Role', [ 'read' => true ] );
+		$this->flush_logger();
+
+		$context = $this->latest_context_values();
+
+		$this->assertSame( 'wp_user', get_latest_row()['initiator'] );
+		$this->assertSame( (string) $this->admin_user_id, $context['_user_id'] );
+	}
+
+	/**
+	 * An action link with a nonce is the user's own action, even though it is a GET.
+	 */
+	public function test_change_on_get_with_nonce_is_the_user() {
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_GET['_wpnonce']          = 'abc123';
+
+		add_role( 'test_role', 'Nonce Link Role', [ 'read' => true ] );
+		$this->flush_logger();
+
+		$this->assertSame( 'wp_user', get_latest_row()['initiator'] );
+	}
+
+	/**
+	 * A write request by a visitor who is not logged in is not a deliberate role change.
+	 */
+	public function test_change_on_write_request_without_user_is_wordpress() {
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		wp_set_current_user( 0 );
+
+		add_role( 'test_role', 'Logged Out Role', [ 'read' => true ] );
+		$this->flush_logger();
+
+		$this->assertSame( 'wp', get_latest_row()['initiator'] );
+	}
+
+	/**
+	 * Cron is WordPress even on a write request with a logged-in user,
+	 * and even though cron has finished by the time the event is logged.
+	 */
+	public function test_change_during_cron_is_wordpress() {
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+
+		add_filter( 'wp_doing_cron', '__return_true' );
+		add_role( 'test_role', 'Cron Role', [ 'read' => true ] );
+		remove_filter( 'wp_doing_cron', '__return_true' );
+
+		$this->flush_logger();
+
+		$this->assertSame( 'wp', get_latest_row()['initiator'] );
+		$this->assertArrayNotHasKey( '_user_id', $this->latest_context_values() );
+	}
+
+	/**
+	 * Activating a plugin is the user's action, also on a GET, and the plugin
+	 * is named as the event's via.
+	 */
+	public function test_change_during_activation_is_the_user_via_the_plugin() {
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+
+		$this->logger->on_plugin_activation_start( 'wp-crontrol/wp-crontrol.php' );
+		add_role( 'test_role', 'Activation Role', [ 'read' => true ] );
+		$this->logger->on_plugin_activation_end( 'wp-crontrol/wp-crontrol.php' );
+		$this->flush_logger();
+
+		$context = $this->latest_context_values();
+
+		$this->assertSame( 'wp_user', get_latest_row()['initiator'] );
+		$this->assertSame( 'WP Crontrol', $context['_via_plugin'] );
+		$this->assertSame( 'wp-crontrol', $context['_via_plugin_slug'] );
+	}
+
+	/**
+	 * Each role's event is attributed to the update that changed it, not to
+	 * whichever update came first or last in the request.
+	 */
+	public function test_each_change_keeps_its_own_initiator() {
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		add_role( 'test_role', 'First Role', [ 'read' => true ] );
+
+		// A later update in the same request, made in a write context.
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		add_role( 'test_role_2', 'Second Role', [ 'read' => true ] );
+
+		$this->flush_logger();
+
+		global $wpdb;
+		$events_table   = $this->sh->get_events_table_name();
+		$contexts_table = $this->sh->get_contexts_table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$initiators = $wpdb->get_results(
+			"SELECT c.value AS role_slug, h.initiator FROM {$events_table} h
+			INNER JOIN {$contexts_table} c ON c.history_id = h.id AND c.key = 'role_slug'
+			WHERE h.logger = 'SimpleRoleCapabilityLogger' AND c.value IN ( 'test_role', 'test_role_2' )
+			ORDER BY h.id DESC LIMIT 2",
+			OBJECT_K
+		);
+
+		$this->assertSame( 'wp', $initiators['test_role']->initiator );
+		$this->assertSame( 'wp_user', $initiators['test_role_2']->initiator );
 	}
 }

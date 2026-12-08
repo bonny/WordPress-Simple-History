@@ -1,4 +1,5 @@
 import apiFetch from '@wordpress/api-fetch';
+import { Slot } from '@wordpress/components';
 import { useDebounce } from '@wordpress/compose';
 import {
 	lazy,
@@ -9,21 +10,23 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { Button } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { EventsSettingsProvider } from './EventsSettingsContext';
 import { addQueryArgs } from '@wordpress/url';
 import {
+	createParser,
 	parseAsArrayOf,
 	parseAsBoolean,
 	parseAsInteger,
 	parseAsIsoDate,
 	parseAsJson,
 	parseAsString,
+	parseAsStringLiteral,
 	useQueryState,
 } from 'nuqs';
 import { z } from 'zod';
 import {
+	LOGLEVELS_OPTIONS,
 	SEARCH_FILTER_DEFAULT_END_DATE,
 	SEARCH_FILTER_DEFAULT_START_DATE,
 } from '../constants';
@@ -32,6 +35,7 @@ import { EventsControlBar } from './EventsControlBar';
 import { EventsList } from './EventsList';
 import { EventsModalIfFragment } from './EventsModalIfFragment';
 import { EventsSearchFilters } from './EventsSearchFilters';
+import { useSearchOptions } from '../hooks/useSearchOptions';
 import { NewEventsNotifier } from './NewEventsNotifier';
 import { getPeriodRange } from './CalendarView/calendarUtils';
 
@@ -40,6 +44,28 @@ const CalendarView = lazy( () =>
 		/* webpackChunkName: "sh-calendar" */ './CalendarView/CalendarView'
 	)
 );
+import { TablePreview } from './TablePreview';
+
+// The four views the events page offers, and the only values `?view=` may
+// hold. Calendar is URL-only: it is never saved as the stored preference.
+// Shared by the URL parser and by readEventsViewFromLocation() below,
+// so a value the parser would reject cannot slip in through the raw URL.
+const EVENTS_VIEWS = [ 'detailed', 'compact', 'table', 'calendar' ];
+
+/**
+ * The view named by the current URL, read straight from `window.location`.
+ *
+ * Only for the first render, before nuqs has resolved its own state — see
+ * where this is called. Anything unrecognised reads as no view at all, which
+ * falls through to the stored preference.
+ *
+ * @return {string|null} One of EVENTS_VIEWS, or null.
+ */
+function readEventsViewFromLocation() {
+	const view = new URLSearchParams( window.location.search ).get( 'view' );
+
+	return EVENTS_VIEWS.includes( view ) ? view : null;
+}
 
 // Schema for the users object.
 const usersSchema = z.array(
@@ -79,6 +105,18 @@ const messageTypesSchema = z.array(
 		search_options: z.array( z.string() ),
 	} )
 );
+
+// The level field holds translated labels ("Info", "Varning"), but links built
+// in PHP and hand-written URLs use the level slug ("info"). Read slugs as their
+// label when the URL is parsed, so the field shows the same token as when picked
+// by hand, and the first fetch already uses it (issue 388).
+const parseAsLogLevel = createParser( {
+	parse: ( value ) =>
+		LOGLEVELS_OPTIONS.find(
+			( option ) => option.value === value.toLowerCase()
+		)?.label ?? value,
+	serialize: ( value ) => value,
+} );
 
 // Schema for the initiator objects.
 const initiatorSchema = z.array(
@@ -130,9 +168,37 @@ function EventsGUI() {
 		useState( 0 );
 	const [ failedLoginSuppressedCount, setFailedLoginSuppressedCount ] =
 		useState( 0 );
+	const [ isReactionsEnabled, setIsReactionsEnabled ] = useState( false );
 	const [ isExperimentalFeaturesEnabled, setIsExperimentalFeaturesEnabled ] =
 		useState( false );
-	const [ eventsAdminPageURL, setEventsAdminPageURL ] = useState();
+	// Seeded from the value localized at enqueue time (see React_Dropin) so links
+	// can be built on the first render. The search-options response overwrites it
+	// with the same value once it arrives.
+	const [ eventsAdminPageURL, setEventsAdminPageURL ] = useState(
+		window.simpleHistoryReactData?.eventsAdminPageURL
+	);
+
+	// The view the user last chose, localized at enqueue time from user meta
+	// so the first render already uses it. See REST_API::register_user_meta().
+	const [ storedEventsView, setStoredEventsView ] = useState(
+		[ 'compact', 'table' ].includes(
+			window.simpleHistoryReactData?.eventsView
+		)
+			? window.simpleHistoryReactData.eventsView
+			: 'detailed'
+	);
+	// The views the reader has hidden the page sidebar in, localized at
+	// enqueue time for the same reason the view is — so the first paint is
+	// already right and the page does not rearrange itself once. See
+	// REST_API::HIDDEN_SIDEBAR_VIEWS_USER_META_KEY.
+	const [ hiddenSidebarViews, setHiddenSidebarViews ] = useState( () => {
+		const stored = window.simpleHistoryReactData?.hiddenSidebarViews;
+
+		return Array.isArray( stored )
+			? stored.filter( ( view ) => EVENTS_VIEWS.includes( view ) )
+			: [ 'table' ];
+	} );
+
 	const [ settingsPageURL, setSettingsPageURL ] = useState();
 	const [ alertsPageURL, setAlertsPageURL ] = useState();
 	const [ currentUserId, setCurrentUserId ] = useState( null );
@@ -182,7 +248,7 @@ function EventsGUI() {
 	const emptyArray = useMemo( () => [], [] );
 	const [ selectedLogLevels, setSelectedLogLevels ] = useQueryState(
 		'levels',
-		parseAsArrayOf( parseAsString )
+		parseAsArrayOf( parseAsLogLevel )
 			.withDefault( emptyArray )
 			.withOptions( useQueryStateOptions )
 	);
@@ -249,6 +315,17 @@ function EventsGUI() {
 			.withOptions( useQueryStateOptions )
 	);
 
+	// Selected user roles, as role slugs: "roles=editor,administrator".
+	// Plain slugs rather than JSON objects with labels, so a person (or
+	// Premium's query bar) can write them, and a saved link keeps working
+	// when the site's language changes.
+	const [ selectedUserRoles, setSelectedUserRoles ] = useQueryState(
+		'roles',
+		parseAsArrayOf( parseAsString )
+			.withDefault( emptyArray )
+			.withOptions( useQueryStateOptions )
+	);
+
 	// IP address filter.
 	const [ enteredIPAddress, setEnteredIPAddress ] = useQueryState(
 		'ip',
@@ -275,27 +352,30 @@ function EventsGUI() {
 	);
 
 	// Negative/exclusion filters - hide events matching these criteria.
-	// Read-only from URL (no setters needed until Phase 2: GUI controls).
-	const [ excludeSearch ] = useQueryState(
+	// No GUI controls yet: they come from a shared link or a Premium saved
+	// view, so the setters are only used by "Clear filters".
+	const [ excludeSearch, setExcludeSearch ] = useQueryState(
 		'exclude-search',
 		parseAsString.withDefault( '' ).withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeLogLevels ] = useQueryState(
+	const [ excludeLogLevels, setExcludeLogLevels ] = useQueryState(
 		'exclude-levels',
 		parseAsArrayOf( parseAsString )
 			.withDefault( emptyArray )
 			.withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeLoggers ] = useQueryState(
+	const [ excludeLoggers, setExcludeLoggers ] = useQueryState(
 		'exclude-loggers',
 		parseAsArrayOf( parseAsString )
 			.withDefault( emptyArray )
 			.withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeMessages ] = useQueryState(
+	// Same shape as selectedMessageTypes. Set from an event's "Hide events of
+	// this type" action and cleared from the chips above the list.
+	const [ excludeMessages, setExcludeMessages ] = useQueryState(
 		'exclude-messages',
 		parseAsJson( messageTypesSchema.parse )
 			.withDefault( emptyArray )
@@ -309,14 +389,24 @@ function EventsGUI() {
 			.withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeInitiator ] = useQueryState(
+	// No field of its own in core: it comes from a shared link or a Premium
+	// saved view. "Clear filters" resets it and the end-of-results hint
+	// counts it, so the events it hides don't go missing without a trace.
+	const [ excludeUserRoles, setExcludeUserRoles ] = useQueryState(
+		'exclude-roles',
+		parseAsArrayOf( parseAsString )
+			.withDefault( emptyArray )
+			.withOptions( useQueryStateOptions )
+	);
+
+	const [ excludeInitiator, setExcludeInitiator ] = useQueryState(
 		'exclude-initiator',
 		parseAsJson( initiatorSchema.parse )
 			.withDefault( emptyArray )
 			.withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeContextFilters ] = useQueryState(
+	const [ excludeContextFilters, setExcludeContextFilters ] = useQueryState(
 		'exclude-context',
 		parseAsString.withDefault( '' ).withOptions( useQueryStateOptions )
 	);
@@ -334,24 +424,93 @@ function EventsGUI() {
 		parseAsInteger.withOptions( useQueryStateOptions )
 	);
 
-	// Active view: 'list' (default) or 'calendar'.
-	const [ viewMode, setViewMode ] = useQueryState(
-		'view',
-		parseAsString.withDefault( 'list' ).withOptions( useQueryStateOptions )
-	);
-
 	// Calendar sub-view: 'month', 'week', or 'day'.
 	const [ calView, setCalView ] = useQueryState(
 		'calView',
 		parseAsString.withDefault( 'month' ).withOptions( useQueryStateOptions )
 	);
 
-	/**
-	 * End filter/search options states.
-	 */
+	// View in the URL wins over the stored one, so a shared link opens in the
+	// view it was copied from. Nothing is written to the URL on page load.
+	const [ urlEventsView, setUrlEventsView ] = useQueryState(
+		'view',
+		parseAsStringLiteral( EVENTS_VIEWS ).withOptions( useQueryStateOptions )
+	);
+
+	// The URL wins over the stored preference, so a shared link opens in the
+	// view it was copied from.
+	//
+	// The middle term is for the first render only. nuqs settles its values
+	// after that render, so on a fresh load of a ?view=table link
+	// `urlEventsView` is still null and the stored preference would win for
+	// one paint — long enough to draw the wrong view's chrome and then take
+	// it away again. Reading the raw parameter is a better guess than the
+	// stored value while nuqs is still catching up; once it has, and after
+	// any in-page view switch, `urlEventsView` is authoritative and this
+	// term is never reached.
+	const eventsView =
+		urlEventsView ?? readEventsViewFromLocation() ?? storedEventsView;
+
+	// Whether the reader has changed view on this page, as opposed to
+	// arriving in one. Only the first case can produce the layout jump the
+	// reserved space below exists to absorb — see where it is rendered.
+	const [ hasSwitchedView, setHasSwitchedView ] = useState( false );
 
 	// Current date shown in the calendar (local state — not serialised to URL).
 	const [ calendarDate, setCalendarDate ] = useState( new Date() );
+
+	const handleEventsViewChange = useCallback(
+		( newView ) => {
+			// See where this is read: the table view only reserves the
+			// filter panel's height once a switch has actually happened on
+			// this page, because that is the only time there is a jump to
+			// prevent.
+			setHasSwitchedView( true );
+
+			// Leaving the calendar: show the period it was on as a list.
+			if ( eventsView === 'calendar' && newView !== 'calendar' ) {
+				const { start, end } = getPeriodRange( calendarDate, calView );
+				setSelectedDateOption( 'customRange' );
+				setSelectedCustomDateFrom( start );
+				setSelectedCustomDateTo( end );
+			}
+
+			setUrlEventsView( newView );
+
+			// The calendar lives in the URL only; the stored preference and
+			// the REST route accept the list views alone.
+			if ( newView === 'calendar' ) {
+				return;
+			}
+
+			setStoredEventsView( newView );
+
+			// Remember the choice for next time, through a dedicated route
+			// rather than /wp/v2/users/me — that endpoint always runs
+			// wp_update_user() and fires profile_update, which third-party
+			// plugins act on for actual profile changes. See
+			// REST_API::save_events_view(). A failed save is not worth
+			// interrupting the user for; the toggle still works on this visit.
+			apiFetch( {
+				path: '/simple-history/v1/events-view',
+				method: 'POST',
+				data: { view: newView },
+			} ).catch( () => {} );
+		},
+		[
+			setUrlEventsView,
+			eventsView,
+			calendarDate,
+			calView,
+			setSelectedDateOption,
+			setSelectedCustomDateFrom,
+			setSelectedCustomDateTo,
+		]
+	);
+
+	/**
+	 * End filter/search options states.
+	 */
 
 	// Derive hideOwnEvents from whether current user is in excludeUsers.
 	const hideOwnEvents = useMemo( () => {
@@ -397,6 +556,31 @@ function EventsGUI() {
 	// Store the default date option from the API so we can restore it when clearing filters.
 	const defaultDateOptionRef = useRef( '' );
 
+	// The page's one call to /search-options. It fills the filter dropdowns,
+	// but it also carries the pager size, the add-on flags, the admin page
+	// URLs and the current user — so it belongs to the page, not to the
+	// filter panel it used to live inside. See useSearchOptions().
+	const { searchOptions, dateOptionGroups } = useSearchOptions( {
+		selectedDateOption,
+		defaultDateOptionRef,
+		setSelectedDateOption,
+		setSearchOptionsLoaded,
+		setPagerSize,
+		setMapsApiKey,
+		setHasExtendedSettingsAddOn,
+		setHasPremiumAddOn,
+		setHasFailedLoginLimit,
+		setFailedLoginLimitThreshold,
+		setFailedLoginSuppressedCount,
+		setIsReactionsEnabled,
+		setIsExperimentalFeaturesEnabled,
+		setEventsAdminPageURL,
+		setEventsSettingsPageURL: setSettingsPageURL,
+		setAlertsPageURL,
+		setCurrentUserId,
+		setUserCanManageOptions,
+	} );
+
 	// Check if any non-date filter has a non-default value. Used by the
 	// end-of-results hint to decide whether "adjust filters above" is
 	// actionable advice.
@@ -405,12 +589,20 @@ function EventsGUI() {
 			selectedLogLevels.length > 0 ||
 			selectedMessageTypes.length > 0 ||
 			selectedUsersWithId.length > 0 ||
+			selectedUserRoles.length > 0 ||
 			selectedInitiator.length > 0 ||
 			enteredIPAddress.trim().length > 0 ||
 			selectedContextFilters.trim().length > 0 ||
 			enteredMetadataSearch.trim().length > 0 ||
 			showAIOnly ||
-			hideOwnEvents;
+			excludeUsers.length > 0 ||
+			excludeMessages.length > 0 ||
+			excludeUserRoles.length > 0 ||
+			excludeSearch.trim().length > 0 ||
+			excludeLogLevels.length > 0 ||
+			excludeLoggers.length > 0 ||
+			excludeInitiator.length > 0 ||
+			excludeContextFilters.trim().length > 0;
 
 		const hasSearchText = enteredSearchText.trim().length > 0;
 
@@ -419,12 +611,20 @@ function EventsGUI() {
 		selectedLogLevels,
 		selectedMessageTypes,
 		selectedUsersWithId,
+		selectedUserRoles,
 		selectedInitiator,
 		enteredIPAddress,
 		selectedContextFilters,
 		enteredMetadataSearch,
 		showAIOnly,
-		hideOwnEvents,
+		excludeUsers,
+		excludeMessages,
+		excludeUserRoles,
+		excludeSearch,
+		excludeLogLevels,
+		excludeLoggers,
+		excludeInitiator,
+		excludeContextFilters,
 		enteredSearchText,
 	] );
 
@@ -446,12 +646,22 @@ function EventsGUI() {
 		setSelectedLogLevels( [] );
 		setSelectedMessageTypes( [] );
 		setSelectedUsersWithId( [] );
+		setSelectedUserRoles( [] );
 		setSelectedInitiator( [] );
 		setEnteredIPAddress( '' );
 		setSelectedContextFilters( '' );
 		setEnteredMetadataSearch( '' );
 		setShowAIOnly( false );
-		setHideOwnEvents( false );
+		// Every exclusion, not only the ones with a control (issue 392).
+		// Clearing excludeUsers also turns off "Hide my own events".
+		setExcludeUsers( [] );
+		setExcludeMessages( [] );
+		setExcludeUserRoles( [] );
+		setExcludeSearch( '' );
+		setExcludeLogLevels( [] );
+		setExcludeLoggers( [] );
+		setExcludeInitiator( [] );
+		setExcludeContextFilters( '' );
 	}, [
 		setSelectedDateOption,
 		setEnteredSearchText,
@@ -460,13 +670,64 @@ function EventsGUI() {
 		setSelectedLogLevels,
 		setSelectedMessageTypes,
 		setSelectedUsersWithId,
+		setSelectedUserRoles,
 		setSelectedInitiator,
 		setEnteredIPAddress,
 		setSelectedContextFilters,
 		setEnteredMetadataSearch,
 		setShowAIOnly,
-		setHideOwnEvents,
+		setExcludeUsers,
+		setExcludeMessages,
+		setExcludeUserRoles,
+		setExcludeSearch,
+		setExcludeLogLevels,
+		setExcludeLoggers,
+		setExcludeInitiator,
+		setExcludeContextFilters,
 	] );
+
+	// Hide every event with the same logger and message key as this event
+	// from the current list. Subtractive search: the user cannot say what
+	// they are looking for, but can recognise what it is not.
+	const hideMessageType = useCallback(
+		( event ) => {
+			if ( ! event?.logger || ! event?.message_key ) {
+				return;
+			}
+
+			const searchOption = `${ event.logger }:${ event.message_key }`;
+
+			const alreadyHidden = excludeMessages.some( ( messageType ) =>
+				messageType.search_options.includes( searchOption )
+			);
+
+			if ( alreadyHidden ) {
+				return;
+			}
+
+			// Label the chip with the message template, with placeholders
+			// blanked out so it reads as a type rather than as this one event.
+			// message_template is translated; message_uninterpolated is the
+			// stored template, in whatever language the site had at log time.
+			const label = (
+				event.message_template ||
+				event.message_uninterpolated ||
+				event.message ||
+				searchOption
+			)
+				.replace( /\{[^}]+\}/g, '…' )
+				.trim();
+
+			setExcludeMessages( [
+				...excludeMessages,
+				{
+					value: label,
+					search_options: [ searchOption ],
+				},
+			] );
+		},
+		[ excludeMessages, setExcludeMessages ]
+	);
 
 	// Generate the events query params.
 	// Memoized to avoid unnecessary re-renders in the child components.
@@ -475,6 +736,7 @@ function EventsGUI() {
 			selectedLogLevels,
 			selectedMessageTypes,
 			selectedUsersWithId,
+			selectedUserRoles,
 			selectedInitiator,
 			enteredIPAddress,
 			selectedContextFilters,
@@ -491,6 +753,7 @@ function EventsGUI() {
 			excludeLoggers,
 			excludeMessages,
 			excludeUsers,
+			excludeUserRoles,
 			excludeInitiator,
 			excludeContextFilters,
 			surroundingEventId,
@@ -502,6 +765,7 @@ function EventsGUI() {
 		selectedLogLevels,
 		selectedMessageTypes,
 		selectedUsersWithId,
+		selectedUserRoles,
 		selectedInitiator,
 		enteredIPAddress,
 		selectedContextFilters,
@@ -516,6 +780,7 @@ function EventsGUI() {
 		excludeLoggers,
 		excludeMessages,
 		excludeUsers,
+		excludeUserRoles,
 		excludeInitiator,
 		excludeContextFilters,
 		surroundingEventId,
@@ -530,6 +795,7 @@ function EventsGUI() {
 		enteredSearchText,
 		selectedLogLevels,
 		selectedMessageTypes,
+		selectedUserRoles,
 		selectedInitiator,
 		enteredIPAddress,
 		selectedContextFilters,
@@ -538,6 +804,7 @@ function EventsGUI() {
 		selectedCustomDateFrom,
 		selectedCustomDateTo,
 		excludeUsers,
+		excludeUserRoles,
 	] );
 
 	/**
@@ -547,31 +814,124 @@ function EventsGUI() {
 	 *
 	 * TODO: Move this to a hook.
 	 */
+	// Derived rather than using eventsView itself in loadEvents' deps below:
+	// detailed and compact share this same fetch, and eventsView also flips
+	// between those two, which must not refire the full fetch — only the
+	// switch into or out of table view changes what gets requested.
+	const isTableView = eventsView === 'table';
+
+	// Browsing surrounding events always shows the list, even from the calendar.
+	const isCalendarShown = eventsView === 'calendar' && ! surroundingEventId;
+
+	const isSidebarHidden = hiddenSidebarViews.includes( eventsView );
+
+	// Take the page sidebar out, or put it back.
+	//
+	// The sidebar is printed by a PHP dropin outside this React root, so the
+	// only way to say anything about it from here is to reach up to the wrap
+	// both of them sit in. It has to be done from JavaScript rather than
+	// decided in PHP because the view switches without a page load — a
+	// server-side conditional would be right until the first time someone
+	// used the switcher. The rule itself is in css/styles.css.
+	useEffect( () => {
+		const wrap = document.querySelector( '.SimpleHistoryGuiWrap' );
+
+		if ( ! wrap ) {
+			return undefined;
+		}
+
+		wrap.classList.toggle(
+			'SimpleHistoryGuiWrap--hideSidebar',
+			isSidebarHidden
+		);
+
+		return () => {
+			wrap.classList.remove( 'SimpleHistoryGuiWrap--hideSidebar' );
+		};
+	}, [ isSidebarHidden ] );
+
+	const handleToggleSidebar = useCallback( () => {
+		// Only this view changes. The three views want different amounts of
+		// room, so hiding the sidebar in the table must not quietly hide it
+		// in the detailed list as well.
+		const next = hiddenSidebarViews.includes( eventsView )
+			? hiddenSidebarViews.filter( ( view ) => view !== eventsView )
+			: [ ...hiddenSidebarViews, eventsView ];
+
+		setHiddenSidebarViews( next );
+
+		// Outside the state updater, not inside it. An updater has to be a
+		// pure function of the previous state: React invokes it twice in
+		// StrictMode and may re-invoke it when a render is thrown away, so a
+		// request sent from in there went out twice per click, and would go
+		// out for a render nobody ever saw.
+		//
+		// A failed save is not worth interrupting anyone for; the toggle
+		// still works for this visit. Same reasoning as the view preference
+		// above.
+		apiFetch( {
+			path: '/simple-history/v1/sidebar-visibility',
+			method: 'POST',
+			data: { views: next },
+		} ).catch( () => {} );
+	}, [ eventsView, hiddenSidebarViews ] );
+
 	const loadEvents = useCallback( async () => {
 		setEventsIsLoading( true );
 
 		try {
+			// In table view, Premium fetches and renders the events itself
+			// (see the SimpleHistorySlotTableView fill), so this request's
+			// only job is keeping the new-events notifier and eventsTotal
+			// accurate. Ask for the smallest response that can still answer
+			// both: one row, for the max id/date headers, and a minimal
+			// field set. The count query is not skipped, so eventsTotal
+			// still reflects the real total.
+			const fetchQueryParams = isTableView
+				? {
+						...eventsQueryParams,
+						per_page: 1,
+						_fields: 'id,date_gmt',
+				  }
+				: eventsQueryParams;
+
 			const eventsResponse = await apiFetch( {
 				path: addQueryArgs(
 					'/simple-history/v1/events',
-					eventsQueryParams
+					fetchQueryParams
 				),
 				parse: false,
 			} );
 
 			const eventsJson = await eventsResponse.json();
 
-			setEventsMeta( {
-				total: parseInt(
-					eventsResponse.headers.get( 'X-Wp-Total' ),
-					10
-				),
-				totalPages: parseInt(
-					eventsResponse.headers.get( 'X-Wp-Totalpages' ),
-					10
-				),
-				link: eventsResponse.headers.get( 'Link' ),
-			} );
+			// Table view's request is trimmed to per_page: 1, so its
+			// "totalPages" is really the total event count (one "page" per
+			// event) and its single row is not a real event. Only the
+			// total itself (from the untrimmed count query) is usable, so
+			// keep the existing event list and page count untouched and
+			// just refresh the total that the control bar shows.
+			if ( isTableView ) {
+				setEventsMeta( ( previousEventsMeta ) => ( {
+					...previousEventsMeta,
+					total: parseInt(
+						eventsResponse.headers.get( 'X-Wp-Total' ),
+						10
+					),
+				} ) );
+			} else {
+				setEventsMeta( {
+					total: parseInt(
+						eventsResponse.headers.get( 'X-Wp-Total' ),
+						10
+					),
+					totalPages: parseInt(
+						eventsResponse.headers.get( 'X-Wp-Totalpages' ),
+						10
+					),
+					link: eventsResponse.headers.get( 'Link' ),
+				} );
+			}
 
 			// To keep track of new events we need to store both old max id and new max id.
 			// Extract maxId and maxDate from response headers for accurate new event detection.
@@ -592,22 +952,38 @@ function EventsGUI() {
 				}
 			}
 
-			setEvents( eventsJson );
+			// Table view's single stub row (id + date_gmt only) must never
+			// reach the event list or pager, so leave the last real
+			// events in place until the view switches back and a full
+			// refetch replaces them.
+			if ( ! isTableView ) {
+				setEvents( eventsJson );
+			}
 		} catch ( error ) {
+			// Parse before setting state, so both updates land in the same
+			// render. Awaiting between them renders an intermediate "there is
+			// an error but no details yet" state.
+			const errorDetails = await parseApiFetchError( error );
+
 			setEventsLoadingHasErrors( true );
-			setEventsLoadingErrorDetails( await parseApiFetchError( error ) );
+			setEventsLoadingErrorDetails( errorDetails );
 		} finally {
 			setEventsIsLoading( false );
 		}
-	}, [ eventsQueryParams, page ] );
+	}, [ eventsQueryParams, page, isTableView ] );
 
 	// Debounce the loadEvents function to avoid multiple calls when user types fast.
 	const debouncedLoadEvents = useDebounce( loadEvents, 500 );
+
+	// The debounce coalesces fast filter changes. The first load has nothing to
+	// coalesce, so waiting out the 500 ms trailing edge only delays the first paint.
+	const isFirstLoadRef = useRef( true );
 
 	/**
 	 * Load events when search options are loaded,
 	 * when the reload time is changed,
 	 * or when function debouncedLoadEvents is changed due to changes in eventsQueryParams.
+	 * The very first load happens immediately; subsequent loads are debounced.
 	 */
 	useEffect( () => {
 		// Wait for search options to be loaded before loading events,
@@ -617,8 +993,15 @@ function EventsGUI() {
 			return;
 		}
 
+		if ( isFirstLoadRef.current ) {
+			isFirstLoadRef.current = false;
+			loadEvents();
+			return;
+		}
+
 		debouncedLoadEvents();
 	}, [
+		loadEvents,
 		debouncedLoadEvents,
 		searchOptionsLoaded,
 		eventsReloadTime,
@@ -728,6 +1111,7 @@ function EventsGUI() {
 			hasExtendedSettingsAddOn,
 			hasPremiumAddOn,
 			hasFailedLoginLimit,
+			reactionsEnabled: isReactionsEnabled,
 			experimentalFeaturesEnabled: isExperimentalFeaturesEnabled,
 			eventsSettingsPageURL: settingsPageURL,
 			alertsPageURL,
@@ -735,12 +1119,17 @@ function EventsGUI() {
 			userCanManageOptions,
 			searchOptionsLoaded,
 			currentUserId,
+			// This GUI owns the filter controls, so descendants can filter by
+			// updating state here instead of navigating away.
+			canFilterEventsInPlace: true,
+			hideMessageType,
 		} ),
 		[
 			mapsApiKey,
 			hasExtendedSettingsAddOn,
 			hasPremiumAddOn,
 			hasFailedLoginLimit,
+			isReactionsEnabled,
 			isExperimentalFeaturesEnabled,
 			settingsPageURL,
 			alertsPageURL,
@@ -748,6 +1137,7 @@ function EventsGUI() {
 			userCanManageOptions,
 			searchOptionsLoaded,
 			currentUserId,
+			hideMessageType,
 		]
 	);
 
@@ -755,8 +1145,40 @@ function EventsGUI() {
 		<EventsSettingsProvider value={ eventsSettingsValue }>
 			{ /* Stats bar (EventsStatsBar) was here — removed for now, component still exists if needed. */ }
 
-			{ /* Hide filters when viewing surrounding events */ }
-			{ ! surroundingEventId && (
+			{ /* Not rendered at all in the table view, and not while viewing
+			   surrounding events.
+
+			   The table view carries its own query bar and its own chips
+			   for exactly these filters, so this panel would be a second,
+			   differently-shaped control for the same thing. Leaving it out
+			   of the DOM rather than hiding it also means table-view work
+			   no longer has to reason about a collapsed panel that is still
+			   mounted and still holding state. What made this possible was
+			   moving the /search-options fetch up into useSearchOptions()
+			   above — until then the panel was also the page's bootstrap,
+			   and not rendering it took the page's data with it. */ }
+			{ /* The table view does not render the filter panel, but after
+			   an in-page switch it keeps the space the panel occupied.
+			   Switching from Detailed or Compact to Table otherwise pulled
+			   the whole table up by the panel's height, which reads as the
+			   page breaking rather than as a view changing.
+
+			   Only after a switch, though. On a fresh load of a ?view=table
+			   link — a shared view, a bookmark, the stored preference —
+			   there is no previous layout and so no jump, and the reservation
+			   was simply 65px of blank space at the very top of the page,
+			   above everything, every time. That was the first thing on the
+			   screen and it read as a broken margin. */ }
+			{ ! surroundingEventId &&
+				eventsView === 'table' &&
+				hasSwitchedView && (
+					<div
+						className="SimpleHistory-filters__reservedSpace"
+						aria-hidden="true"
+					/>
+				) }
+
+			{ ! surroundingEventId && eventsView !== 'table' && (
 				<EventsSearchFilters
 					selectedLogLevels={ selectedLogLevels }
 					setSelectedLogLevels={ setSelectedLogLevels }
@@ -772,46 +1194,25 @@ function EventsGUI() {
 					setSelectedCustomDateTo={ setSelectedCustomDateTo }
 					selectedUsersWithId={ selectedUsersWithId }
 					setSelectedUsersWithId={ setSelectedUsersWithId }
+					selectedUserRoles={ selectedUserRoles }
+					setSelectedUserRoles={ setSelectedUserRoles }
 					selectedInitiator={ selectedInitiator }
 					setSelectedInitiator={ setSelectedInitiator }
 					enteredIPAddress={ enteredIPAddress }
-					setEnteredIPAddress={ setEnteredIPAddress }
 					selectedContextFilters={ selectedContextFilters }
 					setSelectedContextFilters={ setSelectedContextFilters }
 					enteredMetadataSearch={ enteredMetadataSearch }
 					setEnteredMetadataSearch={ setEnteredMetadataSearch }
 					showAIOnly={ showAIOnly }
 					setShowAIOnly={ setShowAIOnly }
+					searchOptions={ searchOptions }
+					dateOptionGroups={ dateOptionGroups }
 					searchOptionsLoaded={ searchOptionsLoaded }
-					setSearchOptionsLoaded={ setSearchOptionsLoaded }
-					setPagerSize={ setPagerSize }
-					setMapsApiKey={ setMapsApiKey }
-					setHasExtendedSettingsAddOn={ setHasExtendedSettingsAddOn }
-					setHasPremiumAddOn={ setHasPremiumAddOn }
-					setHasFailedLoginLimit={ setHasFailedLoginLimit }
-					setFailedLoginLimitThreshold={
-						setFailedLoginLimitThreshold
-					}
-					setFailedLoginSuppressedCount={
-						setFailedLoginSuppressedCount
-					}
-					isExperimentalFeaturesEnabled={
-						isExperimentalFeaturesEnabled
-					}
-					setIsExperimentalFeaturesEnabled={
-						setIsExperimentalFeaturesEnabled
-					}
-					eventsAdminPageURL={ eventsAdminPageURL }
-					setEventsAdminPageURL={ setEventsAdminPageURL }
-					setEventsSettingsPageURL={ setSettingsPageURL }
-					setAlertsPageURL={ setAlertsPageURL }
-					setPage={ setPage }
 					onReload={ handleReload }
-					setCurrentUserId={ setCurrentUserId }
-					setUserCanManageOptions={ setUserCanManageOptions }
+					excludeMessages={ excludeMessages }
+					setExcludeMessages={ setExcludeMessages }
 					hideOwnEvents={ hideOwnEvents }
 					setHideOwnEvents={ setHideOwnEvents }
-					defaultDateOptionRef={ defaultDateOptionRef }
 					handleClearFilters={ handleClearFilters }
 					hasAnyActiveFilters={ hasAnyActiveFilters }
 				/>
@@ -824,6 +1225,10 @@ function EventsGUI() {
 					eventsTotal={ eventsMeta.total }
 					eventsQueryParams={ eventsQueryParams }
 					hasAnyActiveFilters={ hasAnyActiveFilters }
+					eventsView={ eventsView }
+					onEventsViewChange={ handleEventsViewChange }
+					isSidebarHidden={ isSidebarHidden }
+					onToggleSidebar={ handleToggleSidebar }
 					newEventsNotifier={
 						<NewEventsNotifier
 							eventsQueryParams={ eventsQueryParams }
@@ -835,38 +1240,7 @@ function EventsGUI() {
 				/>
 			) }
 
-			{ /* View toggle — hidden when browsing surrounding events */ }
-			{ ! surroundingEventId && (
-				<div className="sh-view-toggle">
-					<Button
-						variant={
-							viewMode === 'list' ? 'primary' : 'secondary'
-						}
-						onClick={ () => {
-							const { start, end } = getPeriodRange(
-								calendarDate,
-								calView
-							);
-							setSelectedDateOption( 'customRange' );
-							setSelectedCustomDateFrom( start );
-							setSelectedCustomDateTo( end );
-							setViewMode( 'list' );
-						} }
-					>
-						{ __( 'List', 'simple-history' ) }
-					</Button>
-					<Button
-						variant={
-							viewMode === 'calendar' ? 'primary' : 'secondary'
-						}
-						onClick={ () => setViewMode( 'calendar' ) }
-					>
-						{ __( 'Calendar', 'simple-history' ) }
-					</Button>
-				</div>
-			) }
-
-			{ viewMode === 'calendar' && ! surroundingEventId ? (
+			{ isCalendarShown && (
 				<Suspense
 					fallback={
 						<div className="sh-calendar-loading">
@@ -882,29 +1256,61 @@ function EventsGUI() {
 						eventsQueryParams={ eventsQueryParams }
 					/>
 				</Suspense>
-			) : (
-				<EventsList
-					eventsIsLoading={ eventsIsLoading }
-					events={ events }
-					eventsMeta={ eventsMeta }
-					page={ page }
-					pagerSize={ pagerSize }
-					setPage={ setPage }
-					prevEventsMaxId={ prevEventsMaxId }
-					failedLoginLimitThreshold={ failedLoginLimitThreshold }
-					failedLoginSuppressedCount={ failedLoginSuppressedCount }
-					eventsLoadingHasErrors={ eventsLoadingHasErrors }
-					eventsLoadingErrorDetails={ eventsLoadingErrorDetails }
-					surroundingEventId={ surroundingEventId }
-					surroundingCount={ surroundingCount }
-					hasActiveFilters={ hasAnyActiveFilters }
-					onClearFilters={ handleClearFilters }
-					canAdjustFilters={
-						hasNonDateActiveFilters &&
-						selectedDateOption !== 'allDates'
-					}
-				/>
 			) }
+
+			{ ! isCalendarShown &&
+				( eventsView === 'table' ? (
+					/* Premium fills this Slot with the real table. With no fill —
+				   no Premium, or a Premium too old to know about the Slot —
+				   the preview renders, so the view is never blank. */
+					<Slot
+						name="SimpleHistorySlotTableView"
+						fillProps={ {
+							eventsQueryParams,
+							eventsTotal: eventsMeta.total,
+							hasAnyActiveFilters,
+							eventsIsLoading,
+							eventsReloadTime,
+						} }
+					>
+						{ ( fills ) =>
+							fills.length > 0 ? (
+								fills
+							) : (
+								<TablePreview
+									onBackToList={ () =>
+										handleEventsViewChange( 'detailed' )
+									}
+								/>
+							)
+						}
+					</Slot>
+				) : (
+					<EventsList
+						eventsIsLoading={ eventsIsLoading }
+						events={ events }
+						eventsMeta={ eventsMeta }
+						page={ page }
+						pagerSize={ pagerSize }
+						setPage={ setPage }
+						prevEventsMaxId={ prevEventsMaxId }
+						failedLoginLimitThreshold={ failedLoginLimitThreshold }
+						failedLoginSuppressedCount={
+							failedLoginSuppressedCount
+						}
+						eventsLoadingHasErrors={ eventsLoadingHasErrors }
+						eventsLoadingErrorDetails={ eventsLoadingErrorDetails }
+						surroundingEventId={ surroundingEventId }
+						surroundingCount={ surroundingCount }
+						hasActiveFilters={ hasAnyActiveFilters }
+						onClearFilters={ handleClearFilters }
+						canAdjustFilters={
+							hasNonDateActiveFilters &&
+							selectedDateOption !== 'allDates'
+						}
+						eventsView={ eventsView }
+					/>
+				) ) }
 
 			<EventsModalIfFragment />
 		</EventsSettingsProvider>

@@ -78,10 +78,11 @@ class Experimental_Features_Dropin extends Dropin {
 				<?php esc_html_e( 'View current experimental features', 'simple-history' ); ?>
 			</summary>
 			<ul class="description" style="margin-top: 0.5em; list-style: disc; padding-left: 1.5em;">
-				<li><?php esc_html_e( 'Role & Capability change logging', 'simple-history' ); ?></li>
-				<li><?php esc_html_e( 'Feature discovery bar in page header showing active and available features', 'simple-history' ); ?></li>
-				<li><?php esc_html_e( 'Event reactions — react to events with a thumbs up', 'simple-history' ); ?></li>
-				<li><?php esc_html_e( 'Personal-data erasure integration — anonymize a user\'s activity-log entries from Tools → Erase Personal Data', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'Failed email logging, and a warning when unusually many emails are sent in an hour', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'Failed application password logins are logged', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'WP-CLI events show the SSH connection they came from', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'History column and "View history" link in the post and page lists', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'Open Simple History after login, a personal option on each user\'s profile screen', 'simple-history' ); ?></li>
 			</ul>
 		</details>
 		<?php

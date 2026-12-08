@@ -3,8 +3,8 @@
 Contributors: eskapism, wpsimplehistory
 Donate link: https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_donate_link
 Tags: history, audit log, event log, user tracking, activity
-Tested up to: 7.0
-Stable tag: 5.29.0
+Tested up to: 7.1
+Stable tag: 5.38.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,9 +12,11 @@ Track changes and user activities on your WordPress site. See who created a page
 
 ## Description
 
-Trusted by 300,000+ WordPress sites, rated 4.9 stars with [430+ five-star reviews](https://wordpress.org/support/plugin/simple-history/reviews/?filter=5), actively developed for 10+ years, and translated into 15+ languages.
+Trusted by 300,000+ WordPress sites, rated 4.9 stars with [450+ five-star reviews](https://wordpress.org/support/plugin/simple-history/reviews/?filter=5), actively developed for 10+ years, and translated into 15+ languages.
 
 Simple History is the complete audit log for WordPress. It tracks every meaningful change — content edits, user logins, plugin updates, security events, and more — so site owners, teams, agencies, and developers always know who did what and when. Just install and activate; no configuration required.
+
+Every event is written to be read: plain language like _Updated page "About us"_, relative timestamps such as "5 minutes ago", and before/after comparisons instead of raw data dumps.
 
 ### 🔍 How Simple History Helps in Real Situations
 
@@ -62,12 +64,18 @@ _"I see three failed logins from an unfamiliar IP address overnight. Let me clic
 
 -   Privacy data export and user data erasure requests
 -   Privacy page changes
--   IP addresses anonymized by default — no cookies, no external fonts
+-   IP addresses are masked by default: the last part is removed before storing
+-   Sets no cookies and loads no external fonts
+-   WordPress AI plugin activity is logged without ever storing API keys or prompt content
 
 ### 🔌 Built-in Third-Party Plugin Support
 
 Simple History includes built-in logging for:
 
+-   **Two Factor** – Logins are logged when the two-factor code is accepted, with the method used, and wrong codes as failed logins
+-   **Wordfence** – Whether a login used two-factor authentication and which method, and wrong codes as failed logins
+-   **Kadence Security (formerly Solid Security)** – Wrong two-factor codes as failed logins
+-   **WordPress AI plugin** – Feature toggles, AI provider and model changes, and connector approval requests, grants, and revocations
 -   **Jetpack** – Module activations and deactivations
 -   **Advanced Custom Fields (ACF)** – Field group and field changes
 -   **User Switching** – User switch events
@@ -78,11 +86,13 @@ Simple History includes built-in logging for:
 -   **Duplicate Post** – Post and page cloning
 -   **Beaver Builder** – Layout, template, and settings saves
 
+Plugins that log to Simple History themselves include my [CMS Tree Page View](https://wordpress.org/plugins/cms-tree-page-view/) (page moves and new pages) and [Simple SEO](https://wordpress.org/plugins/simple-seo/) (SEO title and description changes, with before and after).
+
 Is your plugin missing? Plugin authors can add support using the [logging API](https://simple-history.com/docs/logging-api/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_logging_api).
 
 ### 💬 What Users Say
 
-[430+ five-star reviews](https://wordpress.org/support/plugin/simple-history/reviews/?filter=5) on WordPress.org:
+[450+ five-star reviews](https://wordpress.org/support/plugin/simple-history/reviews/?filter=5) on WordPress.org:
 
 -   _"So far the best and most comprehensive logging plugin"_ – [@herrschuessler](https://wordpress.org/support/topic/so-far-the-best-and-most-comprehensive-logging-plugin/)
 -   _"The best history plugin I've found"_ – [Rich Mehta](https://wordpress.org/support/topic/the-best-history-plugin-ive-found/)
@@ -174,6 +184,12 @@ Yes, you can export logs in **CSV** or **JSON** format for further analysis.
 
 Yes! Simple History supports many popular plugins out of the box. Additionally, developers can integrate it with any plugin using the [Logging API](https://simple-history.com/docs/logging-api/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_faq_api).
 
+### Does Simple History log the WordPress AI plugin?
+
+Yes. When the official WordPress AI plugin is active, Simple History logs when AI features are turned on or off, when a feature's AI provider or model changes, and when plugins or themes request, are granted, or lose access to an AI provider on the Connector Approvals screen.
+
+API keys and AI prompt or response content are never logged — those stay in the AI plugin's own settings.
+
 ### Will this plugin slow down my website?
 
 No, Simple History is lightweight and optimized for performance. Most logging occurs in the WordPress admin area when a WordPress user performs an action.
@@ -195,7 +211,7 @@ For more details, check the [hooks documentation](https://simple-history.com/doc
 
 ### How long is the history kept?
 
-By default, logs are stored for **60 days**.
+By default, logs are stored for **30 days**. Sites that installed Simple History before version 5.25.0 keep **60 days**.
 
 Upgrade to [Simple History Premium](https://simple-history.com/add-ons/premium?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_premium) to change this using a GUI.
 
@@ -207,14 +223,15 @@ Yes! You can **filter logs by username**, making it easy to track individual act
 
 GDPR compliance depends on **how you use the plugin** and how you handle collected data. WordPress guidelines prohibit plugins from making legal compliance claims, so you should review your site's data policies to ensure compliance.
 
-That said, Simple History follows **privacy-friendly practices**:
+What Simple History does by default:
 
--   ❌ No Google Fonts
--   ❌ No cookies
--   ❌ No local storage
--   ✅ IP addresses are anonymized by default
+-   ❌ Loads no Google Fonts
+-   ❌ Sets no cookies
+-   ❌ Keeps no data in the browser's local storage
+-   ✅ Masks IP addresses: the last part is removed before storing (192.168.1.x; IPv6 addresses keep only the first half)
+-   ✅ Looks up an IP address at ipinfo.io only when an administrator clicks it
 
-Since the plugin logs events (which may contain personal data), it's **your responsibility** to ensure GDPR compliance based on your site's usage.
+The log can contain personal data (called personal information in some laws), such as usernames, email addresses and masked IP addresses. A masked IP address can still be linked to a person through the rest of the log entry. Which privacy laws apply, and what they require, depends on your site, so mention the activity log in your privacy policy. Simple History adds suggested text for this under Settings → Privacy → Policy Guide.
 
 For more information, see our support page [GDPR and Privacy: How Your Data is Stored in Simple History](https://simple-history.com/support/gdpr-and-privacy/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_gdpr_support).
 
@@ -250,435 +267,345 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 -   [Add a 5-star review so other users know it's good.](https://wordpress.org/support/plugin/simple-history/reviews/?filter=5)
 -   [Get the premium add-on for more features.](https://simple-history.com/add-ons/premium?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_premium)
 
-> 🧪 **Experimental** entries are gated behind the experimental features setting (Settings → Simple History → Experimental). Enable it to try them, then share feedback so we know what to ship for everyone.
+> Experimental entries are gated behind the "Experimental features" checkbox under Simple History → Settings. Tick it to try them, then share feedback so we know what to ship for everyone.
 
 ### Unreleased
 
-#### Added
+**Changed**
 
--   Calendar view on the event log — toggle between List and Calendar to browse events in a month/week/day grid, with per-day severity indicators and mini event previews.
-
-### 5.29.0 (June 2026)
-
-🔒 This release brings Simple History together with WordPress's built-in privacy tools: a person's activity log is now included in personal-data exports (Tools → Export Personal Data), and a new "Privacy & Data" settings tab explains how it works. Plus: overview action links across user, plugin, post, and media events, and action links on core update and privacy events for quicker navigation.
-[Read more about all changes in the release post](https://simple-history.com/2026/simple-history-5-29-0-released/)
+-   Experimental — Failed email events now say which plugin or function sent the email, how it was sent (PHP mail, sendmail or SMTP server and port), the sender's domain and whether it matches the site's, the error code, and the recipients' domains. For WordPress's own emails they also name the email, like "Password reset". Email addresses, subjects and message text are still not stored. The summary of failures not logged one by one says which code sent them.
 
 **Added**
 
--   Overview action links on user, plugin, post, and media events — "All users", "All plugins", "All posts" / "All pages" / "All `<custom-post-type>`", "All media". Also shown on delete events where the per-item link would dead-end. The "All users" link shows only on user-management events (profile updated, user created, user deleted), not on login, logout, failed-login, or session-destroy events.
--   "About this version" and "WordPress X.Y release notes" action links on core update events for major-version bumps.
--   Action links on privacy events: data export and erasure requests link to the matching WordPress tool page (Tools → Export Personal Data / Erase Personal Data), and privacy page changes link to the page editor and Settings → Privacy.
--   Simple History's activity log is now included in WordPress's personal-data export (Tools → Export Personal Data): the events a person performed are exported automatically. Previously the activity log was left out of export requests entirely.
--   New "Privacy & Data" settings tab (Settings → Simple History) describing how Simple History works with WordPress's personal-data export and erasure tools.
--   🧪 **Experimental** — Exports also include activity about a person performed by others (e.g. an admin editing their profile, failed logins targeting their account), with other people's names and emails redacted from those "about you" entries.
--   🧪 **Experimental** — Running a WordPress personal-data erasure (Tools → Erase Personal Data) now anonymizes the person's data in matching activity-log entries — IP address, user agent, login, email, and role are removed — while keeping each entry as an audit record so the log isn't left with gaps.
+-   Experimental — A warning in the log when 1,000 or more emails are sent within an hour, with which plugin or function sent them. Change the number with the `simple_history/mail_volume/threshold` filter, or return 0 to turn it off. Nothing is blocked.
+-   Calendar view on the event log — pick it from the view switcher to browse events in a month/week/day grid, with per-day severity indicators and mini event previews.
+
+### 5.38.0 (December 2026)
+
+Changes to user roles and capabilities are now logged on every site, and Tools → Erase Personal Data now also covers the log. Also new: find every event for a page from its menu, and failed plugin updates are logged as failed.
+[Screenshots and details in the release post](https://simple-history.com/2026/simple-history-5-38-0-released/)
+
+**Added**
+
+-   **Role and capability logging**: roles created, renamed and deleted, and capabilities added or removed, including which plugin made the change. This was an experimental feature before.
+-   **Personal data erasure**: Tools → Erase Personal Data removes the person's name, email address, IP address and browser details from log entries for things they did, and their email address from other entries about them. The entries themselves are kept. Personal data exports include activity about the person by others, and people without an account, like commenters, are found by email. This was an experimental feature before.
+-   **Find events for this page** in the actions menu of post and page events.
+-   Experimental — Option on your profile screen to open Simple History instead of the Dashboard after you log in.
 
 **Changed**
 
--   Action link labels dropped the "View" prefix: "View plugin info" → "Plugin info", "View Site Health" → "Site Health", "View changelog" → "Changelog". Verbs kept where multiple actions target the same noun (Edit / View / Preview post).
--   External action links now show an "open in new tab" icon and open in a new tab.
--   Dashboard widget action links are now more compact — icons are hidden and spacing between links is tighter, so the event message stays the visual anchor on the smaller "glance" surface. The main History page is unchanged.
--   License reminder for missing add-on license keys moved from a full-width banner on every Simple History page to a dismissible card in the History Insights sidebar. Visiting Settings → Licenses also dismisses it. A new `simple_history/license_reminder/should_show` filter lets managed/Composer installs suppress it site-wide.
--   🧪 **Experimental** — Role and capability events no longer dump the full list of capability slugs into the event headline. A plugin activation that adds 40 caps to a role now reads "Added 40 capabilities to role Editor" instead of a paragraph of slugs. The full list is still available in the event details panel.
+-   AI agents can read the event log through the WordPress Abilities API when you turn on the new "Let AI agents read the event log" setting under Settings → General (WordPress 6.9 and later). It no longer needs experimental features, so if you used it before, turn the setting on.
+-   Site Health events for a resolved issue now show what the issue was.
+-   Searching the log for a page's title also finds events for its child pages.
 
 **Fixed**
 
--   Alt-text changes to media made via direct meta updates (e.g. `wp post meta update <id> _wp_attachment_image_alt "..."`) are now logged. Previously only changes made through wp-admin or the REST API were captured, so automation and CLI scripts could update alt text silently.
--   Removed custom fields on post updates are now counted in the event details. Previously deleted post meta keys were silently dropped from the log entry.
--   The UTC publish date no longer appears as a duplicate row in post update details. It was redundant with the "Publish date" row and produced confusing `0000-00-00 00:00:00` diffs when a post was first published.
-
-### 5.28.0 (May 2026)
-
-Ready for [WordPress 7.0](https://make.wordpress.org/core/7-0/)! This version is tested and confirmed working on the latest WordPress version. It also adds logging for the new [AI Connectors Screen](https://make.wordpress.org/core/2026/03/18/introducing-the-connectors-api-in-wordpress-7-0/). Plus: WP-CLI and REST API coverage for content and settings changes. And the usual round of UI improvements and bug fixes.
-[Read more about all changes in the release post](https://simple-history.com/2026/simple-history-5-28-0-released/)
-
-**Added**
-
--   WordPress 7.0 AI Connectors screen changes are now logged.
--   Built-in WordPress settings changed via the REST API (`POST /wp/v2/settings`) or WP-CLI (`wp option update`) are now logged. Previously the Options Logger only captured changes made through Settings → General/Writing/Reading/Discussion/Media/Permalinks, so automation, scripts, and AI agents could change the site tagline, title, default category, permalinks, and similar settings invisibly.
--   Post, user, media, menu, widget, and privacy page changes made via WP-CLI or the REST API are now logged. Previously these loggers only captured changes from inside wp-admin, so commands like `wp post create`, `wp post update`, `wp user update`, `wp menu item add`, and REST-driven edits from external tools or AI agents were not recorded.
--   Post update events now expose status, publish date, comment status, author, and page template as structured data in the REST API, "Copy as JSON", and "Copy as Markdown" outputs — previously these fields were only available as prerendered HTML, so external clients had to parse the markup.
--   Action link on Options Logger events for quick navigation back to the Settings page where the option lives.
--   "How are AI agents detected?" link in the AI agent attribution tooltip, pointing to a [docs article that explains the detection signals](https://simple-history.com/docs/ai-agent-detection/).
--   System Information page, `wp simple-history db stats`, and the `/wp-json/simple-history/v1/support-info` REST endpoint now report the charset and collation of each Simple History table — useful when diagnosing emoji-related context-drop issues.
--   Reminder card on Simple History pages when an add-on is installed without a license key entered, so users notice that updates won't arrive until the key is added. Links directly to the license entry field.
-
-**Changed**
-
--   `wp simple-history info` now shows "Experimental features: enabled" when experimental features are active.
--   Options Logger event details show the change inline as a single row (new value → strike-through old value) labeled with the setting name (e.g. "Site Title", "Tagline"), instead of stacked "New value" / "Old value" rows.
--   Admin display for post update status, publish date, comment status, author, and page template switches from a stacked table row ("Changed from draft to publish") to an inline pill style ("Status: draft → publish"), matching how user profile changes already render. Title, content, custom field, term, and featured-image diffs still render in the existing table layout.
-
-**Fixed**
-
--   "Copy as JSON" and "Copy as Markdown" now include the full event context (request URI, method, user agent, error codes, etc.), making copied payloads self-contained for triage and bug reports.
--   IP addresses are now included in failed application password authentication events, matching how wp-login failures already worked.
--   New installs create history tables as `utf8mb4` (using `$wpdb->get_charset_collate()`), so emoji and other 4-byte UTF-8 characters in events are preserved.
--   Support info page no longer prints a "no such table: dbstat" database error when `WP_DEBUG` is on and SQLite's optional `dbstat` virtual table isn't available (notably on WordPress Playground).
--   "Most active users" widget no longer shows nameless entries for users without a display name.
--   Redirect loops in wp-admin for low-privilege users. A legacy-URL redirect intended only for the old `/wp-admin/index.php?page=simple_history_page` bookmark was also firing for unrelated access-denied events on the dashboard, which could send users in circles. [#639](https://github.com/bonny/WordPress-Simple-History/issues/639)
--   🧪 **Experimental** — Brute-force attempts against `xmlrpc.php` now show which account is being targeted instead of logging an empty username.
-
-### 5.27.0 (May 2026)
-
-🤖 This release adds AI agent attribution to log events, so you can see when an action was triggered through Claude Code, ChatGPT, or other AI tools. Also, Action links are now front-and-center for media, plugins, users, menus, and failed plugin installs.
-[Read more about all changes in the release post](https://simple-history.com/2026/simple-history-5-27-0-released/)
-
-**Added**
-
--   Plugin active/inactive status is now recorded when plugins are updated, shown in event details when the plugin was inactive at update time.
--   Success confirmation and automatic log refresh after manually adding a log entry.
--   Action links for media attachments (Edit, View), plugins ("View changelog"), user profiles ("Edit user"), menu edits ("Edit menu" and "Manage menu locations".
--   "Show error message" action link on plugin install/update failure events — opens the event details modal where the underlying error message and diagnostic context are shown.
--   `wp simple-history info` WP-CLI command — prints the installed version, premium add-on status, and a list of useful subcommands.
--   New opt-in columns for `wp simple-history list` via `--fields=`: `date_relative` ("5 minutes ago" style timestamps), `site` (blog name and host, useful when comparing output across installs), and `ai_agent` (detected AI tool name when an event was initiated through an AI agent).
--   AI agent attribution on event log rows: when an event is triggered by an AI tool (Claude Code, ChatGPT, MCP clients, the Abilities API, etc.), a sparkle icon and the agent name appear next to the user who initiated the event. The signed-in user remains the actual initiator — this is additional audit context, not an authentication signal.
--   "AI-initiated events only" filter in the expanded filters panel — quickly narrow the log to actions triggered via AI tools.
--   New "Copy as JSON" menu item for each event, that copies the full event payload — including all context data — for scripting and debugging.
--   🧪 **Experimental** — "History" column on post and page list tables showing recent activity at a glance, with "View history" row action links.
--   🧪 **Experimental** — Failed application password authentication on REST API and XML-RPC requests is now logged as a warning, with the attempted user, error code and message, request URI, request method, and user agent. Closes a visibility gap where wrong app password attempts left no trace in the log, while wp-login failures already did. Can also be toggled directly via the new `simple_history/log_failed_app_password_auth` filter.
-
-**Changed**
-
--   Event details for 12 loggers are now more consistent across the UI and structured in the REST API (migrated from manual HTML output to the Event Details API).
--   Navigational links in comment and plugin events (e.g. "Edit comment", "View plugin info") moved from event details to the action links bar for better discoverability.
--   Date filter dropdown reorganized: "All dates" moved to the top as the reset option, presets grouped under "Recent" (Today through Last 60 days, plus "Custom range…"), and specific months grouped under "By month" — easier to scan and matches how users think about date ranges.
--   "Copy detailed event message" action menu item renamed to "Copy as Markdown" with a richer Markdown layout (heading + properties table + structured details + context table) suitable for pasting into a ticket, Slack, or notes app. The Details section reflects what the event row shows (e.g. plugin description / version / author for plugin install events).
--   Stats page "Events overview" chart and sidebar "History Insights" daily activity chart switched from line charts to bar charts, with today highlighted in a contrasting accent color for at-a-glance recency.
+-   Plugin updates that fail while downloading or unzipping are logged as failed, with the error message and a link to the changelog. They were logged as successful updates, or not at all.
+-   Changes to the administration email address in Settings → General are now logged, including the confirmation and the cancel.
+-   Role changes made through the REST API, for example from apps and integrations, are now logged with the right roles.
+-   Erasing a person's data could keep running without finishing on sites with a persistent object cache.
+-   Event messages with a count use the singular for one item, like "1 capability", "1 WordPress core file" and "Removed 1 event".
 
 **Security**
 
--   Event reaction endpoints now enforce per-event read permissions to prevent logged in users to be able to read events they shouldn't have access to. Reactions are experimental and off by default. Many thanks to Ly Hoang at Wordfence for responsibly disclosing this vulnerability.
--   Password reset request events no longer store the full reset email body, which contained the activation URL. User, email, and origin are still logged.
--   Removed the `simple_history/comments_logger/log_failed_password` and `simple_history/comments_logger/log_not_existing_user_password` filters, which could log plaintext passwords from failed logins. Both defaulted to off.
+-   Plugin update events no longer store license keys that premium plugins put in their download address.
+
+### 5.37.1 (December 2026)
+
+Logins with Kadence Security two-factor authentication are logged again, and failed plugin updates show why they failed. Also fixed: WP-CLI core updates logged as automatic, and missing images on Bedrock sites.
 
 **Fixed**
 
--   Retention upsell message showing "deleted in 0 days" when event deletion is imminent. Now shows "scheduled for deletion" instead.
--   Menu logger flagging unrelated items as "Renamed" on every menu save. Items with HTML in their label, and items inheriting their label from a linked page, are no longer reported as renamed when nothing was actually changed.
--   Menu logger not surfacing renames of the menu itself — the previous and new menu name are now shown in the event details when the "Menu Name" field is changed.
-
-### 5.26.0 (April 2026)
-
-This version makes the log actions more discoverable by moving them out of the dropdown menu and into inline buttons. It also contains a new experimental feature: reactions!
-
-[Read more about it in the release post](https://simple-history.com/2026/simple-history-5-26-0-released/)
-
-**Added**
-
--   Media, Comments, and Themes sections to the weekly email summary report. Comments section only appears when comments are enabled on the site.
--   `--fields` support for `wp simple-history list` WP-CLI command, including a `reactions` field showing reaction counts.
--   🧪 **Experimental** — Event reactions: react to log events with a thumbs up emoji, with a Slack-style emoji picker in the actions bar.
+-   Logins with Kadence Security two-factor authentication were not logged since 5.35.0.
+-   Images in the user card and IP address popover didn't load on sites with a moved wp-content folder, such as Bedrock installs.
+-   WordPress updates run from WP-CLI were logged as automatic updates.
+-   Failed plugin updates now have a "Show error message" link with the reason the update failed.
+-   Unsticking an event that wasn't sticky returned an error in the REST API.
+-   "Clear filters" left some exclusion filters from shared links and saved views in place, so events stayed hidden.
 
 **Changed**
 
--   Control bar actions are now inline buttons instead of a dropdown menu, making Export, Create Alert, Create Log Entry, and Share View more visible and accessible.
--   Expanded filters panel: reordered filters with Users first, moved "Hide my own events" into the Users row, replaced initiators help link with an icon, and trimmed helper text for a cleaner layout.
+-   Password reset requests and resets show the IP address, like logins do.
+-   Post edits no longer list the SEO scores that Yoast SEO and Rank Math recalculate on every save.
+-   For developers: the REST endpoint that sends a test email report accepts only POST requests.
+-   For developers: filtered event links built by the plugin now keep search, log level, initiator and exclusion filters.
 
-**Fixed**
+### 5.37.0 (November 2026)
 
--   Memory exhaustion when exporting large event logs by reducing batch size and eliminating redundant database queries.
--   Layout shift in control bar action buttons while search options are loading.
--   Oversized file type icon for non-image attachments (e.g. DOCX, PDF) in the event log.
-
-### 5.25.0 (March 2026)
-
-This release focuses on keeping your database lean. Three features that reduce log storage size are now active for all users: smarter default retention for new installs, failed login rate limiting, and compact diff storage for post content changes.
-[Read more about it in the release post](https://simple-history.com/2026/simple-history-5-25-0-released/)
+You can now filter the log by user role, for example to see only what administrators and editors did.
+[Read more in the release post](https://simple-history.com/2026/simple-history-5-37-0-released/)
 
 **Added**
 
--   Failed login rate limiting is now active for all users, capping logging at 100 consecutive failed attempts to prevent database bloat from brute force attacks.
--   Compact diff storage for post content changes is now active for all users, storing only a compact diff instead of full old+new content (up to 99% smaller for typical edits) with automatic fallback when the diff would be larger.
--   Search is now faster and more accurate for all users: queries skip occasion grouping for speed and only search relevant context keys from registered loggers instead of scanning all metadata. Previously this was an experimental opt-in feature. Use the "Event metadata" search field in the advanced filters to search all metadata (similar to the old behavior).
--   Hover-reveal quick action button on event rows for faster access to event details.
--   List of current experimental features shown near the enable toggle in settings.
--   "/" keyboard shortcut to focus the search input, with a visual hint badge. Pressing Escape returns focus to the previously focused element.
--   Settings and Premium/Get Premium buttons in the top-right header, replacing the Add-ons link.
--   Email Reports settings moved to their own sub-tab under Settings for better discoverability.
--   New installs default to 30-day retention (existing installs keep 60 days), keeping your database lean from day one.
--   🧪 **Experimental** — Feature discovery bar in the page header showing active features and settings status with dot indicators. Each item links directly to its settings section for quick access.
-
-**Changed**
-
--   Search and filters redesigned into a single compact row with search input, date selector, and action buttons — replacing the previous multi-line layout.
--   Expanded filters panel now stacks labels above inputs on smaller screens for better usability.
--   History Insights sidebar: today's data point is now highlighted with a visible dot and the end date shows "(today)" for clarity.
--   History Insights sidebar: reduced y-axis clutter on the activity chart for a cleaner look.
--   History Insights sidebar: database stats section is now visually separated as footer content with cache freshness info moved into the tooltip.
+-   **Role filter** for the event log. It uses the role the user had when the event happened.
+-   For developers: `user_roles` and `exclude_user_roles` in the REST API, `Log_Query` and WP-CLI. Extra roles are stored as `_user_role_2`, `_user_role_3` and so on.
 
 **Fixed**
 
--   Dashboard widget corners not matching the new rounded style in WordPress 7.0.
--   PHP notice on the widget editor screen (widgets.php) caused by the command palette script loading `wp-editor` on non-post-editor screens.
--   Occasion counts in the RSS feed were always zero and never rendered.
--   Inverted condition in the GitHub plugin info handler that caused it to always fail.
--   "No matching events" empty state text and icon too light to meet WCAG AA contrast requirements.
--   Deprecation notice when using Yoast Duplicate Post 4.6, which replaced the `dp_duplicate_post` and `dp_duplicate_page` hooks with `duplicate_post_after_duplicated`.
+-   Login, logout, password reset and User Switching events didn't store the user's role.
+
+### 5.36.0 (October 2026)
+
+Post edits are easier to read outside the log: Copy as JSON, log files and forwarded events list each changed field with its old and new value. This release also contains security fixes.
+[Screenshots and details in the release post](https://simple-history.com/2026/simple-history-5-36-0-released/)
+
+**Added**
+
+-   Experimental — A short "Updated to Simple History X.Y.Z" line at the top of the log after an update, with how many new features and fixes it brought and a link to the release post. Premium updates get their own line.
+-   Experimental — Premium customers see a message on the log page when a subscription payment didn't go through or the subscription is about to end, and sites with an expired Premium license see what's new in Premium since their version.
+
+**Changed**
+
+-   Post title, permalink, excerpt and content changes are separate fields with old and new values in the REST API, Copy as JSON and Copy as Markdown. For long posts, only the changed lines of the content are listed.
+-   Premium and other add-ons check for updates only when WordPress itself checks for updates, so admin pages no longer wait for simple-history.com.
+-   For developers: the `simple_history/post_logger/label_for_key` filter also gets the status, publish date, comment status, author and template labels of post changes. Labels are escaped, so return plain text.
+-   For developers: the `simple_history/post_logger/post_updated/diff_table_output` filter no longer gets the title, permalink, excerpt, content and other changed fields, only the rows that callbacks add. `Post_Logger::extra_diff_record()` is deprecated and no longer used.
+
+**Fixed**
+
+-   Similar events didn't load on sites that use SQLite instead of MySQL with version 2.x of the [SQLite Database Integration](https://wordpress.org/plugins/sqlite-database-integration/) plugin.
+-   Log files written by [Log Forwarding](https://simple-history.com/features/log-forwarding/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_changelog_log_forwarding) → Local Files now include what changed in each event, like the roles added and removed on a profile edit, not only the event message.
+-   The one-click [weekly email](https://simple-history.com/features/weekly-email-report/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_changelog_weekly_email) offer and its confirmation now name everyone who will get the email, like the site admin, not only you.
+-   Page template changes: the first template picked for a page wasn't logged, block themes showed the template slug instead of its name, and an extra row labelled "page_template_name" showed next to the Template row.
+-   "Check again" on Dashboard → Updates now checks for new versions of Premium and other add-ons right away, instead of up to an hour later.
 
 **Security**
 
--   Nonce verification added to the GitHub plugin info AJAX handler to prevent CSRF.
+-   Similar events now follow the same access rules as the log, so editors no longer see events like failed logins there.
+-   Forwarded IP addresses, usernames and user agents are now capped in length, so a single crafted request can't fill the log.
+-   IP addresses in Limit Login Attempts events are now anonymized and hidden from users who can't view IP addresses.
+-   Plugin and theme file edits are logged only when WordPress accepts the edit.
+-   Stealth Mode now also hides events in the REST API and Abilities API, and history links, notices and the command palette, from users outside the allowlist.
+-   Hardened database queries and output escaping in the plugin stats and the category and settings events.
+-   Line breaks and control characters in event text are escaped in the log file, so they can't add fake lines or change what a terminal shows.
 
-### 5.24.1 (March 2026)
+### 5.35.0 (October 2026)
+
+This release is about logins and privacy. Logins with two-factor authentication are logged when the code is accepted, IP addresses in the log are only shown to administrators, and there is suggested text about the log for your privacy policy. The weekly email settings got simpler too.
+[Read more about it in the release post](https://simple-history.com/2026/simple-history-5-35-0-released/)
+
+**Added**
+
+-   Suggested privacy policy text for the activity log, under Settings → Privacy → Policy Guide.
+-   Support for the Two Factor plugin: logins are logged when the two-factor code is accepted, not when the password is entered, and show whether two-factor authentication was used.
+-   Logins on sites using Wordfence show whether two-factor authentication was used, and how: authenticator app, recovery code, passkey or remembered device.
+-   Experimental — Emails that WordPress fails to send are logged as errors, and a notice in the sidebar and email settings shows how many failed in the last 30 days.
+-   Experimental — WP-CLI events store the command, the server user and, for commands run over SSH, the masked IP address they came from. Nothing is shown in the log yet.
+
+**Changed**
+
+-   Weekly email settings have a "Site admin" checkbox that sends the email to the site's admin address and follows it when it changes, and adding more recipients no longer stops the email to the admin.
+-   IP addresses in the log are shown only to administrators. Editors and other roles that can read the log no longer see them in events, event details, exports or search. The secret RSS feed still shows them.
+-   IP addresses are described as masked instead of anonymized, since a masked address can still be linked to a person through the rest of the log entry.
+-   XML export events say what was exported (all content or a post type) and show the author, category, date and status filters used, also for past exports.
+-   Experimental — Role logger: removing capabilities from a role is a notice instead of a warning, and granting a capability that controls the site (such as `manage_options` or `install_plugins`), or creating a role with one, is now a warning.
+
+**Fixed**
+
+-   The IP address of people who comment is now masked like every other IP address in the log, and only administrators can see it. Earlier comment events keep the full address but are hidden from other roles.
+-   Core files check no longer reports official WordPress files in the site's language or in English as modified, such as a German `wp-config-sample.php` on a site installed in English.
+-   Image changes in event details, such as a new featured image, line up with the text changes above them.
+-   Event details are easier to read on phones: each label sits above its value, and image thumbnails fit inside their column.
+-   Wrong two-factor codes from the Two Factor, Kadence Security (formerly Solid Security) and Wordfence plugins are logged as failed logins.
+
+### 5.34.0 (September 2026)
+
+Too many events in your log to get an overview? The new _compact view_ may come in handy then. And Premium users get an even more compact view with the new _table view_, for digging into your events. There is also a new button that hides the sidebar, to give you full focus on the log with less distraction. [Read more about this and more in the release post →](https://simple-history.com/2026/simple-history-5-34-0-released/).
+
+**Added**
+
+-   [Table view](https://simple-history.com/features/table-view/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_changelog_table_view) for research and debugging sessions: sort, filter, compare two events side by side, and export (Premium).
+-   "Hide sidebar" button next to the view switcher, so the event log can use the full width of the page. Each view remembers its own choice: the table view starts without the sidebar, the detailed and compact views with it.
+-   Events can now be sorted by date, id, level, logger or event type through the REST API (`orderby` and `order`) and on the command line (`wp simple-history event list --orderby=id --order=asc`).
+-   Events can be counted instead of listed through the REST API (`/events/aggregate`), grouped by date, level, logger or initiator. The same filters apply, so it counts exactly what the list would have shown.
+-   Thumbnail on "Edited attachment" events, so you can see which image the event is about.
+-   Links on tips in the sidebar and dashboard widget, pointing to the documentation or feature page for what the tip describes.
+
+**Changed**
+
+-   The compact event log view is no longer experimental. The Detailed/Compact switch is now available to everyone from the event log page.
+-   Custom field changes on posts name the fields that changed instead of only counting them.
+-   Custom field and term changes on posts are included in event details from the REST API and WP-CLI.
+-   New installs get a notice a few days before their oldest events are cleared out for the first time. It explains why, mentions that you can export your log, and stays until you close it.
+
+**Fixed**
+
+-   Sorting the event log oldest first now works. `order=asc` was accepted and then ignored on the default event listing, which returned newest first anyway.
+-   The "new events" count above the log now respects your filters. With "Hide my own events" on, or event types hidden, it counted events the list would never show — so it could announce new activity and then show you nothing when you clicked it.
+-   Changed post excerpts are labelled "Excerpt" instead of the raw field name.
+-   Custom field changes made in the block editor's meta boxes, like the Custom Fields panel, are now logged.
+-   Empty custom fields that some plugins create when a post is first saved are no longer listed as added.
+-   Internal keys from Advanced Custom Fields no longer clutter the list of changed custom fields.
+-   Tips that mention Premium are hidden on sites that have turned promotional messages off.
+-   Image thumbnails on media events name the image for screen reader users.
+-   Weekly email with no recipients set was never sent. It now goes to the site admin email until you add recipients, and the settings page tells you so.
+-   Test email is sent to the weekly email's recipients instead of to you, and the button says who that is.
+-   Experimental — Role and capability changes a plugin makes on its own, such as after an update, are credited to WordPress instead of whoever was logged in, and name the plugin that made them.
 
 **Security**
 
--   RSS feed error response no longer exposes the feed secret token in the self-referencing link.
+-   Database errors from the event log no longer include the database's own error message in the API response. Reading the log needs a lower capability than most things in WordPress, and a MySQL error names tables and columns.
+
+### 5.33.0 (September 2026)
+
+The weekly email is redesigned. It opens with a summary of your week, and every number links to its events. Events by WordPress and visitors are no longer credited to the logged-in admin, and Redirection logging works again with Redirection 5.10. And some minor fixes here and there.
+[Read more about it in the release post](https://simple-history.com/2026/simple-history-5-33-0-released/)
+
+**Added**
+
+-   Weekly email can now be turned on with one click from the welcome notice, the welcome log entry and the log sidebar (yup, we really like the weekly email, and we think you will too!).
+-   Experimental: Compact view for the event log, which fits more events on the screen.
 
 **Changed**
 
--   Capabilities added to roles are now logged at "notice" level instead of "warning" to reduce unnecessary alarm during routine plugin activations.
+-   Weekly email design updated:
+    -   wider layout, section icons, clickable numbers linking to matching events, shorter captions and a single "Nothing to report" line for empty sections.
+    -   now includes a plain-text version, so it's less likely to end up in spam.
+    -   opens with a short summary of the week: event count, change from last week, failed logins and most active user.
+    -   ...and closes with a tip.
+-   WordPress, WP-CLI, anonymous user and "other" cards link to their events for all users.
+-   Repeated edits of the same Simple History setting are grouped into one row.
+-   "Similar events" link is now an expand/collapse control that keeps keyboard focus.
+-   Event details line up with the event text, and long labels wrap instead of pushing values off-screen.
 
 **Fixed**
 
--   Role Capability Logger no longer spams the log when plugins (e.g. Astra/Spectra) toggle capabilities on every page load. Changes are now batched per request and only net differences are logged.
+-   Redirection plugin events are logged again with Redirection 5.10.0 and later.
+-   Events by WordPress or visitors (update checks, failed logins, scheduled tasks) are no longer attributed to the logged-in administrator.
+-   Event log loads its first page faster (fixed debounce effect).
+-   Loading placeholders and the date dropdown no longer shift while the log loads.
+-   Admin bar quick view shows a message when events can't be loaded.
+
+**Security**
+
+-   Redirection events can no longer be added to the log by users without permission to manage redirects.
+
+### 5.32.0 (September 2026)
+
+Expandable diffs, a "View revision" link that opens the exact revision a change created, and a fix for failed application password logins flooding the log.
+[Read more about it in the release post](https://simple-history.com/2026/simple-history-5-32-0-released/)
 
 **Added**
 
--   User ID displayed as an inline suffix on the name in the user card popover, making it easier to identify users when debugging.
-
-### 5.24.0 (March 2026)
-
-A redesigned dashboard widget that takes up less space, user details card on click, and much better logging of menus, categories, and image edits.
-[Read more about it in the release post](https://simple-history.com/2026/simple-history-5-24-0-released/)
-
-**Added**
-
--   User card on avatar and name click, showing name, role, and email with a link to the user profile. The Premium add-on extends the card with login history and recent activity.
--   "Copy as image" action in the event menu that captures an event as a shareable image, ready to paste into Slack, social media, or bug reports.
--   Site Health Logger that tracks WordPress Site Health test status changes, logging when issues are detected, resolved, or change severity.
--   Menu change logging now shows item names, types, renames, moves, order changes, and display location updates instead of just item counts.
--   Parent category changes and diff details (name, slug, description, parent) when viewing edited category and tag events.
--   Logging when a page is set as the homepage or posts page from the block editor, including the name of the previously assigned page.
--   Image edit logging (crop, rotate, flip, scale) in the media logger, including a thumbnail preview.
--   Command palette command to view event history for the current post or page.
--   "Event metadata" search field in the advanced filters for searching all event data including IP addresses and emails.
--   "Clear filters" button to reset all search filters to their default values.
--   Rotating tips in the sidebar to help users discover features like RSS feeds, WP-CLI, export, and sticky events.
--   User creation and profile update counts in the email digest report, displayed alongside login statistics in the Users section.
--   REST API `skip_count_query` parameter to skip the total count query when pagination info is not needed, improving response time for clients that don't require total counts.
--   Multisite uninstall support, removing tables, options, and cron events across all subsites in the network.
--   Compact storage for post content changes (used for creating a diff between the old and new content), reducing database size for large posts (experimental).
--   Failed login throttling to protect the database from brute-force attacks — logs the first 100 failed attempts, then automatically skips the rest. Includes an informational notice on both the main event log and the dashboard widget (experimental).
--   Role & Capability Logger that tracks when roles are created, deleted, or have their capabilities modified, including which plugin triggered the change (experimental).
+-   Long diffs can be expanded in place with an "Expand diff" button.
+-   Note events carry the same action links as the page or post the note belongs to.
+-   Experimental — "Hide events of this type" in an event's actions menu removes that event type from the current list. Hidden types show as removable chips above the list and never change what gets logged.
 
 **Changed**
 
--   WP-CLI `--user` argument renamed to `--userid` and `--exclude_user` to `--exclude_userid` to avoid conflict with WP-CLI's global `--user` argument, which caused warnings on newer WP-CLI versions. [#629](https://github.com/bonny/WordPress-Simple-History/issues/629)
--   Dashboard widget redesigned with an activity stats summary showing event counts for today and last 7 days, and a more compact event list. Loads significantly faster by limiting queries to the last 7 days and skipping the total count query.
--   Search now only searches the visible event message text by default, making results more relevant and dramatically faster on sites with large activity logs. Previously, search also scanned all hidden metadata which was slow and returned unexpected matches (experimental).
--   Multi-word search now matches each word independently across all searchable fields. For example, "api request 400" now finds events where "api" and "request" appear in the message text and "400" appears in event metadata, instead of requiring all words to exist in the same field (experimental).
--   "Show filters" / "Hide filters" toggle replaces "Show search options" / "Collapse search options".
--   Action links (Edit, View, Preview, Revisions) now appear below post events.
--   IP address popover redesigned with prominent IP display, AS number links, map service links (Google Maps and OpenStreetMap), and subnet filtering.
--   Core file integrity restored log entry now shows how many files are still modified.
--   Auto backfill runs on the first admin page load instead of WP-Cron, ensuring it works in more environments.
--   Admin bar JavaScript reduced by removing the wp-components dependency, saving ~919 KB on every page load.
--   Object caching added to stats queries, preventing duplicate database queries within the same request.
+-   Post and page events link to the revision the change created, labelled "View revision". On WordPress 7.1 and later it opens the editor's visual revision view.
+-   Site icon changes show the old and new icon as images, side by side, instead of attachment IDs.
+-   Action links below events are grey until the event is hovered or focused, and separated by a dot in the dashboard widget.
+-   When a license key has reached its activation limit, the settings page explains why and how to free it up from the Lemon Squeezy "My orders" page.
+-   Experimental — Event fields sent to AI tools through the WordPress Abilities API carry readable labels and descriptions, following the [output schema conventions added in WordPress 7.1](https://make.wordpress.org/core/2026/07/31/abilities-api-improvements-in-wordpress-7-1/).
 
 **Fixed**
 
--   False-positive core file integrity warnings on localized WordPress installs (e.g. sv_SE) caused by hardcoded en_US checksums.
--   Term names showing backslash before apostrophes when editing categories and tags.
--   Incomplete option cleanup on plugin uninstall, leaving orphaned options in the database.
--   Three scheduled cron events not cleared during uninstall (database purge, core file integrity check, log file cleanup).
--   Missing icon for "Other" initiator type.
--   Manual backfill memory error on sites with many users, now processed in batches.
+-   Relative times ("2 minutes ago") could be off by the site's UTC offset.
+-   "Copy event message" and "Copy as Markdown" copied the site's time instead of the time shown in the log.
+-   Content diffs use the same green and red as WordPress core's revision screen. Some events used a different set.
+-   "Edited your profile" events no longer appear when nothing changed. The block editor saves editor preferences to your user record, and each save was logged as a profile edit.
+-   Notes inside a block (WordPress 7.1) no longer show a literal `<br>` tag, and a note starting with an @mention no longer has it glued to the next word.
+-   Reaction emoji no longer show as broken images when the site's emoji image host is unreachable.
+-   Failed application password logins are throttled, grouped, filtered and counted like other failed logins. A brute-force attack against the REST API could previously flood the log.
+-   Featured image changes on posts no longer show raw "thumb_id" and "thumb_title" rows, show "None" on the empty side, load small thumbnails, and are included in the structured event details.
+-   Uploading a zip over an installed theme or plugin is logged as an update, downgrade or reinstall, instead of as a new install.
 
-### 5.23.1 (February 2026)
+**Security**
 
-**Fixed**
+-   Misc security hardening.
 
--   Added backward-compatibility stubs for PHP classes 5.21–5.23, hopefully preventing crashes when updating from those versions. 🤞
+### 5.31.0 (August 2026)
 
-### 5.23.0 (February 2026)
+🎨 Site Editor changes are now logged — templates, template parts, site-wide styles, patterns, navigation menus and fonts. This release also adds support for the official **WordPress AI plugin**, so you can see which plugins and themes have been granted access to which AI providers, plus a round of security hardening and the usual fixes.
+[Read more about all changes in the release post](https://simple-history.com/2026/simple-history-5-31-0-released/)
 
 **Added**
 
--   Detection of forced security updates from WordPress.org; shown as "Update method: Security auto-update" in plugin update details.
--   Upgrade notices from WordPress.org API in plugin update details.
--   Search labels on 11 loggers (Beaver Builder, Duplicate Post, Enable Media Replace, Jetpack, Limit Login Attempts, Redirection, User Switching, WP Crontrol, Privacy, Simple History, Translations) for better filtering in alert rules.
--   Granular failed-login filters: "Failed login (wrong password)" for known users and "Failed login (unknown user)" for non-existent usernames, alongside the existing "Failed user logins" option.
--   User role (`_user_role`) in event context for debugging and used by alerts to be able to add rules for specific user roles.
--   Notes feature stats (WordPress 6.9+):
-    -   Statistics in weekly email reports (notes added and resolved).
-    -   Statistics on History Insights for block editor notes activity.
-    -   REST API at `/wp-json/simple-history/v1/stats/notes`.
--   Alerts settings page with premium notification teasers (presets and custom rules in [Premium](https://simple-history.com/add-ons/premium/?utm_source=worg)).
+-   Site Editor changes are now logged: templates, template parts, site-wide styles, patterns, navigation menus and fonts, including changes made outside the block editor. Resetting a template to the theme default is logged as a reset, not a deletion.
+-   Support for the official WordPress AI plugin: Simple History now logs when AI features are enabled or disabled, when a feature's AI provider or model is changed, and when plugins or themes request, are granted, or lose access to AI providers on the Connector Approvals screen. API keys and AI prompt content are never stored in the log.
+-   `--format=json` and `--format=yaml` on `wp simple-history info`, so a deploy or CI script can check that Premium is active and licensed.
+-   Experimental — Activity log is now available to AI tools and automation through the WordPress Abilities API (WordPress 6.9+). Read-only — nothing exposed can change or delete log entries.
 
 **Changed**
 
--   Updated some logger messages to use active voice: e.g. "Was denied access" → "Attempted to access restricted", "was auto-disabled" → "Auto-disabled", "Was locked out because" → "Locked out after", "was updated" → "Updated".
--   Debug tab merged into Help & Support; System Information sits directly under support links.
--   Status bar on Help & Support showing plugin version, event count, and retention at a glance.
--   System Information extended with PHP Max Input Vars, WP Memory Limit, Child Theme, Theme Author, and User Agent for support debugging.
--   Log level for forced security plugin updates is changed from "info" to "notice", so auto-updates stand out.
--   Disable autoload for Available Updates Logger options, so they are only loaded when needed.
--   Sub-navigation tabs scroll horizontally on narrow screens instead of wrapping.
--   Plugin loading no longer scans the filesystem at startup; loggers and extensions are registered via static class lists for faster, more reliable init.
--   Sidebar stats and database purge queries rewritten to use the date index (faster on large tables).
--   Log_Query now has a `skip_count_query` option to omit the total row count when pagination metadata is not needed.
--   RSS feed now defaults to last 7 days and skips the count query for better performance. It also has a `dates` parameter for date filtering (e.g. `&dates=lastdays:30`).
+-   Tested on WordPress 7.1.
+-   Theme update events now name the version the theme went from and to, the way plugin update events already did.
+-   Experimental — Role events no longer list every capability in the details panel when there are more than 10; the count stays in the event message and the full list in the event context.
 
 **Fixed**
 
--   Infinite loop when the [Debug & Monitor add-on](https://simple-history.com/add-ons/debug-and-monitor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_debug_monitor) logged HTTP requests from channels (Webhook, Datadog, Splunk).
+-   "Deleted user" events showed a blank id, email and login instead of the details of the removed user.
+-   Personal data export requests were logged whatever their status, not only when newly requested.
+-   `wp simple-history info` never showed the license line on sites with Premium active.
+-   Event counts are now grouped for your locale — "187 304 events" rather than "187304 events" — in the log header, the stats bar, pagination and grouped-event counts.
+-   Backfill notice showed a stray `&nbsp;` in its item counts on locales that separate thousands with a space.
+-   "Today" and "Yesterday" date dividers, and the "Today" label on each event, switched over at UTC midnight instead of your own midnight, so recent events could show the wrong day.
+-   Welcome notice shown after install no longer appears on the history page it links to, so its "Take a look" link always goes somewhere.
+-   Log now shows the real reason it failed to load instead of "Unknown error" — on most sites every error detail was being discarded before it reached the screen.
+-   Database errors while loading the log now name the problem, so you can act on it or pass it to your host.
 
-### 5.22.0 (December 2025)
+**Security**
+
+-   Comment content is escaped before it reaches the event details panel, so a comment can no longer put markup into the log.
+-   RSS feed no longer breaks when logged content contains the `]]>` character sequence, which anyone able to leave a comment could trigger.
+-   Colour values from the theme customizer are validated before being drawn as a swatch, so a theme with a permissive colour setting cannot inject CSS into the log.
+-   CSV exports treat tab and carriage return as formula triggers, alongside the `=`, `+`, `-` and `@` already covered.
+-   Additional escaping and input validation across the options, theme and media loggers.
+-   Referring URL stored with every event now has secret-looking query string values masked, the way Detective Mode already masked the URLs it stores.
+-   Masking now also covers session, bearer, credentials and private key field names.
+
+### 5.30.0 (August 2026)
+
+👍 Two experimental features graduate in this release: **event reactions** and the **header status bar**, which shows the status of your current settings at a glance — how long history is kept, whether email reports and alerts are on, and where logs are forwarded. This release also includes a round of security hardening and some miscellaneous fixes.
+[Read more about all changes in the release post](https://simple-history.com/2026/simple-history-5-30-0-released/)
 
 **Added**
 
--   Added exclusion filter support to RSS and JSON feeds, allowing you to subscribe to events while excluding specific users, loggers, messages, or log levels. Useful for monitoring what others do without seeing your own actions.
-
-**Fixed**
-
--   Simplified internal file structure to hopefully fix "Class File_Channel not found" fatal error that some users experienced when updating the plugin.
--   Fixed slow appearance of "Stick event to top" and "Unstick event" menu items in the event actions dropdown.
-
-### 5.21.0 (December 2025)
-
-🔍 Debug like a pro with the new "Surrounding Events" feature — see what happened before and after any event. Plus: Log Forwarding (Beta) lets you send events to external log files, Syslog servers, or external databases for backup and compliance. Also improved: auto-recovery for missing database tables.
-[Read more about it in the release post](https://simple-history.com/2025/simple-history-5-21-0-released/)
-
-**Added**
-
--   "Show surrounding events" feature to view events chronologically before and after a specific event, useful for debugging to see what happened around a particular event. Available via the event actions menu (administrators only), REST API, and WP-CLI. [#610](https://github.com/bonny/WordPress-Simple-History/issues/610).
--   Log Forwarding feature to send events to external destinations for backup, compliance, and security purposes. Includes File Channel for writing events to local log files with automatic rotation. [Premium add-on](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_log_forwarding) adds Syslog and External Database channels. [#573](https://github.com/bonny/WordPress-Simple-History/issues/573).
--   `simple_history/purge_db_where` filter for custom event retention rules, allowing per-logger retention periods or keeping certain events forever. [See documentation](https://simple-history.com/docs/hooks/#simplehistorypurgedbwhere).
--   `simple_history/db/purge_done` action that fires once when purge completes, with total deleted count.
--   `Helpers::count_events()` function for counting events in the database.
-
-**Fixed**
-
--   Database tables not being created when using the plugin as MU plugin, after site duplication (where options are copied but custom tables are not), or during multisite network activation. The plugin now auto-recovers by recreating missing tables when needed. [#606](https://github.com/bonny/WordPress-Simple-History/issues/606).
--   IP addresses not showing when expanding grouped similar events.
--   Debug page showing "No tables found" when using SQLite (e.g., wp-playground) due to missing dbstat extension.
-
-### 5.20.0 (December 2025)
-
-🚀 Ready for WordPress 6.9 — this release logs the new Notes feature so you can track when notes are added or removed. Also new: automatic backfilling on first install so your log isn't empty, a "Hide my own events" checkbox, and a "Yesterday" date filter.
-[Read more about it in the release post](https://simple-history.com/2025/simple-history-5-20-0-released/)
+-   "Plugin info" action link on plugin update-available events, so you can quickly check what an unfamiliar plugin is without leaving the log.
+-   "Find events from the same IP address" in an event's actions menu, alongside the existing user and event-type filters.
+-   Changes to more Simple History settings are now logged: Email Reports, the Experimental features toggle, and add-on license keys (key values are never stored in the log). (And yes – it was a bit funny that the plugin that logs changes to other plugins didn't log its own settings changes!)
+-   WP-CLI: `--metadata_search` and `--ai_only` options on `wp simple-history list`, matching the metadata search and AI filter in the GUI.
+-   WP-CLI: AI attribution columns (`ai_agent`, `ai_detected_via`, `ai_application`) on `wp simple-history list`, showing which AI tool made a change and how it was detected.
+-   Header now shows "Stealth mode: on" while stealth mode is hiding Simple History from other users, including other administrators.
 
 **Changed**
 
--   Improved code quality by resolving phpcs warnings for WordPress VIP Go compatibility.
+-   Reactions graduated from experimental and are now on by default — react to events with a 👍 (disable in Settings → General). Premium adds ❤️ 🎉 🚀 and more reaction types.
+-   Header settings/info bar is graduated from experimental and now shows for all admins — a glance at how long history is kept, whether email reports and alerts are on, and where logs are forwarded, with each one linking straight to its setting.
+-   Checkbox settings now show as On/Off (instead of 1/0) in the "Modified settings" log details.
+-   Settings changes are now detected across all save mechanisms (Settings API, direct option updates, and REST) and recorded as a single event.
+-   Large or structured settings are now logged as "changed" without storing their full value, keeping the log readable.
+-   Developers: `simple_history/user_can_clear_log` now defaults to whether the user can manage settings, instead of always allowing it. The "Clear log" button is unaffected for administrators.
+-   Exporting the log as HTML is faster on sites with large activity logs.
+
+**Deprecated**
+
+-   WP-CLI: `wp simple-history event search` — use `wp simple-history event list --search=<term>` instead. The old command still works but will be removed in a future version.
 
 **Fixed**
 
--   Fixed Notes Logger causing error in some cases when deleting comments.
--   Fixed event context being silently dropped when post content contained emojis, causing incomplete log entries. (This is a long standing issue that has been around for a while, but now it's finally fixed 🤞.) [#607](https://github.com/bonny/WordPress-Simple-History/issues/607).
+-   WP-CLI: `wp simple-history event search` always returned zero results.
+-   WP-CLI: `--fields` on `wp simple-history list` ignored column names written with a space after the comma.
+-   PHP 8 fatal error when a setting was changed by a request without a referrer, such as from the REST API or WP-CLI. [#649](https://github.com/bonny/WordPress-Simple-History/pull/649)
+-   Untranslatable strings in the statistics view and the weekly email report. [#672](https://github.com/bonny/WordPress-Simple-History/pull/672)
+-   Invalid date or month filter values now return a clear error (HTTP 400 in the REST API, a friendly message in WP-CLI) instead of a server error.
+-   RSS feed no longer breaks when its address contains a date filter it can't read — for example an older feed URL saved in a feed reader. It now returns an empty feed instead of an error.
+-   Removed an unnecessary database query on every admin page load (a leftover from the one-time history backfill check).
+-   Dashboard widget now shows an error message with details when the log can't be loaded (for example when the REST API is blocked), instead of loading placeholders forever.
+-   Fatal error on WordPress 6.3 when saving a post that creates a revision.
+-   Post update events now link to the revision they created. (The link had been missing since the feature was added in 5.16.0!)
+-   PHP warning when logging a comment whose post has been deleted. Such events now read "a comment to (deleted)" instead of showing an empty title.
+-   "Filter events: This IP" in the IP address popover did nothing when used from the dashboard widget — it now opens the event log filtered to that address.
+-   Filtering by IP address now finds events by any address recorded for them, not just the one the web server saw. On sites behind a proxy or load balancer the visitor's real address is read from a forwarding header, and filtering by it previously returned nothing.
+-   Experimental — Failed XML-RPC logins no longer create a duplicate "failed application password" entry alongside the regular failed-login entry.
 
-### 5.19.0 (November 2025)
+**Security**
 
-🚀 Ready for WordPress 6.9 — this release logs the new Notes feature so you can track when notes are added or removed. Also new: automatic backfilling on first install so your log isn't empty, a "Hide my own events" checkbox, and a "Yesterday" date filter.
-[Read more about it in the release post](https://simple-history.com/2025/simple-history-5-19-0-released/)
+-   Looking up a person's username, email address and roles from the user card now follows WordPress's own rule and requires permission to list users. Who performed an event is still shown to everyone who can read that event.
+-   REST API endpoints now require the same permission as opening the history page.
+-   Detective Mode masks more field names — passwords, tokens, secrets and card numbers — and now also covers nested values, query strings and command line arguments.
+-   Clearing the log, exporting it and regenerating the RSS feed address now also require permission to manage settings.
+-   Event text escaping is now consistent across the media, categories, user and comments loggers, and in exported HTML files.
 
-**Added**
-
--   Add automatic backfilling of existing events on first install, so the activity log isn't empty when you start using the plugin for the first time.
--   Add logging of new [notes feature in WordPress 6.9](https://make.wordpress.org/core/2025/11/15/notes-feature-in-wordpress-6-9/). [#599](https://github.com/bonny/WordPress-Simple-History/issues/599).
--   Add "Yesterday" option to the date filter dropdown for quick access to previous day's events.
--   Add "Hide my own events" checkbox to filters, allowing users to quickly exclude their own activity from the log. [#604](https://github.com/bonny/WordPress-Simple-History/issues/604).
--   Add WordPress VIP Go coding standards for enterprise compatibility.
--   Add rollback context to plugin update failed events.
--   Add logging of failed theme updates.
--   Add support for negative filters in the event log query API, to the REST API, and to WP-CLI. [#86](https://github.com/bonny/WordPress-Simple-History/issues/86).
--   Add error message when trying to view an event that does not exist.
--   Add filter `simple_history/show_promo_boxes` to determine if promo boxes should be shown.
--   Add developer mode badge to the page header.
--   Add new Tools tab with manual backfill option for importing historical events on demand.
-
-**Changed**
-
--   Rename "Export" menu to "Export & Tools" and add tabbed interface to support additional tools.
--   Post creation events now capture initial post content, excerpt, and status transitions to provide complete audit trail without information gaps.
--   Stop polling for new events after 10+ new events are detected to reduce server resource consumption from inactive browser tabs.
--   Improved auto-backfill completion message to be more user-friendly and include the number of days imported.
--   Improved welcome message text for clarity and better Premium feature promotion.
--   Admin Bar Quick View: Display count of similar events (occasions) on a new line below the main event message and style it.
--   Insights sidebar: Clicking on users now also filters the log by the last 30 days.
--   Insights sidebar: Update text to show current events in database and total events logged with links to settings page for retention period.
--   Insights sidebar: Improve messages for message count.
--   Decrease font size on stats sidebar stats box to fit more events.
--   Reduce number of HTTP requests by consolidating the small sidebar CSS file (just 4 rules) into the main stylesheet that's already being loaded on the page.
--   Hide sidebar donation box, support box, and review box when promo boxes are hidden for a cleaner interface with the premium add-on.
--   Internal code and UI refinements.
--   Tested up to WordPress 6.9.
-
-**Fixed**
-
--   Fixed post creation via Gutenberg autosave not being logged.
--   Fixed incorrect timezone handling for imported user registration dates.
--   Fixed sidebar stats box styling conflict with premium add-on.
--   Fixed warning about invalid HTML nesting in the log GUI filters. [#548](https://github.com/bonny/WordPress-Simple-History/issues/548).
-
-**Removed**
-
--   Remove donation box from sidebar.
-
-### 5.18.0 (November 2025)
-
-👆 This release makes sidebar stats interactive - click on avatars, user names, or chart dates to instantly filter your event log. It also fixes email reports always showing Sunday as the busiest day, plus several bug fixes and improvements.
-[Read more about it in the release post](https://simple-history.com/2025/simple-history-5-18-0-released/)
-
-**Added**
-
--   Context search to the log GUI filters.
--   Date support to create event REST API endpoint (allows creating events for specific dates).
--   User names to list of most active users in last 30 days (previously only showed avatars).
--   Clickable elements in sidebar stats box: avatars, user names, and chart dates now filter the event log when clicked.
--   Dedicated Experimental Features admin page for users with experimental features enabled.
--   New experimental feature: Import existing data from WordPress into Simple History (posts, pages, users, and attachments).
-
-**Fixed**
-
--   Email reports always showing Sunday as the busiest day.
--   PHP warning "Trying to access array offset on value of type null" in Theme Logger when displaying widget events.
--   More timezone and localization issues.
-
-**Changed**
-
--   Weekly email reports now sent earlier in the day (6 AM instead of 8 AM), so they are ready when the user wakes up.
--   Reordered sidebar stats: Most active users now appears before Daily activity to group admin-only information together.
--   Misc internal code improvements and changes.
-
-### 5.17.0 (October 2025)
-
-This version focuses on stats alignment and accuracy, timezone handling fixes, email report improvements, and performance optimizations.
-
-Read more about it in the [release post](https://simple-history.com/2025/simple-history-5-17-0-released/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_release_5_17_0).
-
-**Added**
-
--   Add icon to sticky events label.
--   Add help text to sidebar stats box about refresh interval and what data is used for the statistics (for admin the stats are based on all events, for other users is based on the events they have permission to view).
--   Email reports: Add tooltips to email "Activity by day" showing full date (e.g., "Thursday 2 October 2025") on hover for each day.
--   Email reports: Each day is now a link to the full log for that day.
-
-**Fixed**
-
--   Sidebar stats was not always using the correct cached data.
--   Fix timezone and date handling across all stats features (sidebar, Insights page, REST API, charts) and all filter dropdowns (Today, Last N days, custom date ranges, month filters) to use WordPress timezone instead of server/UTC timezone.
--   "Today" now correctly shows events from 00:00 until current time (previously showed events from now minus 24 hours).
--   Email reports: Fix timezone and date handling issues (now consistently use WordPress timezone), improved daily stats accuracy, date range, and updated email copy.
--   Occasions count in main GUI was displaying incorrect number (always one event to many!) - button now shows the actual number of similar events that will be loaded when expanded.
-
-**Changed**
-
--   Email preview now shows last 7 days including today (matching sidebar "7 days" stat) so users can verify preview numbers against sidebar.
--   Email sent on Mondays now shows previous complete Monday-Sunday week (excludes current Monday).
--   Email "Activity by day" now displays days in chronological order matching the date range instead of fixed calendar week order.
--   Use "Today" instead of "Last day" in main GUI filters to make it more clear what range is being shown.
-
-**Performance**
-
--   Improved performance by loading logger messages only when needed, eliminating ~980 gettext filter calls on every page load. This reduces overhead to zero on pages that don't use Simple History.
--   Optimized context handling when logging events with many context items using batch inserts.
--   Plugin Logger now only runs gettext filters and auto-update detection on the plugins.php page instead of globally.
--   Simplified plugin action list hooks by only hooking into our plugin.
--   Added autoloading of deprecated classes, so they are only loaded if needed.
-
-**Removed**
-
--   Removed legacy AJAX API endpoint (`action=simple_history_api`). The plugin now uses the WordPress REST API exclusively.
+See [CHANGELOG.md](https://github.com/bonny/WordPress-Simple-History/blob/main/CHANGELOG.md) for the full changelog.

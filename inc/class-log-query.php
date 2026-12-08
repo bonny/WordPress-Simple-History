@@ -84,6 +84,104 @@ use Simple_History\Services;
  */
 class Log_Query {
 	/**
+	 * Columns that $args['orderby'] is allowed to sort by.
+	 *
+	 * Shared between prepare_args(), which falls back to 'date' for anything
+	 * not in this list, and query_overview(), which routes to the ungrouped
+	 * query for anything in this list except 'date'. Keeping both reads from
+	 * one constant means adding a sortable column can't update one and miss
+	 * the other.
+	 *
+	 * @var string[]
+	 */
+	const ORDERBY_COLUMNS = [ 'date', 'id', 'level', 'logger', 'message' ];
+
+	/**
+	 * Context keys that `metadata_search` must not look inside.
+	 *
+	 * `metadata_search` is a substring search over every context value, which
+	 * is the point of it — finding an event by an IP address or an email that
+	 * never appears in the message. That makes it a read of the context
+	 * table, not merely a filter on it: a reader who can ask "does any event
+	 * contain this phrase" and get a yes can recover the phrase itself, one
+	 * guess at a time.
+	 *
+	 * So anything the REST API deliberately declines to hand out whole has to
+	 * be excluded here too, or the withholding is decorative.
+	 *
+	 * `_annotation` is the case this was written for. The events controller
+	 * publishes a note's current text and a count of earlier versions, and
+	 * keeps the versions themselves back — every previous and deleted note
+	 * with its author and timestamp. Verified before the fix: an Editor, who
+	 * cannot write a note at all, found an event by text an administrator had
+	 * already replaced.
+	 *
+	 * @since 5.34.0
+	 * @var array<string>
+	 */
+	const METADATA_SEARCH_EXCLUDED_KEYS = [ '_annotation' ];
+
+	/**
+	 * Get the exact context keys the current user may not search or filter on.
+	 *
+	 * The keys in METADATA_SEARCH_EXCLUDED_KEYS for everyone, plus the keys
+	 * from Helpers::get_ip_address_context_keys() for users who can't see them
+	 * in the REST response, for the reason given above.
+	 *
+	 * IP address keys are matched by prefix rather than listed here, see
+	 * get_unsearchable_context_key_prefixes().
+	 *
+	 * @return array<string>
+	 */
+	private static function get_unsearchable_context_keys() {
+		$keys = self::METADATA_SEARCH_EXCLUDED_KEYS;
+
+		if ( ! Helpers::current_user_can_view_ip_addresses() ) {
+			$keys = array_merge( $keys, Helpers::get_ip_address_context_keys() );
+		}
+
+		return $keys;
+	}
+
+	/**
+	 * Get the context key prefixes the current user may not search or filter on.
+	 *
+	 * The IP address keys, for users without the view IP address capability.
+	 * The REST API withholds them from those users, so searching them would
+	 * hand the addresses out one guess at a time.
+	 *
+	 * @return array<string>
+	 */
+	private static function get_unsearchable_context_key_prefixes() {
+		if ( Helpers::current_user_can_view_ip_addresses() ) {
+			return [];
+		}
+
+		return Helpers::get_ip_address_context_key_prefixes();
+	}
+
+	/**
+	 * Send a database error to the error log rather than to the client.
+	 *
+	 * Every caller of this class that can fail is reachable over REST by
+	 * anyone holding the view-history capability, which defaults to
+	 * `edit_pages`. `$wpdb->last_error` carries table prefixes, column names
+	 * and pieces of the statement, none of which that reader can act on and
+	 * all of which describes the schema to someone who should not have it.
+	 *
+	 * @since 5.34.0
+	 * @param string $error The database error.
+	 */
+	private static function log_db_error( $error ) {
+		if ( ! defined( 'WP_DEBUG' ) || ! WP_DEBUG ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		error_log( 'Simple History: database query failed: ' . $error );
+	}
+
+	/**
 	 * Query the log.
 	 *
 	 * @param string|array|object $args {
@@ -115,6 +213,10 @@ class Log_Query {
 	 *      @type int $user Single user ID as number. Default null.
 	 *      @type string|array $users User IDs, comma separated string or array. Default null.
 	 *      @type string|array $initiator Initiator to filter by. Single string or array of initiators. Default null.
+	 *      @type string|array $user_roles Role slugs to filter by, comma separated string or array. Matches any role
+	 *                                     the user had when the event was logged (`_user_role`, and `_user_role_2`
+	 *                                     and up for users with several roles), so events without a user, and events
+	 *                                     logged before 5.23.0, never match. Default null.
 	 *      @type string $ip_address IP address to filter by. Supports anonymized IPs with ".x" suffix. Default null.
 	 *
 	 *    Exclusion Filters (what to hide).
@@ -126,6 +228,9 @@ class Log_Query {
 	 *      @type string|array $exclude_messages Messages to exclude. Array or string with comma separated in format "LoggerSlug:Message". Default null.
 	 *      @type int $exclude_user Single user ID to exclude. Default null.
 	 *      @type string|array $exclude_users User IDs to exclude, comma separated string or array. Default null.
+	 *      @type string|array $exclude_user_roles Role slugs to exclude, comma separated string or array. Leaves out an
+	 *                                             event if any of the user's stored roles matches. Events without a
+	 *                                             stored role are kept. Default null.
 	 *      @type string|array $exclude_initiator Initiator(s) to exclude. Single string or array of initiators. Default null.
 	 *
 	 *    Other Options.
@@ -134,6 +239,8 @@ class Log_Query {
 	 *      @type boolean $only_sticky Only return sticky events. Default false.
 	 *      @type array $context_filters Context filters as key-value pairs. Default null.
 	 *      @type boolean $ungrouped Return ungrouped events without occasions grouping. Default false.
+	 *      @type string $orderby Column to sort by. One of 'date', 'id', 'level', 'logger', 'message'. Anything else falls back to 'date'. Setting this to anything but 'date' forces $ungrouped to true, because occasion grouping depends on rows arriving in date order. Default 'date'.
+	 *      @type string $order Sort direction, 'ASC' or 'DESC', case-insensitive. Anything else falls back to 'DESC'. 'ASC' forces $ungrouped to true for the same reason a non-date $orderby does: the grouped statement can only return newest first. Default 'DESC'.
 	 *
 	 *    Surrounding Events (Admin Only - bypasses logger permissions).
 	 *
@@ -198,7 +305,28 @@ class Log_Query {
 	 */
 	public function query_overview( $args ) {
 		// Force simple query for ungrouped results.
-		if ( ! empty( $args['ungrouped'] ) ) {
+		//
+		// Sorting by anything other than date also forces the simple query,
+		// because occasion grouping depends on rows arriving in date order.
+		// prepare_args() normalises this too, but that runs inside
+		// query_overview_simple()/query_overview_mysql(), which is too late
+		// to decide which of the two gets called — so the same check is
+		// done again here, against the raw arg, reading from the same
+		// self::ORDERBY_COLUMNS list prepare_args() uses so the two can't
+		// drift apart.
+		$sorts_by_non_date_column = isset( $args['orderby'] )
+			&& in_array( $args['orderby'], self::ORDERBY_COLUMNS, true )
+			&& $args['orderby'] !== 'date';
+
+		// Ascending order forces it too. The grouped statement hardcodes
+		// `ORDER BY date DESC, id DESC` in both its inner and outer query, so
+		// it can only ever return newest first — asking it for oldest first
+		// used to return newest first with no error, which is worse than not
+		// supporting it.
+		$sorts_ascending = isset( $args['order'] )
+			&& strtoupper( (string) $args['order'] ) === 'ASC';
+
+		if ( ! empty( $args['ungrouped'] ) || $sorts_by_non_date_column || $sorts_ascending ) {
 			return $this->query_overview_simple( $args );
 		}
 
@@ -273,7 +401,7 @@ class Log_Query {
 				1 AS subsequentOccasions
 			FROM %1$s AS simple_history_1
 			%2$s
-			ORDER BY simple_history_1.date DESC, simple_history_1.id DESC
+			%4$s
 			%3$s
 		';
 
@@ -290,17 +418,22 @@ class Log_Query {
 			$sql_statement_log_rows,
 			$Simple_History->get_events_table_name(), // 1
 			$inner_where_string, // 2
-			$limit_clause // 3
+			$limit_clause, // 3
+			$this->get_order_by_clause( $args, 'simple_history_1' ) // 4
 		);
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
 		$result_log_rows = $wpdb->get_results( $sql_query_log_rows, OBJECT_K );
 
 		if ( ! empty( $wpdb->last_error ) ) {
+			// Not in the error data either: rest_convert_error_to_response()
+			// hands WP_Error data back to the client, so `db_error` here was
+			// the same disclosure as putting it in the message.
+			self::log_db_error( $wpdb->last_error );
+
 			return new \WP_Error(
 				'simple_history_db_error',
-				__( 'Database query failed.', 'simple-history' ),
-				array( 'db_error' => $wpdb->last_error )
+				__( 'Database query failed.', 'simple-history' )
 			);
 		}
 
@@ -322,7 +455,6 @@ class Log_Query {
 				SELECT count(*) as count
 				FROM %1$s AS simple_history_1
 				%2$s
-				ORDER BY simple_history_1.date DESC, simple_history_1.id DESC
 			';
 
 			$sql_query_log_rows_count = sprintf(
@@ -339,16 +471,42 @@ class Log_Query {
 		}
 
 		// Get maxId, minId, and maxDate.
-		// MaxId is the id of the first row in the result (i.e. the latest entry).
-		// MinId is the id of the last row in the result (i.e. the oldest entry).
-		// MaxDate is the date of the first row (for accurate new event detection with date ordering).
+		// MaxId is the highest id among the returned rows.
+		// MinId is the lowest id among the returned rows.
+		// MaxDate is the latest date among the returned rows.
+		// These are derived from the actual values rather than read
+		// positionally, because "first row" and "last row" only mean "newest"
+		// and "oldest" for the default date-DESC order. With orderby/order set
+		// to anything else the first row can be any row, and reading it
+		// positionally made max_id the oldest id under
+		// `orderby=id&order=asc`, which broke the new-events notifier (it
+		// treated the whole log as new).
+		//
+		// max_date is the highest DATE, not the date of the row holding
+		// max_id. Those are the same thing only while dates rise with ids,
+		// and they do not have to: a logger can set its own `date` through
+		// the `_date` context, which importers and backfills use. A page
+		// holding A(id 100, 10:00) and B(id 101, 08:00) would otherwise
+		// report max_id 101 with max_date 08:00, and the has-updates check —
+		// `date > since_date OR (date = since_date AND id > since_id)` —
+		// would then match A on every poll forever: a "1 new event" badge
+		// that never clears.
 		$min_id   = null;
 		$max_id   = null;
 		$max_date = null;
+
 		if ( sizeof( $result_log_rows ) > 0 ) {
-			$max_id   = $result_log_rows[0]->id;
-			$min_id   = $result_log_rows[ count( $result_log_rows ) - 1 ]->id;
-			$max_date = $result_log_rows[0]->date;
+			$row_ids = wp_list_pluck( $result_log_rows, 'id' );
+			$max_id  = max( $row_ids );
+			$min_id  = min( $row_ids );
+
+			$row_dates = array_filter( wp_list_pluck( $result_log_rows, 'date' ) );
+
+			if ( $row_dates !== [] ) {
+				// String comparison is the right one here: these are MySQL
+				// DATETIME strings, which sort lexicographically.
+				$max_date = max( $row_dates );
+			}
 		}
 
 		// Create array to return.
@@ -547,10 +705,14 @@ class Log_Query {
 		$result_log_rows = $wpdb->get_results( $sql_query_log_rows, OBJECT_K );
 
 		if ( ! empty( $wpdb->last_error ) ) {
+			// Not in the error data either: rest_convert_error_to_response()
+			// hands WP_Error data back to the client, so `db_error` here was
+			// the same disclosure as putting it in the message.
+			self::log_db_error( $wpdb->last_error );
+
 			return new \WP_Error(
 				'simple_history_db_error',
-				__( 'Database query failed.', 'simple-history' ),
-				array( 'db_error' => $wpdb->last_error )
+				__( 'Database query failed.', 'simple-history' )
 			);
 		}
 
@@ -732,6 +894,12 @@ class Log_Query {
 		 * 1 = where clause.
 		 * 2 = limit clause.
 		 * 3 = table name for events.
+		 *
+		 * subsequentOccasions is hard coded because the column exists in the
+		 * overview query. The join adds the context message key.
+		 *
+		 * No "#" comments inside the SQL: this query also runs on SQLite, and
+		 * the SQLite driver fails on them, so no occasions were returned there.
 		 */
 		$sql_statement_template = '
 			SELECT 
@@ -743,36 +911,45 @@ class Log_Query {
 				h.initiator,
 				h.occasionsID,
 				c1.value AS context_message_key,
-				# Hard code subsequentOccasions column that exist in overview query
 				1 as subsequentOccasions
 			FROM %3$s AS h
-			
-			# Add context message key
 			LEFT OUTER JOIN %4$s AS c1 ON (c1.history_id = h.id AND c1.key = "_message_key")
-			
-			# Where
 			%1$s
 			
 			ORDER BY date DESC, id DESC
 			%2$s
 		';
 
+		global $wpdb;
+
 		/** @var array Where clauses for outer query. */
 		$outer_where = [];
+
+		// Only include loggers that the current user can view, same as get_inner_where().
+		// Occasion IDs are predictable, so without this a user could read events
+		// from loggers they have no access to by guessing an occasion ID.
+		if ( empty( $args['ignore_logger_capabilities'] ) ) {
+			$sql_loggers_user_can_view = $simpe_history->get_loggers_that_user_can_read( get_current_user_id(), 'sql' );
+			$outer_where[]             = "h.logger IN {$sql_loggers_user_can_view}";
+		}
 
 		// Get rows with id lower than logRowID, i.e. previous rows.
 		$outer_where[] = 'h.id < ' . (int) $args['logRowID'];
 
 		// Get rows with occasionsID equal to occasionsID.
-		$outer_where[] = "h.occasionsID = '" . esc_sql( $args['occasionsID'] ) . "'";
+		$outer_where[] = $wpdb->prepare( 'h.occasionsID = %s', (string) $args['occasionsID'] );
 
-		if ( isset( $args['occasionsCountMaxReturn'] ) && $args['occasionsCountMaxReturn'] < $args['occasionsCount'] ) {
+		// Clamp the number of occasions to a sane range.
+		// A missing or negative value would otherwise give invalid SQL.
+		$occasions_count = max( 0, min( 1000, (int) $args['occasionsCount'] ) );
+
+		if ( isset( $args['occasionsCountMaxReturn'] ) && $args['occasionsCountMaxReturn'] < $occasions_count ) {
 			// Limit to max nn events if occasionsCountMaxReturn is set.
 			// Used for example in GUI to prevent to many events returned, that can stall the browser.
-			$limit = 'LIMIT ' . $args['occasionsCountMaxReturn'];
+			$limit = 'LIMIT ' . max( 0, (int) $args['occasionsCountMaxReturn'] );
 		} else {
 			// Regular limit that gets all occasions.
-			$limit = 'LIMIT ' . $args['occasionsCount'];
+			$limit = 'LIMIT ' . $occasions_count;
 		}
 
 		// Create where string.
@@ -791,8 +968,6 @@ class Log_Query {
 			$events_table_name, // 3
 			$contexts_table_name // 4
 		);
-
-		global $wpdb;
 
 		/** @var array<string,object> Log rows matching where queries. */
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
@@ -995,6 +1170,339 @@ class Log_Query {
 	}
 
 	/**
+	 * How long an aggregate result is cached for, in seconds.
+	 *
+	 * @since 5.34.0
+	 */
+	const AGGREGATE_CACHE_SECONDS = 60;
+
+	/**
+	 * How many aggregate results one user's cache entry holds.
+	 *
+	 * Enough for a reader moving between a few saved views and back, and far
+	 * short of what a search box can generate in a minute.
+	 *
+	 * @since 5.34.0
+	 */
+	const AGGREGATE_CACHE_ENTRIES = 10;
+
+	/**
+	 * Count the events matching a query, grouped into buckets.
+	 *
+	 * Answers "how many, by what" for the same filters that decide which
+	 * events a listing returns — how many per day, how many of each level,
+	 * which loggers are busiest. A caller that wanted this before had to
+	 * fetch the events and count them client-side, which is only correct
+	 * when the whole result set fits in one page.
+	 *
+	 * Only columns on the events table can be grouped by. Grouping by user
+	 * or by message key would mean joining the contexts table, and
+	 * get_inner_where() writes unqualified column names (`id`, `date`,
+	 * `logger`), which stop being unambiguous the moment a second table is
+	 * in the query. Adding those two means teaching get_inner_where() to
+	 * prefix its columns first — worth doing, but not as a side effect of
+	 * this method.
+	 *
+	 * @since 5.34.0
+	 * @param array $args {
+	 *     Query arguments. Every filtering argument query() accepts, plus these.
+	 *
+	 *     @type string $group_by       What to count by: 'date', 'level',
+	 *                                  'logger' or 'initiator'. Default 'date'.
+	 *     @type string $interval       For 'date', the bucket size: 'day' or 'hour'.
+	 *                                  Default 'day'.
+	 *     @type bool   $split_by_level Also split each bucket by log level, so a
+	 *                                  date histogram can be stacked. Default false.
+	 *     @type int    $max_buckets    Most buckets to return. Default 500. Counts
+	 *                                  buckets, not rows: with $split_by_level the
+	 *                                  row limit is raised to match, since each
+	 *                                  bucket can produce one row per log level.
+	 * }
+	 * @return array|\WP_Error Array of { bucket, level, count }, or an error.
+	 */
+	public function query_aggregate( $args ) {
+		$group_by       = isset( $args['group_by'] ) ? (string) $args['group_by'] : 'date';
+		$interval       = isset( $args['interval'] ) ? (string) $args['interval'] : 'day';
+		$split_by_level = ! empty( $args['split_by_level'] );
+		$max_buckets    = max( 1, isset( $args['max_buckets'] ) ? (int) $args['max_buckets'] : 500 );
+
+		$bucket_expression = $this->get_aggregate_bucket_expression( $group_by, $interval );
+
+		if ( $bucket_expression === null ) {
+			return new \WP_Error(
+				'simple_history_invalid_group_by',
+				__( 'Events can not be grouped by that.', 'simple-history' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		$args = $this->prepare_args( $args );
+
+		// Cached for a minute, per user.
+		//
+		// This is a GROUP BY over the events table with no index behind most
+		// of the groupings, and LIMIT caps the response rather than the work.
+		// The histogram refires on every filter change, so typing in the
+		// search box issues one of these per keystroke — invisible on a small
+		// log, seconds each on a site with millions of rows, from an account
+		// that only needs the view-history capability.
+		//
+		// A transient rather than wp_cache_*, which the rest of this class
+		// uses: without a persistent object cache those last one request,
+		// which is no protection at all against a repeated call. Keyed on the
+		// user because the query is filtered by the loggers that user may
+		// read. A minute is well inside what an activity histogram needs to
+		// be honest.
+		//
+		// ONE transient per user holding a small map, rather than one per set
+		// of filters. The filters used to be part of the key, which meant a
+		// site with no persistent object cache got a new wp_options row per
+		// keystroke in the search box — each one only collected by the daily
+		// wp_scheduled_delete. The map is capped, so a user costs one row
+		// whatever they type.
+		$cache_key   = 'sh_agg_' . get_current_user_id();
+		$cache_entry = md5(
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+			serialize( [ $args, $group_by, $interval, $split_by_level, $max_buckets ] )
+		);
+
+		$cached = get_transient( $cache_key );
+		$cached = is_array( $cached ) ? $cached : [];
+
+		if ( isset( $cached[ $cache_entry ] ) ) {
+			return $cached[ $cache_entry ];
+		}
+
+		global $wpdb;
+
+		$table_name = Simple_History::get_instance()->get_events_table_name();
+
+		$inner_where_array  = $this->get_inner_where( $args );
+		$inner_where_string = empty( $inner_where_array )
+			? ''
+			: "\nWHERE " . implode( "\nAND ", $inner_where_array );
+
+		$select_parts   = [ $bucket_expression . ' AS bucket' ];
+		$group_by_parts = [ 'bucket' ];
+
+		if ( $split_by_level ) {
+			$select_parts[]   = 'level AS bucket_level';
+			$group_by_parts[] = 'bucket_level';
+		}
+
+		$select_parts[] = 'COUNT(*) AS bucket_count';
+
+		// How many ROWS to fetch — not how many buckets to return. With
+		// split_by_level one bucket is up to one row per level, so the two
+		// are only the same number when the split is off.
+		//
+		// This is a bound on the work, and the real cap is applied in PHP
+		// below. Scaling it and calling that the cap was wrong twice over: a
+		// bucket rarely uses all eight levels, so 500 buckets' worth of rows
+		// held far more than 500 buckets; and because LIMIT cuts at a row
+		// boundary it could cut inside a bucket, leaving the oldest one
+		// holding only some of its levels. A bar quietly missing half its
+		// events is worse than a bar that is not drawn at all.
+		$rows_per_bucket = $split_by_level ? count( Log_Levels::get_log_levels_by_severity() ) : 1;
+		$row_limit       = $max_buckets * $rows_per_bucket;
+
+		// Not built with prepare(): every part of this statement is either a
+		// table name or one of the fixed expressions get_aggregate_bucket_expression()
+		// returns, and the filtering values are already prepared inside
+		// get_inner_where(). $row_limit is derived from an int cast above.
+		$sql_query = implode(
+			"\n",
+			[
+				'SELECT ' . implode( ', ', $select_parts ),
+				'FROM ' . $table_name,
+				$inner_where_string,
+				'GROUP BY ' . implode( ', ', $group_by_parts ),
+				// Descending, then reversed in PHP below, so the cap drops
+				// the OLDEST buckets rather than the newest. Ascending plus
+				// LIMIT kept the first 500 buckets, so a log spanning more
+				// than 500 days drew a chart that stopped well before today
+				// with nothing to say it had been cut — and at hourly
+				// resolution 500 buckets is only about three weeks.
+				'ORDER BY ' . implode( ', ', array_map( static fn( $part ) => $part . ' DESC', $group_by_parts ) ),
+				sprintf( 'LIMIT %d', $row_limit ),
+			]
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+		$rows = $wpdb->get_results( $sql_query );
+
+		if ( ! empty( $wpdb->last_error ) ) {
+			// The database's own error text does not go to the client.
+			//
+			// This is reachable by anyone who can read the log —
+			// get_view_history_capability(), which defaults to edit_pages —
+			// and MySQL error strings carry table prefixes, column names and
+			// fragments of the statement. The reader can do nothing with the
+			// detail anyway; whoever can fix it reads the error log.
+			self::log_db_error( $wpdb->last_error );
+
+			return new \WP_Error(
+				'simple_history_db_error',
+				__( 'Database query failed.', 'simple-history' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		$rows = (array) $rows;
+
+		// Rows arrive newest bucket first. Walk them keeping whole buckets
+		// until max_buckets of them have been seen, which is the cap the
+		// caller actually asked for and the one LIMIT cannot express.
+		$seen_buckets   = [];
+		$kept           = [];
+		$hit_bucket_cap = false;
+
+		foreach ( $rows as $row ) {
+			$seen_buckets[ (string) $row->bucket ] = true;
+
+			if ( count( $seen_buckets ) > $max_buckets ) {
+				$hit_bucket_cap = true;
+				break;
+			}
+
+			$kept[] = $row;
+		}
+
+		$kept_buckets = [];
+
+		foreach ( $kept as $row ) {
+			$kept_buckets[ (string) $row->bucket ] = true;
+		}
+
+		// If the fetch came back exactly full, the statement ran out of rows
+		// rather than out of buckets, so the oldest bucket in it may be a
+		// partial one — see the note on $row_limit. Drop it, unless it is the
+		// only bucket there is, in which case a short bar beats no chart.
+		//
+		// Only when LIMIT could actually have cut inside a bucket, which is
+		// narrower than "the fetch was full":
+		//
+		// - Without $split_by_level a bucket is exactly one row, so
+		// $row_limit === $max_buckets and the cut always lands on a
+		// boundary. This dropped the oldest bucket from every chart of a
+		// log with at least $max_buckets buckets — on a log with 500 days
+		// of events, the 500th day silently vanished.
+		// - If the loop broke on the bucket cap, it stopped on a boundary
+		// itself, so whatever LIMIT did afterwards is irrelevant.
+		if (
+			$split_by_level &&
+			! $hit_bucket_cap &&
+			count( $rows ) === $row_limit &&
+			count( $kept_buckets ) > 1
+		) {
+			$partial = (string) end( $kept )->bucket;
+
+			$kept = array_values(
+				array_filter(
+					$kept,
+					static function ( $row ) use ( $partial ) {
+						return (string) $row->bucket !== $partial;
+					}
+				)
+			);
+		}
+
+		$buckets = [];
+
+		// Back to chronological. Reversing the rows also puts bucket_level
+		// back in ascending order, which is why the statement above sorts
+		// every GROUP BY part descending rather than just the bucket.
+		$rows = array_reverse( $kept );
+
+		foreach ( $rows as $row ) {
+			$buckets[] = [
+				'bucket' => (string) $row->bucket,
+				'level'  => $split_by_level ? (string) $row->bucket_level : null,
+				'count'  => (int) $row->bucket_count,
+			];
+		}
+
+		// Newest last, and the oldest dropped once the map is full. Typing in
+		// the search box walks through entries nobody will ask for again, so
+		// an uncapped map would grow inside the row instead of across rows.
+		$cached[ $cache_entry ] = $buckets;
+
+		if ( count( $cached ) > self::AGGREGATE_CACHE_ENTRIES ) {
+			$cached = array_slice(
+				$cached,
+				-self::AGGREGATE_CACHE_ENTRIES,
+				null,
+				true
+			);
+		}
+
+		set_transient( $cache_key, $cached, self::AGGREGATE_CACHE_SECONDS );
+
+		return $buckets;
+	}
+
+	/**
+	 * The SQL expression that turns one event row into its bucket.
+	 *
+	 * Returns null for anything not in the allowed set, so a caller can
+	 * never interpolate a value of its own into the statement.
+	 *
+	 * @since 5.34.0
+	 * @param string $group_by What to group by.
+	 * @param string $interval Bucket size, when grouping by date.
+	 * @return string|null The expression, or null when the grouping is unknown.
+	 */
+	protected function get_aggregate_bucket_expression( $group_by, $interval ) {
+		if ( in_array( $group_by, [ 'level', 'logger', 'initiator' ], true ) ) {
+			return $group_by;
+		}
+
+		if ( $group_by !== 'date' ) {
+			return null;
+		}
+
+		// Events are stored in GMT, but a histogram is read next to a table
+		// that shows local times, so the buckets have to be local too.
+		// Without this an event logged at 12:13 in a UTC+2 site landed in
+		// the 10:00 bucket — two hours out of step with the row beside it —
+		// and at the day boundary an event just after midnight was counted
+		// against the previous day. Same approach as
+		// Events_Stats::get_activity_by_date(): add the offset rather than
+		// CONVERT_TZ(), which needs timezone tables the host may not have
+		// loaded.
+		//
+		// The current offset is applied to every row, so a range spanning a
+		// daylight-saving change is off by an hour on one side of it. Doing
+		// better means a per-row lookup the database cannot do, and an hour
+		// twice a year is a far smaller error than the two this replaces.
+		$offset = (int) self::get_local_offset_seconds();
+
+		if ( $interval === 'hour' ) {
+			// DATE_FORMAT is MySQL-only and strftime is SQLite-only, so this
+			// is one of the places that has to know which database it is on.
+			return self::get_db_engine() === 'sqlite'
+				? sprintf( "strftime('%%Y-%%m-%%d %%H:00:00', date, '%+d seconds')", $offset )
+				: sprintf( "DATE_FORMAT(DATE_ADD(date, INTERVAL %d SECOND), '%%Y-%%m-%%d %%H:00:00')", $offset );
+		}
+
+		return self::get_db_engine() === 'sqlite'
+			? sprintf( "date(date, '%+d seconds')", $offset )
+			: sprintf( 'DATE(DATE_ADD(date, INTERVAL %d SECOND))', $offset );
+	}
+
+	/**
+	 * The site's current UTC offset, in seconds.
+	 *
+	 * @since 5.34.0
+	 * @return int Offset in seconds, negative west of Greenwich.
+	 */
+	protected static function get_local_offset_seconds() {
+		$timezone = wp_timezone();
+
+		return $timezone->getOffset( new \DateTime( 'now', $timezone ) );
+	}
+
+	/**
 	 * Prepare arguments, i.e. checking that they are valid,
 	 * of the correct type, etc.
 	 *
@@ -1009,49 +1517,49 @@ class Log_Query {
 			[
 				// overview | occasions | single.
 				// When type is occasions then logRowID, occasionsID, occasionsCount, occasionsCountMaxReturn are required.
-				'type'              => 'overview',
+				'type'               => 'overview',
 
 				// Number of posts to show per page. 0 to show all.
-				'posts_per_page'    => 10,
+				'posts_per_page'     => 10,
 
 				// Page to show. 1 = first page.
-				'paged'             => 1,
+				'paged'              => 1,
 
 				// Array. Only get posts that are in array.
-				'post__in'          => [],
+				'post__in'           => [],
 
 				// If max_id_first_page is set then only get rows
 				// that have id equal or lower than this, to make.
-				'max_id_first_page' => null,
+				'max_id_first_page'  => null,
 
 				// if since_id is set the rows returned will only be rows with an ID greater than (i.e. more recent than) since_id.
-				'since_id'          => null,
+				'since_id'           => null,
 
 				// if since_date is set, used together with since_id to accurately detect new events with date ordering.
 				// Only returns events with date > since_date OR (date = since_date AND id > since_id).
-				'since_date'        => null,
+				'since_date'         => null,
 				/**
 				 * From date, as unix timestamp integer or as a format compatible with strtotime, for example 'Y-m-d H:i:s'.
 				 *
 				 * @var int|string
 				 */
-				'date_from'         => null,
+				'date_from'          => null,
 
 				/**
 				* To date, as unix timestamp integer or as a format compatible with strtotime, for example 'Y-m-d H:i:s'.
 				*
 				* @var int|string
 				*/
-				'date_to'           => null,
+				'date_to'            => null,
 
 				// months in format "Y-m"
 				// array or comma separated.
-				'months'            => null,
+				'months'             => null,
 
 				// dates in format
 				// "month:2015-06" for june 2015
 				// "lastdays:7" for the last 7 days.
-				'dates'             => null,
+				'dates'              => null,
 
 				/**
 				 * Text to search for.
@@ -1060,72 +1568,84 @@ class Log_Query {
 				 *
 				 * @var string
 				 */
-				'search'            => null,
+				'search'             => null,
 
 				// log levels to include. comma separated or as array. defaults to all.
-				'loglevels'         => null,
+				'loglevels'          => null,
 
 				// loggers to include. comma separated. defaults to all the user can read.
-				'loggers'           => null,
+				'loggers'            => null,
 
-				'messages'          => null,
+				'messages'           => null,
 
 				// userID as number.
-				'user'              => null,
+				'user'               => null,
 
 				// User ids, comma separated or array.
-				'users'             => null,
+				'users'              => null,
+
+				// Role slugs, comma separated or array.
+				'user_roles'         => null,
 
 				// Initiator to filter by.
-				'initiator'         => null,
+				'initiator'          => null,
 
 				// IP address to filter by. Supports partial matching for anonymized IPs.
-				'ip_address'        => null,
+				'ip_address'         => null,
 
 				// Should sticky events be included in the result set.
-				'include_sticky'    => false,
+				'include_sticky'     => false,
 
 				// Only return sticky events.
-				'only_sticky'       => false,
+				'only_sticky'        => false,
 
 				// Context filters as key-value pairs.
-				'context_filters'   => null,
+				'context_filters'    => null,
 
 				// Metadata search: plain text search across all context values.
-				'metadata_search'   => null,
+				'metadata_search'    => null,
 
 				// When true, only return events that have an AI agent attribution
 				// (any value of the `_initiator_ai_agent` context key).
-				'ai_only'           => false,
+				'ai_only'            => false,
 
 				// Return ungrouped events without occasions grouping.
-				'ungrouped'         => false,
+				'ungrouped'          => false,
 
 				// Skip the count query for total rows. Useful for feeds
 				// and other consumers that don't need pagination metadata.
-				'skip_count_query'  => false,
+				'skip_count_query'   => false,
 
 				// Exclusion filters - hide events matching these criteria.
 				// Text to exclude from search.
-				'exclude_search'    => null,
+				'exclude_search'     => null,
 
 				// Log levels to exclude, comma separated or array.
-				'exclude_loglevels' => null,
+				'exclude_loglevels'  => null,
 
 				// Loggers to exclude, comma separated or array.
-				'exclude_loggers'   => null,
+				'exclude_loggers'    => null,
 
 				// Messages to exclude, comma separated or array in format "LoggerSlug:Message".
-				'exclude_messages'  => null,
+				'exclude_messages'   => null,
 
 				// Single user ID to exclude.
-				'exclude_user'      => null,
+				'exclude_user'       => null,
 
 				// User IDs to exclude, comma separated or array.
-				'exclude_users'     => null,
+				'exclude_users'      => null,
+
+				// Role slugs to exclude, comma separated or array.
+				'exclude_user_roles' => null,
 
 				// Initiator(s) to exclude.
-				'exclude_initiator' => null,
+				'exclude_initiator'  => null,
+
+				// Column to sort by. See the query() docblock for accepted values.
+				'orderby'            => 'date',
+
+				// Sort direction, ASC or DESC.
+				'order'              => 'DESC',
 
 			// Can also contain:
 			// logRowID
@@ -1176,6 +1696,27 @@ class Log_Query {
 			$args['paged'] = (int) $args['paged'];
 		}
 
+		// Normalise orderby to a known column. An unknown value falls back to
+		// the default rather than throwing, the same way an out-of-range
+		// posts_per_page is clamped. The value never reaches SQL as-is — it is
+		// mapped to a literal column name in get_order_by_clause().
+		if ( ! isset( $args['orderby'] ) || ! in_array( $args['orderby'], self::ORDERBY_COLUMNS, true ) ) {
+			$args['orderby'] = 'date';
+		}
+
+		// Normalise order to ASC or DESC.
+		$order = isset( $args['order'] ) ? strtoupper( (string) $args['order'] ) : 'DESC';
+
+		$args['order'] = in_array( $order, [ 'ASC', 'DESC' ], true ) ? $order : 'DESC';
+
+		// Occasion grouping counts consecutive rows with the same occasionsID,
+		// which only holds while rows arrive in date order. Sorting by anything
+		// else means the grouped query cannot run, so drop the grouping rather
+		// than silently returning date-ordered rows.
+		if ( $args['orderby'] !== 'date' || $args['order'] !== 'DESC' ) {
+			$args['ungrouped'] = true;
+		}
+
 		// "post__in" must be array and must only contain integers.
 		if ( isset( $args['post__in'] ) && ! is_array( $args['post__in'] ) ) {
 			throw new \InvalidArgumentException( 'Invalid post__in' );
@@ -1217,44 +1758,27 @@ class Log_Query {
 			}
 		}
 
+		// Treat empty or whitespace-only date strings as "no date filter".
+		// Without this, DateTimeImmutable parses an empty string as "now",
+		// silently turning the query into "date >= now" and matching nothing.
+		if ( isset( $args['date_from'] ) && is_string( $args['date_from'] ) && trim( $args['date_from'] ) === '' ) {
+			$args['date_from'] = null;
+		}
+
+		if ( isset( $args['date_to'] ) && is_string( $args['date_to'] ) && trim( $args['date_to'] ) === '' ) {
+			$args['date_to'] = null;
+		}
+
 		// "date_from" must be timestamp or string. If string then convert to timestamp.
-		// Uses WordPress timezone for date parsing to ensure correct day boundaries.
-		if ( isset( $args['date_from'] ) && is_numeric( $args['date_from'] ) ) {
-			$args['date_from'] = (int) $args['date_from'];
-		} elseif ( isset( $args['date_from'] ) && is_string( $args['date_from'] ) ) {
-			// If value is "2025-03-29" that means the beginning of the day on 2025-03-29 in WordPress timezone.
-			$is_start_of_day_date_format = $this->is_valid_date_format( $args['date_from'], 'Y-m-d' );
-			if ( $is_start_of_day_date_format ) {
-				// Parse date in WordPress timezone and get start of day (00:00:00).
-				$date              = new \DateTimeImmutable( $args['date_from'] . ' 00:00:00', wp_timezone() );
-				$args['date_from'] = $date->getTimestamp();
-			} else {
-				// Parse datetime string in WordPress timezone.
-				$date              = new \DateTimeImmutable( $args['date_from'], wp_timezone() );
-				$args['date_from'] = $date->getTimestamp();
-			}
-		} elseif ( isset( $args['date_from'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid date_from' );
+		// A bare "Y-m-d" date means the beginning of that day in WordPress timezone.
+		if ( isset( $args['date_from'] ) ) {
+			$args['date_from'] = $this->convert_date_arg_to_timestamp( $args['date_from'], 'date_from', '00:00:00' );
 		}
 
 		// "date_to" must be timestamp or string. If string then convert to timestamp.
-		// Uses WordPress timezone for date parsing to ensure correct day boundaries.
-		if ( isset( $args['date_to'] ) && is_numeric( $args['date_to'] ) ) {
-			$args['date_to'] = (int) $args['date_to'];
-		} elseif ( isset( $args['date_to'] ) && is_string( $args['date_to'] ) ) {
-			// If value is "2025-03-29" that means the end of the day on 2025-03-29 in WordPress timezone.
-			$is_start_of_day_date_format = $this->is_valid_date_format( $args['date_to'], 'Y-m-d' );
-			if ( $is_start_of_day_date_format ) {
-				// Parse date in WordPress timezone and get end of day (23:59:59).
-				$date            = new \DateTimeImmutable( $args['date_to'] . ' 23:59:59', wp_timezone() );
-				$args['date_to'] = $date->getTimestamp();
-			} else {
-				// Parse datetime string in WordPress timezone.
-				$date            = new \DateTimeImmutable( $args['date_to'], wp_timezone() );
-				$args['date_to'] = $date->getTimestamp();
-			}
-		} elseif ( isset( $args['date_to'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid date_to' );
+		// A bare "Y-m-d" date means the end of that day in WordPress timezone.
+		if ( isset( $args['date_to'] ) ) {
+			$args['date_to'] = $this->convert_date_arg_to_timestamp( $args['date_to'], 'date_to', '23:59:59' );
 		}
 
 		// "search" must be string.
@@ -1369,6 +1893,8 @@ class Log_Query {
 			$args['users'] = array_map( 'intval', $args['users'] );
 			$args['users'] = array_filter( $args['users'] );
 		}
+
+		$args = $this->prepare_user_roles_arg( $args, 'user_roles' );
 
 		// "initiator" must be string or array of strings and contain valid initiator constants.
 		if ( isset( $args['initiator'] ) ) {
@@ -1499,6 +2025,8 @@ class Log_Query {
 			$args['exclude_users'] = array_filter( $args['exclude_users'] );
 		}
 
+		$args = $this->prepare_user_roles_arg( $args, 'exclude_user_roles' );
+
 		// "exclude_initiator" must be string or array of strings and contain valid initiator constants.
 		if ( isset( $args['exclude_initiator'] ) ) {
 			if ( is_string( $args['exclude_initiator'] ) ) {
@@ -1520,6 +2048,84 @@ class Log_Query {
 		}
 
 		return $args;
+	}
+
+	/**
+	 * Build the ORDER BY clause for a query.
+	 *
+	 * The column name is never taken from the args directly — it is looked up
+	 * in a map of literal strings, so no caller-supplied text reaches SQL.
+	 * The id column is always appended as a tiebreaker: without it, paging
+	 * over a low-cardinality column like level can repeat a row on two pages.
+	 *
+	 * @param array  $args        Prepared query args.
+	 * @param string $table_alias Table alias to prefix columns with, without the trailing dot.
+	 * @return string Complete ORDER BY clause.
+	 */
+	protected function get_order_by_clause( $args, $table_alias = '' ) {
+		$columns = [
+			'date'    => 'date',
+			'id'      => 'id',
+			'level'   => 'level',
+			'logger'  => 'logger',
+			'message' => 'message',
+		];
+
+		$orderby = $columns[ $args['orderby'] ] ?? 'date';
+		$order   = $args['order'] === 'ASC' ? 'ASC' : 'DESC';
+		$prefix  = $table_alias === '' ? '' : $table_alias . '.';
+
+		// Sorting by id already is the tiebreaker.
+		if ( $orderby === 'id' ) {
+			return sprintf( 'ORDER BY %1$sid %2$s', $prefix, $order );
+		}
+
+		// Level is stored as a varchar, so ordering by the column sorts it
+		// alphabetically: alert, critical, debug, emergency, error, info,
+		// notice, warning. That is not severity order, and "worst first"
+		// would put an emergency below an info. Rank it instead.
+		if ( $orderby === 'level' ) {
+			return sprintf(
+				'ORDER BY %1$s %2$s, %3$sid %2$s',
+				$this->get_level_severity_expression( $prefix ),
+				$order,
+				$prefix
+			);
+		}
+
+		return sprintf(
+			'ORDER BY %1$s%2$s %3$s, %1$sid %3$s',
+			$prefix,
+			$orderby,
+			$order
+		);
+	}
+
+	/**
+	 * Build a CASE expression mapping the level column to its severity rank.
+	 *
+	 * A plain CASE is used rather than MySQL's FIELD(), which SQLite does not
+	 * have. The level strings come from Log_Levels constants, never from
+	 * caller input, but they still go through prepare() so the query carries
+	 * no interpolated literals.
+	 *
+	 * An unrecognised level — a row written by an old version, or by another
+	 * plugin through the logger API — ranks 0 and therefore sorts below
+	 * debug, rather than being dropped from the results.
+	 *
+	 * @param string $prefix Table alias with trailing dot, or an empty string.
+	 * @return string CASE expression, without a trailing comma.
+	 */
+	protected function get_level_severity_expression( $prefix ) {
+		global $wpdb;
+
+		$when_clauses = '';
+
+		foreach ( Log_Levels::get_log_levels_by_severity() as $rank => $level ) {
+			$when_clauses .= $wpdb->prepare( ' WHEN %s THEN %d', $level, $rank + 1 );
+		}
+
+		return sprintf( 'CASE %1$slevel%2$s ELSE 0 END', $prefix, $when_clauses );
 	}
 
 	/**
@@ -1721,6 +2327,83 @@ class Log_Query {
 	}
 
 	/**
+	 * Normalise a role slug argument ("user_roles" or "exclude_user_roles").
+	 *
+	 * Accepts a comma separated string or an array, like "users" does.
+	 *
+	 * Slugs are compared exactly as stored. WP_Roles::add_role() keeps
+	 * whatever slug a plugin passes, capitals, spaces and commas included,
+	 * so sanitize_key() would turn "VIP_Member" into a slug that matches
+	 * nothing. Only the items of a comma separated string are trimmed; items
+	 * of an array are used as given. $wpdb->prepare() does the escaping, and
+	 * get_inner_where() compares case- and space-exactly on MySQL too, like
+	 * WordPress does. Roles are not
+	 * checked against wp_roles() either: a role whose plugin has been removed
+	 * is still in the log, and filtering on it should still work.
+	 *
+	 * An empty array or empty string means no filter, like "users". An
+	 * argument with values but no usable slug among them, like ",", becomes
+	 * an empty array instead. For "user_roles" that matches nothing, so a
+	 * malformed filter never reads as "every event was by this role".
+	 *
+	 * @param array  $args Query arguments.
+	 * @param string $key  Argument key.
+	 * @return array Query arguments with $key as a list of unique slugs.
+	 * @throws \InvalidArgumentException If the value is neither a string nor an array.
+	 */
+	protected function prepare_user_roles_arg( $args, $key ) {
+		if ( ! isset( $args[ $key ] ) ) {
+			return $args;
+		}
+
+		if ( ! is_string( $args[ $key ] ) && ! is_array( $args[ $key ] ) ) {
+			throw new \InvalidArgumentException( 'Invalid ' . esc_html( $key ) );
+		}
+
+		if ( $args[ $key ] === [] || $args[ $key ] === '' ) {
+			unset( $args[ $key ] );
+
+			return $args;
+		}
+
+		if ( is_string( $args[ $key ] ) ) {
+			$roles = array_map( 'trim', explode( ',', $args[ $key ] ) );
+		} else {
+			$roles = array_map(
+				static fn( $role ) => is_scalar( $role ) ? (string) $role : '',
+				$args[ $key ]
+			);
+		}
+
+		$args[ $key ] = array_values( array_unique( array_filter( $roles, 'strlen' ) ) );
+
+		return $args;
+	}
+
+	/**
+	 * Column expression to compare role slugs against.
+	 *
+	 * WordPress role slugs are case sensitive: "Editor" and "editor" are two
+	 * roles. The contexts table usually has a case-insensitive collation on
+	 * MySQL, which also ignores trailing spaces, so a plain comparison would
+	 * match roles WordPress itself keeps apart. A binary cast makes it exact.
+	 * CAST( … AS BINARY ) rather than the BINARY operator, which MySQL 8.0.27
+	 * deprecated; the cast works on every MySQL and MariaDB version. It
+	 * costs nothing here: the lookup uses the index on the key column, and
+	 * the value column has no index.
+	 *
+	 * SQLite needs its own fix. The SQLite integration plugin makes text
+	 * comparisons case-insensitive to behave like MySQL, so "Editor" found
+	 * "editor" there too. It doesn't understand the binary cast, but it
+	 * passes `COLLATE BINARY` on to SQLite, where it compares exactly.
+	 *
+	 * @return string
+	 */
+	protected function get_role_value_column() {
+		return self::get_db_engine() === 'mysql' ? 'CAST( c.value AS BINARY )' : 'c.value COLLATE BINARY';
+	}
+
+	/**
 	 * Get inner where clause as array where each item in the array is a where clause statement, without the "WHERE" keyword or "AND" keyword.
 	 *
 	 * This function is used by both MySQL and SQLite.
@@ -1735,6 +2418,7 @@ class Log_Query {
 	 *
 	 * @param array $args Query arguments, as passed to query().
 	 * @return array<string> Where clauses.
+	 * @throws \InvalidArgumentException If a months value is not in valid Y-m format.
 	 */
 	protected function get_inner_where( $args ) {
 		global $wpdb;
@@ -1879,11 +2563,24 @@ class Log_Query {
 				$arr_months = explode( ',', $args['months'] );
 			}
 
-			$sql_months = "\n" . '
-				(
-			';
+			$sql_month_clauses = [];
 
 			foreach ( $arr_months as $one_month ) {
+				$one_month = is_string( $one_month ) ? trim( $one_month ) : $one_month;
+
+				// Blank entries mean "no filter" and are skipped, matching how
+				// empty date_from/date_to are treated.
+				if ( $one_month === '' || $one_month === null ) {
+					continue;
+				}
+
+				// Anything else must be a valid "Y-m" value. A malformed value
+				// like "banana" would otherwise produce a nonsense date filter
+				// or an uncaught exception from DateTimeImmutable.
+				if ( ! is_string( $one_month ) || ! $this->is_valid_date_format( $one_month, 'Y-m' ) ) {
+					throw new \InvalidArgumentException( 'Invalid months value. Use Y-m format (e.g., 2024-08)' );
+				}
+
 				// Beginning of month in WordPress timezone.
 				// For "2014-08", this is 2014-08-01 00:00:00 in WordPress timezone.
 				$date_month_beginning_obj = new \DateTimeImmutable( $one_month . '-01 00:00:00', wp_timezone() );
@@ -1895,28 +2592,18 @@ class Log_Query {
 				$date_month_end_obj = $date_month_beginning_obj->modify( '+1 month' )->modify( '-1 second' );
 				$date_month_end     = $date_month_end_obj->getTimestamp();
 
-				$sql_months .= sprintf(
-					'
-					(
-						date >= "%1$s"
-						AND date <= "%2$s"
-					)
-
-					OR
-					',
+				$sql_month_clauses[] = sprintf(
+					'( date >= "%1$s" AND date <= "%2$s" )',
 					gmdate( 'Y-m-d H:i:s', $date_month_beginning ), // 1
 					gmdate( 'Y-m-d H:i:s', $date_month_end ) // 2
 				);
 			}
 
-			$sql_months = trim( $sql_months );
-			$sql_months = rtrim( $sql_months, ' OR ' );
-
-			$sql_months .= '
-				)
-			';
-
-			$inner_where[] = $sql_months;
+			// Only add the clause when at least one valid month survived —
+			// an empty group "()" would be a SQL syntax error.
+			if ( $sql_month_clauses !== [] ) {
+				$inner_where[] = '( ' . implode( ' OR ', $sql_month_clauses ) . ' )';
+			}
 		}
 
 		// Search.
@@ -1986,6 +2673,28 @@ class Log_Query {
 			);
 		}
 
+		// Roles, array with role slugs. Matches any of the roles the user had
+		// when the event was logged (`_user_role`, `_user_role_2` and up), not
+		// the roles they have now: an audit log answers "what
+		// did editors do", and resolving roles to today's user ids would get
+		// that wrong for everyone whose role has changed.
+		if ( isset( $args['user_roles'] ) && $args['user_roles'] === [] ) {
+			// Given, but nothing usable in it. See prepare_user_roles_arg().
+			$inner_where[] = '1 = 0';
+		} elseif ( ! empty( $args['user_roles'] ) ) {
+			$placeholders     = implode( ', ', array_fill( 0, count( $args['user_roles'] ), '%s' ) );
+			$role_keys        = Helpers::get_user_role_context_keys();
+			$key_placeholders = implode( ', ', array_fill( 0, count( $role_keys ), '%s' ) );
+			$role_column      = $this->get_role_value_column();
+
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders in $key_placeholders and $placeholders matched with the spread operators
+			$inner_where[] = $wpdb->prepare(
+				'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key IN (' . $key_placeholders . ') AND ' . $role_column . ' IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+				...$role_keys,
+				...$args['user_roles']
+			);
+		}
+
 		// If only_sticky is true, only return sticky events.
 		if ( ! empty( $args['only_sticky'] ) ) {
 			$inner_where[] = sprintf(
@@ -2015,36 +2724,87 @@ class Log_Query {
 		// Add where clause for IP address filtering.
 		// Uses LIKE to support anonymized IPs where the last octet is replaced with "x".
 		// For example, "192.168.1.x" will match by searching for "192.168.1.%".
-		if ( ! empty( $args['ip_address'] ) ) {
+		//
+		// Matches every context key that can hold an address, not just the one the
+		// web server saw. Behind a proxy or load balancer _server_remote_addr is the
+		// same on every event and the visitor's real address lives in a forwarding
+		// header, so matching only the former would make the filter useless on
+		// exactly the sites that need it most. The UI shows all of an event's
+		// addresses, so all of them are filterable.
+		if ( ! empty( $args['ip_address'] ) && ! Helpers::current_user_can_view_ip_addresses() ) {
+			// Filtering on an address is reading it, one guess at a time. Match
+			// nothing rather than ignoring the filter, so the result does not
+			// pretend to be filtered.
+			$inner_where[] = '1 = 0';
+		} elseif ( ! empty( $args['ip_address'] ) ) {
 			$ip_address = $args['ip_address'];
 
 			// Replace ".x" octets (anonymized IP) with ".%" for LIKE matching.
 			$ip_like = preg_replace( '/\.x\b/', '.%', $ip_address );
 
+			// Any of the IP-holding keys will do. esc_like() is required because "_"
+			// is a single character wildcard in LIKE and these keys are full of them.
+			$key_where = array();
+
+			foreach ( Helpers::get_ip_address_context_key_prefixes() as $key_prefix ) {
+				$key_where[] = $wpdb->prepare( 'c.key LIKE %s', $wpdb->esc_like( $key_prefix ) . '%' );
+			}
+
+			$key_where_sql = '( ' . implode( ' OR ', $key_where ) . ' )';
+
 			// If the IP doesn't end with a wildcard, use exact match.
 			if ( str_contains( $ip_like, '%' ) ) {
-				$inner_where[] = $wpdb->prepare(
-					'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value LIKE %s )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-					'_server_remote_addr',
-					$ip_like
-				);
+				$value_where_sql = $wpdb->prepare( 'c.value LIKE %s', $ip_like );
 			} else {
-				$inner_where[] = $wpdb->prepare(
-					'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value = %s )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-					'_server_remote_addr',
-					$ip_address
-				);
+				$value_where_sql = $wpdb->prepare( 'c.value = %s', $ip_address );
 			}
+
+			// Value before keys, deliberately. Once the contexts table is large enough
+			// that the key index stops being selective — every event carries an IP, so
+			// that happens early — the planner scans, and then the address comparison
+			// wants to run before the key patterns. Measured on 400k context rows:
+			// keys first 126ms, value first 48ms, versus 50ms for the old single-key
+			// query. Ordering is what keeps this change free.
+			$inner_where[] = 'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE ' . $value_where_sql . ' AND ' . $key_where_sql . ' )'; // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		}
 
 		// Add where clause for context filters.
 		if ( ! empty( $args['context_filters'] ) && is_array( $args['context_filters'] ) ) {
+			$unsearchable_keys     = self::get_unsearchable_context_keys();
+			$unsearchable_prefixes = self::get_unsearchable_context_key_prefixes();
+
+			// esc_like() because "_" is a single character wildcard in LIKE.
+			$unsearchable_patterns = array_map(
+				static fn( $prefix ) => $wpdb->esc_like( $prefix ) . '%',
+				$unsearchable_prefixes
+			);
+
+			$unsearchable_keys_sql = ' AND c.key NOT IN ( ' . implode( ', ', array_fill( 0, count( $unsearchable_keys ), '%s' ) ) . ' )'
+				. str_repeat( ' AND c.key NOT LIKE %s', count( $unsearchable_patterns ) );
+
 			foreach ( $args['context_filters'] as $context_key => $context_value ) {
+				// Filtering on a value is reading it, one guess at a time.
+				if ( in_array( (string) $context_key, $unsearchable_keys, true ) ) {
+					continue;
+				}
+
+				foreach ( $unsearchable_prefixes as $unsearchable_prefix ) {
+					if ( str_starts_with( (string) $context_key, $unsearchable_prefix ) ) {
+						continue 2;
+					}
+				}
+
+				// The checks above compare exactly, but `c.key = %s` uses the
+				// table's collation, which usually ignores case and trailing
+				// spaces: "_SERVER_REMOTE_ADDR" gets past them and still
+				// matches. So the database excludes the same keys itself, with
+				// the same collation, and such a filter matches nothing.
+				// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders in $unsearchable_keys_sql match the merged array.
 				$inner_where[] = $wpdb->prepare(
-					'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value = %s )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-					$context_key,
-					$context_value
+					'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value = %s' . $unsearchable_keys_sql . ' )',
+					array_merge( [ $context_key, $context_value ], $unsearchable_keys, $unsearchable_patterns )
 				);
+				// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 			}
 		}
 
@@ -2061,14 +2821,39 @@ class Log_Query {
 		// Unlike the main search which only searches visible message text,
 		// this searches ALL context values (for advanced users who need to
 		// find events by IP address, email, etc.).
+		//
+		// All of them except the ones from
+		// self::get_unsearchable_context_keys(), which are context rows the
+		// REST API deliberately does not hand out whole. Searching a value
+		// is reading it: a reader who can ask "does any event contain this
+		// phrase" and get a yes can recover the phrase itself, one guess at
+		// a time, from a field the API took care to withhold.
 		if ( ! empty( $args['metadata_search'] ) ) {
 			$metadata_words = $this->get_sanitized_search_words( $args['metadata_search'] );
+			$excluded_keys  = self::get_unsearchable_context_keys();
+
+			$excluded_keys_placeholders = implode(
+				', ',
+				array_fill( 0, count( $excluded_keys ), '%s' )
+			);
+
+			// esc_like() because "_" is a single character wildcard in LIKE.
+			$excluded_prefix_patterns = array_map(
+				static fn( $prefix ) => $wpdb->esc_like( $prefix ) . '%',
+				self::get_unsearchable_context_key_prefixes()
+			);
+
+			$excluded_prefixes_sql = str_repeat( ' AND c.`key` NOT LIKE %s', count( $excluded_prefix_patterns ) );
 
 			foreach ( $metadata_words as $word ) {
 				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$inner_where[] = $wpdb->prepare(
-					"id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.value LIKE %s )",
-					'%' . $wpdb->esc_like( $word ) . '%'
+					"id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.value LIKE %s AND c.`key` NOT IN ( {$excluded_keys_placeholders} ){$excluded_prefixes_sql} )",
+					array_merge(
+						[ '%' . $wpdb->esc_like( $word ) . '%' ],
+						$excluded_keys,
+						$excluded_prefix_patterns
+					)
 				);
 				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			}
@@ -2139,6 +2924,22 @@ class Log_Query {
 				'id NOT IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 				'_user_id',
 				...$args['exclude_users']
+			);
+		}
+
+		// "exclude_user_roles" - role slugs to exclude. Events without a stored
+		// role (anonymous visitors, cron, events from before 5.23.0) are kept.
+		if ( ! empty( $args['exclude_user_roles'] ) ) {
+			$placeholders     = implode( ', ', array_fill( 0, count( $args['exclude_user_roles'] ), '%s' ) );
+			$role_keys        = Helpers::get_user_role_context_keys();
+			$key_placeholders = implode( ', ', array_fill( 0, count( $role_keys ), '%s' ) );
+			$role_column      = $this->get_role_value_column();
+
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders in $key_placeholders and $placeholders matched with the spread operators
+			$inner_where[] = $wpdb->prepare(
+				'id NOT IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key IN (' . $key_placeholders . ') AND ' . $role_column . ' IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+				...$role_keys,
+				...$args['exclude_user_roles']
 			);
 		}
 
@@ -2410,6 +3211,8 @@ class Log_Query {
 	 *
 	 * Extracts placeholder names from all registered logger messages.
 	 * For example, `Activated plugin "{plugin_name}"` yields `plugin_name`.
+	 * A logger can add context keys that are not placeholders in its message
+	 * templates, with a `searchable_context_keys` array in get_info().
 	 *
 	 * Uses a static variable to cache the result within a single request,
 	 * since both search and exclude_search may call this method.
@@ -2445,6 +3248,16 @@ class Log_Query {
 
 				$keys = array_merge( $keys, $matches[1] );
 			}
+
+			// Extra context keys the logger wants searchable, such as
+			// the post logger's parent title.
+			$extra_keys = $logger_instance->get_info_value_by_key( 'searchable_context_keys' );
+
+			if ( ! is_array( $extra_keys ) ) {
+				continue;
+			}
+
+			$keys = array_merge( $keys, $extra_keys );
 		}
 
 		$cache[ $user_id ] = array_unique( $keys );
@@ -2557,6 +3370,47 @@ class Log_Query {
 	}
 
 	/**
+	 * Convert a date_from/date_to argument to a timestamp.
+	 *
+	 * Numeric values are used as-is. A bare "Y-m-d" string is expanded to
+	 * the given day boundary time in the WordPress timezone. Any other
+	 * string is parsed leniently (e.g. "yesterday").
+	 *
+	 * @param mixed  $value Date value to convert.
+	 * @param string $arg_name Argument name, used in error messages.
+	 * @param string $day_boundary_time Time appended to bare dates, e.g. "00:00:00" or "23:59:59".
+	 * @return int Timestamp.
+	 * @throws \InvalidArgumentException When the value is not a valid date.
+	 */
+	protected function convert_date_arg_to_timestamp( $value, $arg_name, $day_boundary_time ) {
+		if ( is_numeric( $value ) ) {
+			return (int) $value;
+		}
+
+		if ( ! is_string( $value ) ) {
+			throw new \InvalidArgumentException( 'Invalid ' . esc_html( $arg_name ) );
+		}
+
+		// A bare date means the start or end of that day in WordPress timezone.
+		if ( $this->is_valid_date_format( $value, 'Y-m-d' ) ) {
+			$date = new \DateTimeImmutable( $value . ' ' . $day_boundary_time, wp_timezone() );
+
+			return $date->getTimestamp();
+		}
+
+		// Parse datetime string in WordPress timezone. Rethrow unparseable
+		// values as the same catchable exception type used by the rest of
+		// the argument validation.
+		try {
+			$date = new \DateTimeImmutable( $value, wp_timezone() );
+		} catch ( \Exception $exception ) {
+			throw new \InvalidArgumentException( 'Invalid ' . esc_html( $arg_name ) );
+		}
+
+		return $date->getTimestamp();
+	}
+
+	/**
 	 * Check if a date string is in the specified format.
 	 *
 	 * Example:
@@ -2568,7 +3422,12 @@ class Log_Query {
 	 * @return bool True if the date string is in the specified format, false otherwise.
 	 */
 	protected function is_valid_date_format( $date_string, $format = 'Y-m-d' ) {
-		$d = \DateTime::createFromFormat( $format, $date_string );
+		// The "!" resets fields not present in the format to the Unix epoch
+		// instead of the current date. Without it, validating "Y-m" near the
+		// end of a month would overflow shorter months (e.g. "2024-02" parsed
+		// on the 31st becomes 2024-03-02) and wrongly reject valid values.
+		$d = \DateTime::createFromFormat( '!' . $format, $date_string );
+
 		return $d && $d->format( $format ) === $date_string;
 	}
 

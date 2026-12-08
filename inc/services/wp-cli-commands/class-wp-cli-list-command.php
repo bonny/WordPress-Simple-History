@@ -6,9 +6,9 @@ use Simple_History\Simple_History;
 use Simple_History\Log_Initiators;
 use Simple_History\Log_Levels;
 use Simple_History\Services\WP_CLI_Commands\WP_CLI_Promo;
+use Simple_History\Services\WP_CLI_Commands\WP_CLI_Query_Helper;
 use WP_CLI;
 use WP_CLI_Command;
-use Simple_History\Log_Query;
 
 /**
  * Read, search, and manage events from Simple History — WordPress' activity log.
@@ -126,8 +126,17 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 	 * [--userid=<users>]
 	 * : Filter by user IDs. Comma-separated list.
 	 *
+	 * [--user_role=<roles>]
+	 * : Filter by the role the user had when the event was logged, as role slugs (administrator, editor). Comma-separated list. Events without a user are left out.
+	 *
 	 * [--search=<term>]
 	 * : Text search across message content, logger names, and context values.
+	 *
+	 * [--metadata_search=<text>]
+	 * : Search all event metadata/context values (IP addresses, emails, user agents, etc.). Same as the metadata search in the GUI.
+	 *
+	 * [--ai_only]
+	 * : Show only events initiated via an AI tool (e.g. Claude Code, ChatGPT). Same as the AI filter in the GUI.
 	 *
 	 * [--date_from=<date>]
 	 * : Show events from this date onwards. Accepts Unix timestamp or Y-m-d H:i:s format.
@@ -143,6 +152,27 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 	 *
 	 * [--only_sticky]
 	 * : Show only sticky events.
+	 *
+	 * [--orderby=<column>]
+	 * : Column to sort events by.
+	 * ---
+	 * default: date
+	 * options:
+	 *   - date
+	 *   - id
+	 *   - level
+	 *   - logger
+	 *   - message
+	 * ---
+	 *
+	 * [--order=<direction>]
+	 * : Sort direction.
+	 * ---
+	 * default: desc
+	 * options:
+	 *   - asc
+	 *   - desc
+	 * ---
 	 *
 	 * ## Surrounding Events
 	 *
@@ -178,58 +208,76 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 	 * [--exclude_userid=<users>]
 	 * : Exclude events from these user IDs. Comma-separated list.
 	 *
+	 * [--exclude_user_role=<roles>]
+	 * : Exclude events by users with these roles, as role slugs. Comma-separated list. Events without a user are kept.
+	 *
 	 * [--exclude_initiator=<initiators>]
 	 * : Exclude events from these initiators. Comma-separated list.
 	 *
 	 * ## Examples
 	 *
 	 *     # Basic usage
-	 *     wp simple-history list --count=20 --format=json
+	 *     wp simple-history event list --count=20 --format=json
 	 *
 	 *     # Filter by initiator and log level
-	 *     wp simple-history list --initiator=wp_user,web_user --log_level=info,debug
+	 *     wp simple-history event list --initiator=wp_user,web_user --log_level=info,debug
 	 *
 	 *     # Search with date range
-	 *     wp simple-history list --search="login failed" --date_from="2024-01-01"
+	 *     wp simple-history event list --search="login failed" --date_from="2024-01-01"
+	 *
+	 *     # Search all event metadata for an IP address
+	 *     wp simple-history event list --metadata_search="192.168.1.100"
+	 *
+	 *     # Show only events initiated via an AI tool
+	 *     wp simple-history event list --ai_only --count=20
 	 *
 	 *     # Filter by specific users and loggers
-	 *     wp simple-history list --userid=1,2,3 --logger=SimpleUserLogger,SimplePluginLogger
+	 *     wp simple-history event list --userid=1,2,3 --logger=SimpleUserLogger,SimplePluginLogger
 	 *
 	 *     # Show only sticky events
-	 *     wp simple-history list --only_sticky --format=json
+	 *     wp simple-history event list --only_sticky --format=json
+	 *
+	 *     # Show the oldest events first
+	 *     wp simple-history event list --orderby=id --order=asc
+	 *
+	 *     # Group the output by log level
+	 *     wp simple-history event list --orderby=level --order=asc --count=50
 	 *
 	 *     # Exclude debug level events
-	 *     wp simple-history list --exclude_log_level=debug --count=50
+	 *     wp simple-history event list --exclude_log_level=debug --count=50
 	 *
 	 *     # Exclude events containing "cron"
-	 *     wp simple-history list --exclude_search=cron --count=50
+	 *     wp simple-history event list --exclude_search=cron --count=50
 	 *
 	 *     # Exclude WordPress-initiated events (cron jobs, automatic updates)
-	 *     wp simple-history list --exclude_initiator=wp --count=50
+	 *     wp simple-history event list --exclude_initiator=wp --count=50
 	 *
 	 *     # Combine positive and negative filters
-	 *     wp simple-history list --log_level=info --exclude_search=cron --count=50
+	 *     wp simple-history event list --log_level=info --exclude_search=cron --count=50
 	 *
 	 *     # Exclude multiple log levels and initiators
-	 *     wp simple-history list --exclude_log_level=debug,info --exclude_initiator=wp,wp_cli --count=100
+	 *     wp simple-history event list --exclude_log_level=debug,info --exclude_initiator=wp,wp_cli --count=100
 	 *
 	 *     # Show surrounding events around event ID 123 (5 before + event + 5 after = 11 total)
-	 *     wp simple-history list --surrounding_event_id=123
+	 *     wp simple-history event list --surrounding_event_id=123
 	 *
 	 *     # Show 10 events before and after event ID 456
-	 *     wp simple-history list --surrounding_event_id=456 --surrounding_count=10
+	 *     wp simple-history event list --surrounding_event_id=456 --surrounding_count=10
 	 *
 	 *     # Show events with reactions
-	 *     wp simple-history list --fields=ID,date,description,reactions
+	 *     wp simple-history event list --fields=ID,date,description,reactions
 	 *
 	 *     # Show events with relative date ("5 minutes ago") for easier scanning
-	 *     wp simple-history list --fields=ID,date_relative,initiator,description
+	 *     wp simple-history event list --fields=ID,date_relative,initiator,description
 	 *
 	 *     # On multisite: include site name in output
-	 *     wp simple-history list --fields=ID,date,site,description
+	 *     wp simple-history event list --fields=ID,date,site,description
 	 *
 	 *     # Show which events were initiated via an AI tool (e.g. Claude Code, ChatGPT)
-	 *     wp simple-history list --fields=ID,date,ai_agent,description
+	 *     wp simple-history event list --fields=ID,date,ai_agent,description
+	 *
+	 *     # Show full AI attribution: the agent, how it was detected, and the application
+	 *     wp simple-history event list --ai_only --fields=ID,date,ai_agent,ai_detected_via,ai_application,description
 	 *
 	 * [--fields=<fields>]
 	 * : Limit output to specific fields. Comma-separated list.
@@ -249,6 +297,8 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 	 *   - reactions
 	 *   - site
 	 *   - ai_agent
+	 *   - ai_detected_via
+	 *   - ai_application
 	 * ---
 	 *
 	 * @when after_wp_load
@@ -268,20 +318,30 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 				'logger'               => '',
 				'message'              => '',
 				'userid'               => '',
+				'user_role'            => '',
 				'search'               => '',
+				'metadata_search'      => '',
+				'ai_only'              => false,
 				'date_from'            => '',
 				'date_to'              => '',
 				'months'               => '',
 				'include_sticky'       => false,
 				'only_sticky'          => false,
+				'orderby'              => 'date',
+				'order'                => 'desc',
 				'exclude_search'       => '',
 				'exclude_log_level'    => '',
 				'exclude_logger'       => '',
 				'exclude_message'      => '',
 				'exclude_userid'       => '',
+				'exclude_user_role'    => '',
 				'exclude_initiator'    => '',
 				'surrounding_event_id' => '',
 				'surrounding_count'    => 5,
+				// WP-CLI injects this docblock default when the command is invoked
+				// from the shell, but not when the method is called directly
+				// (e.g. by the deprecated event search alias).
+				'fields'               => 'ID,date,initiator,description,via,level,count',
 			)
 		);
 
@@ -324,16 +384,13 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 			'exclude_initiator'
 		);
 
-		// Override capability check: if you can run wp cli commands you can read all loggers.
-		add_filter( 'simple_history/loggers_user_can_read/can_read_single_logger', '__return_true', 10, 0 );
-
-		$query = new Log_Query();
-
 		// Build query args with filters.
 		// Use ungrouped for simpler/faster SQL — CLI output is always a flat list.
 		$query_args = array(
 			'posts_per_page' => $assoc_args['count'],
 			'ungrouped'      => true,
+			'orderby'        => $assoc_args['orderby'],
+			'order'          => $assoc_args['order'],
 		);
 
 		// Add filters to query args if provided.
@@ -361,8 +418,31 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 			}
 		}
 
+		// Slugs are passed on as typed, only trimmed: role slugs are case
+		// sensitive. Not checked against the site's roles: a role from a
+		// removed plugin is still in the log.
+		// Passed on as a string: Log_Query splits and trims it, and keeps a
+		// slug like "0" that empty() would drop.
+		// A flag without a value comes in as true, which would filter on a
+		// role named "1".
+		if ( $assoc_args['user_role'] === true ) {
+			WP_CLI::error( __( '--user_role needs one or more role slugs, for example --user_role=editor,author', 'simple-history' ) );
+		}
+
+		if ( (string) $assoc_args['user_role'] !== '' ) {
+			$query_args['user_roles'] = (string) $assoc_args['user_role'];
+		}
+
 		if ( ! empty( $assoc_args['search'] ) ) {
 			$query_args['search'] = $assoc_args['search'];
+		}
+
+		if ( ! empty( $assoc_args['metadata_search'] ) ) {
+			$query_args['metadata_search'] = $assoc_args['metadata_search'];
+		}
+
+		if ( ! empty( $assoc_args['ai_only'] ) ) {
+			$query_args['ai_only'] = true;
 		}
 
 		if ( ! empty( $assoc_args['date_from'] ) ) {
@@ -410,6 +490,16 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 			}
 		}
 
+		// A flag without a value comes in as true, which would filter on a
+		// role named "1".
+		if ( $assoc_args['exclude_user_role'] === true ) {
+			WP_CLI::error( __( '--exclude_user_role needs one or more role slugs, for example --exclude_user_role=editor,author', 'simple-history' ) );
+		}
+
+		if ( (string) $assoc_args['exclude_user_role'] !== '' ) {
+			$query_args['exclude_user_roles'] = (string) $assoc_args['exclude_user_role'];
+		}
+
 		if ( ! empty( $exclude_initiators ) ) {
 			$query_args['exclude_initiator'] = $exclude_initiators;
 		}
@@ -430,7 +520,17 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 			);
 		}
 
-		$events = $query->query( $query_args );
+		// Override the logger read capability check: if you can run WP-CLI
+		// commands you can read all loggers. Invalid filter values (e.g. a
+		// malformed date) surface as a clean error instead of a PHP fatal.
+		try {
+			$events = WP_CLI_Query_Helper::query_with_full_read_access( $query_args );
+		} catch ( \InvalidArgumentException $exception ) {
+			// WP_CLI::error() halts execution; the return keeps static analysis
+			// happy that $events is always defined below.
+			WP_CLI::error( $exception->getMessage() );
+			return;
+		}
 
 		// Handle database errors.
 		if ( is_wp_error( $events ) ) {
@@ -501,25 +601,43 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 				? (string) $row->context[ \Simple_History\Services\AI_Initiator_Detector::CONTEXT_KEY_AGENT ]
 				: '';
 
+			$ai_detected_via = isset( $row->context[ \Simple_History\Services\AI_Initiator_Detector::CONTEXT_KEY_DETECTED_VIA ] )
+				? (string) $row->context[ \Simple_History\Services\AI_Initiator_Detector::CONTEXT_KEY_DETECTED_VIA ]
+				: '';
+
+			$ai_application = isset( $row->context[ \Simple_History\Services\AI_Initiator_Detector::CONTEXT_KEY_APPLICATION ] )
+				? (string) $row->context[ \Simple_History\Services\AI_Initiator_Detector::CONTEXT_KEY_APPLICATION ]
+				: '';
+
+			// Loggers without a "via" text give null here, as in earlier
+			// releases, so scripts reading --format=json see the same value.
+			$via = $row_logger ? $row_logger->get_via( $row ) : '';
+
+			if ( $via === '' ) {
+				$via = null;
+			}
+
 			$eventsCleaned[] = array(
-				'ID'            => $id_display,
-				'date'          => get_date_from_gmt( $row->date ),
-				'date_relative' => $date_relative,
-				'initiator'     => Log_Initiators::get_initiator_text_from_row( $row ),
-				'logger'        => $row->logger,
-				'level'         => $row->level,
-				'who_when'      => $header_output,
-				'description'   => $text_output,
-				'via'           => $row_logger ? $row_logger->get_info_value_by_key( 'name_via' ) : '',
+				'ID'              => $id_display,
+				'date'            => get_date_from_gmt( $row->date ),
+				'date_relative'   => $date_relative,
+				'initiator'       => Log_Initiators::get_initiator_text_from_row( $row ),
+				'logger'          => $row->logger,
+				'level'           => $row->level,
+				'who_when'        => $header_output,
+				'description'     => $text_output,
+				'via'             => $via,
 				// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-				'count'         => $row->subsequentOccasions,
-				'reactions'     => $reactions_display,
-				'site'          => $site_label,
-				'ai_agent'      => $ai_agent,
+				'count'           => $row->subsequentOccasions,
+				'reactions'       => $reactions_display,
+				'site'            => $site_label,
+				'ai_agent'        => $ai_agent,
+				'ai_detected_via' => $ai_detected_via,
+				'ai_application'  => $ai_application,
 			);
 		}
 
-		$fields = explode( ',', $assoc_args['fields'] );
+		$fields = $this->parse_comma_separated_values( $assoc_args['fields'] );
 
 		WP_CLI\Utils\format_items( $assoc_args['format'], $eventsCleaned, $fields );
 

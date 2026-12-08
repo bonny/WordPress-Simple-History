@@ -4,6 +4,7 @@ namespace Simple_History\Loggers;
 
 use Simple_History\Event_Details\Event_Details_Group;
 use Simple_History\Event_Details\Event_Details_Item;
+use Simple_History\Event_Details\Event_Details_Item_Image_Diff_Table_Row_Formatter;
 use Simple_History\Helpers;
 
 /**
@@ -24,7 +25,13 @@ class Options_Logger extends Logger {
 			'description' => __( 'Logs updates to WordPress settings', 'simple-history' ),
 			'capability'  => 'manage_options',
 			'messages'    => array(
-				'option_updated' => __( 'Updated setting "{option}" on the "{option_page}" settings page', 'simple-history' ),
+				'option_updated'                       => __( 'Updated setting "{option}" on the "{option_page}" settings page', 'simple-history' ),
+				'admin_email_change_requested'         => __( 'Requested change of administration email address to "{admin_email_new}"', 'simple-history' ),
+				'admin_email_change_confirmed'         => __( 'Confirmed change of administration email address to "{admin_email_new}"', 'simple-history' ),
+				'admin_email_change_cancelled'         => __( 'Cancelled change of administration email address to "{admin_email_new}"', 'simple-history' ),
+				'network_admin_email_change_requested' => __( 'Requested change of network admin email address to "{admin_email_new}"', 'simple-history' ),
+				'network_admin_email_change_confirmed' => __( 'Confirmed change of network admin email address to "{admin_email_new}"', 'simple-history' ),
+				'network_admin_email_change_cancelled' => __( 'Cancelled change of network admin email address to "{admin_email_new}"', 'simple-history' ),
 			),
 			'labels'      => array(
 				'search' => array(
@@ -32,6 +39,14 @@ class Options_Logger extends Logger {
 					'options' => array(
 						_x( 'Changed options', 'Options logger: search', 'simple-history' ) => array(
 							'option_updated',
+						),
+						_x( 'Admin email address changes', 'Options logger: search', 'simple-history' ) => array(
+							'admin_email_change_requested',
+							'admin_email_change_confirmed',
+							'admin_email_change_cancelled',
+							'network_admin_email_change_requested',
+							'network_admin_email_change_confirmed',
+							'network_admin_email_change_cancelled',
 						),
 					),
 				),
@@ -62,6 +77,216 @@ class Options_Logger extends Logger {
 		// distinguished from arbitrary plugin REST endpoints.
 		add_filter( 'rest_request_before_callbacks', array( $this, 'on_rest_request_before_callbacks' ), 10, 3 );
 		add_filter( 'rest_request_after_callbacks', array( $this, 'on_rest_request_after_callbacks' ), 10, 3 );
+
+		// Changing the administration email address is a three-step flow
+		// that the generic updated_option handler can't see. See
+		// on_new_admin_email_requested() for the details.
+		add_action( 'add_option_new_admin_email', array( $this, 'on_new_admin_email_requested' ), 20, 2 );
+		add_action( 'update_option_new_admin_email', array( $this, 'on_new_admin_email_requested' ), 20, 2 );
+		add_action( 'update_option_admin_email', array( $this, 'on_admin_email_updated' ), 10, 2 );
+		add_action( 'delete_option', array( $this, 'on_delete_option' ) );
+
+		// The network admin email on multisite has the same flow, using
+		// site options and wp-admin/network/settings.php.
+		if ( ! is_multisite() ) {
+			return;
+		}
+
+		add_action( 'add_site_option_new_admin_email', array( $this, 'on_new_network_admin_email_requested' ), 20, 2 );
+		add_action( 'update_site_option_new_admin_email', array( $this, 'on_new_network_admin_email_requested' ), 20, 2 );
+		add_action( 'update_site_option_admin_email', array( $this, 'on_network_admin_email_updated' ), 10, 3 );
+		add_action( 'pre_delete_site_option_new_admin_email', array( $this, 'on_pre_delete_network_new_admin_email' ) );
+	}
+
+	/**
+	 * Log a request to change the administration email address.
+	 *
+	 * Settings > General does not update `admin_email` directly. It saves the
+	 * address in `new_admin_email`, and core's update_option_new_admin_email()
+	 * (priority 10 on these same hooks) stores a hash in `adminhash` and
+	 * mails a confirmation link to the new address. The change is applied
+	 * when that link (options.php?adminhash=…) is opened, and cancelled with
+	 * options.php?dismiss=new_admin_email.
+	 *
+	 * Because `new_admin_email` is deleted after each confirm or cancel, the
+	 * request usually adds the option rather than updating it, so both the
+	 * add and update hooks are used.
+	 *
+	 * Core skips the confirmation when the address is invalid or equal to
+	 * the current one. Only log when `adminhash` holds this address, which
+	 * means a confirmation was actually sent.
+	 *
+	 * Fired from actions `add_option_new_admin_email` ($option, $value) and
+	 * `update_option_new_admin_email` ($old_value, $value). Only the second
+	 * argument is used.
+	 *
+	 * @param mixed $unused Option name or old value, depending on hook.
+	 * @param mixed $value  The requested new email address.
+	 */
+	public function on_new_admin_email_requested( $unused, $value ) {
+		$admin_hash = get_option( 'adminhash' );
+
+		if ( ! is_array( $admin_hash ) || ( $admin_hash['newemail'] ?? null ) !== $value ) {
+			return;
+		}
+
+		$this->info_message(
+			'admin_email_change_requested',
+			[
+				'admin_email_new' => $value,
+				'admin_email'     => get_option( 'admin_email' ),
+				'option_page'     => 'general',
+			]
+		);
+	}
+
+	/**
+	 * Log a confirmed change of the administration email address.
+	 *
+	 * Core calls update_option( 'admin_email' ) from wp-admin/options.php
+	 * only after the `adminhash` GET parameter has matched the stored hash.
+	 * Other changes to `admin_email` (REST, WP-CLI) are logged by
+	 * on_updated_option().
+	 *
+	 * Fired from action `update_option_admin_email`.
+	 *
+	 * @param mixed $old_value Previous admin email.
+	 * @param mixed $value     New admin email.
+	 */
+	public function on_admin_email_updated( $old_value, $value ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Core has verified the hash before updating the option.
+		if ( empty( $_GET['adminhash'] ) ) {
+			return;
+		}
+
+		$this->notice_message(
+			'admin_email_change_confirmed',
+			[
+				'admin_email_new'  => $value,
+				'admin_email_prev' => $old_value,
+				'option_page'      => 'general',
+			]
+		);
+	}
+
+	/**
+	 * Log a cancelled change of the administration email address.
+	 *
+	 * The generic `delete_option` action fires before the option is
+	 * deleted, so the pending address can still be read. Core verifies the
+	 * dismiss nonce before deleting.
+	 *
+	 * Fired from action `delete_option`.
+	 *
+	 * @param string $option Name of the option to delete.
+	 */
+	public function on_delete_option( $option ) {
+		if ( $option !== 'new_admin_email' ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Core checks the nonce before deleting.
+		$dismiss = sanitize_key( wp_unslash( $_GET['dismiss'] ?? '' ) );
+
+		if ( $dismiss !== 'new_admin_email' ) {
+			return;
+		}
+
+		$this->info_message(
+			'admin_email_change_cancelled',
+			[
+				'admin_email_new' => get_option( 'new_admin_email' ),
+				'admin_email'     => get_option( 'admin_email' ),
+				'option_page'     => 'general',
+			]
+		);
+	}
+
+	/**
+	 * Log a request to change the network admin email address (multisite).
+	 *
+	 * Same flow as on_new_admin_email_requested(), with site options:
+	 * core's update_network_option_new_admin_email() stores the hash in the
+	 * `network_admin_hash` site option.
+	 *
+	 * Fired from actions `add_site_option_new_admin_email` and
+	 * `update_site_option_new_admin_email`, both ($option, $value, ...).
+	 *
+	 * @param string $option Option name.
+	 * @param mixed  $value  The requested new email address.
+	 */
+	public function on_new_network_admin_email_requested( $option, $value ) {
+		$admin_hash = get_site_option( 'network_admin_hash' );
+
+		if ( ! is_array( $admin_hash ) || ( $admin_hash['newemail'] ?? null ) !== $value ) {
+			return;
+		}
+
+		$this->info_message(
+			'network_admin_email_change_requested',
+			[
+				'admin_email_new' => $value,
+				'admin_email'     => get_site_option( 'admin_email' ),
+			]
+		);
+	}
+
+	/**
+	 * Log a confirmed change of the network admin email address, made from
+	 * wp-admin/network/settings.php?network_admin_hash=… after core has
+	 * matched the hash.
+	 *
+	 * Fired from action `update_site_option_admin_email`.
+	 *
+	 * @param string $option    Option name.
+	 * @param mixed  $value     New network admin email.
+	 * @param mixed  $old_value Previous network admin email.
+	 */
+	public function on_network_admin_email_updated( $option, $value, $old_value ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Core has verified the hash before updating the option.
+		if ( empty( $_GET['network_admin_hash'] ) ) {
+			return;
+		}
+
+		$this->notice_message(
+			'network_admin_email_change_confirmed',
+			[
+				'admin_email_new'  => $value,
+				'admin_email_prev' => $old_value,
+			]
+		);
+	}
+
+	/**
+	 * Log a cancelled change of the network admin email address
+	 * (network/settings.php?dismiss=new_network_admin_email).
+	 *
+	 * Fired from action `pre_delete_site_option_new_admin_email`, before the
+	 * option is deleted.
+	 */
+	public function on_pre_delete_network_new_admin_email() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Core checks the nonce before deleting.
+		$dismiss = sanitize_key( wp_unslash( $_GET['dismiss'] ?? '' ) );
+
+		if ( $dismiss !== 'new_network_admin_email' ) {
+			return;
+		}
+
+		$pending_email = get_site_option( 'new_admin_email' );
+
+		// Core deletes the option even when nothing is pending, for example
+		// when a stale dismiss link is reloaded. Nothing was cancelled then.
+		if ( empty( $pending_email ) ) {
+			return;
+		}
+
+		$this->info_message(
+			'network_admin_email_change_cancelled',
+			[
+				'admin_email_new' => $pending_email,
+				'admin_email'     => get_site_option( 'admin_email' ),
+			]
+		);
 	}
 
 	/**
@@ -312,6 +537,11 @@ class Options_Logger extends Logger {
 			return;
 		}
 
+		// A pending admin email change is logged by on_new_admin_email_requested().
+		if ( $option === 'new_admin_email' ) {
+			return;
+		}
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$posted_option_page = sanitize_text_field( wp_unslash( $_REQUEST['option_page'] ?? '' ) );
 		$is_admin_form      = $this->is_wordpress_built_in_options_page( $posted_option_page )
@@ -394,12 +624,29 @@ class Options_Logger extends Logger {
 			$options_page_translation          = $options_page_info['translation_settings_page'] ?? $option_page;
 			$context['option_page_translated'] = $options_page_translation;
 
-			$message = sprintf(
-				__( 'Updated setting "{option_translated}" on the <a href="{option_page_link}">{option_page_translated}</a>', 'simple-history' ),
-				$context['option'],
-				$option_page
+			// This override skips the parent's esc_html(), so escape the interpolated
+			// values here instead. option_page_link is built from admin_url() with an
+			// allowlisted page and is used as an href, so it is left alone.
+			$context = $this->esc_html_context_keys(
+				$context,
+				[ 'option_translated', 'option_page_translated' ]
 			);
+
+			$message = __( 'Updated setting "{option_translated}" on the <a href="{option_page_link}">{option_page_translated}</a>', 'simple-history' );
+
+			return Helpers::interpolate( $message, $context, $row );
 		}
+
+		// Other messages, like the admin email ones: use the translated
+		// template, as the parent does, and the stored English one only when
+		// the key is unknown.
+		if ( $message_key ) {
+			$message = $this->get_translated_message( $message_key ) ?? $message;
+		}
+
+		// Escape the values the message can contain, since this override
+		// skips the parent's esc_html().
+		$context = $this->esc_html_context_keys( $context, [ 'option', 'option_page', 'admin_email_new' ] );
 
 		return Helpers::interpolate( $message, $context, $row );
 	}
@@ -412,6 +659,12 @@ class Options_Logger extends Logger {
 	public function get_log_row_details_output( $row ) {
 		$context     = $row->context;
 		$message_key = $context['_message_key'];
+
+		$admin_email_group = $this->get_details_group_for_admin_email_change( $message_key );
+
+		if ( $admin_email_group instanceof Event_Details_Group ) {
+			return $admin_email_group;
+		}
 
 		// Bail if not option_updated message.
 		if ( $message_key !== 'option_updated' ) {
@@ -468,6 +721,34 @@ class Options_Logger extends Logger {
 	}
 
 	/**
+	 * Details for the admin email change events: the address before and
+	 * after a confirmed change, otherwise the current address.
+	 *
+	 * @param string $message_key Message key of the event.
+	 * @return Event_Details_Group|null Null if not an admin email change event.
+	 */
+	protected function get_details_group_for_admin_email_change( $message_key ) {
+		switch ( $message_key ) {
+			case 'admin_email_change_confirmed':
+			case 'network_admin_email_change_confirmed':
+				$item = new Event_Details_Item( [ 'admin_email' ], __( 'Email address', 'simple-history' ) );
+				break;
+
+			case 'admin_email_change_requested':
+			case 'admin_email_change_cancelled':
+			case 'network_admin_email_change_requested':
+			case 'network_admin_email_change_cancelled':
+				$item = new Event_Details_Item( 'admin_email', __( 'Current address', 'simple-history' ) );
+				break;
+
+			default:
+				return null;
+		}
+
+		return ( new Event_Details_Group() )->add_item( $item );
+	}
+
+	/**
 	 * Action link to the relevant Settings page for this option event,
 	 * so the admin can jump straight to the page where the change happened.
 	 *
@@ -475,6 +756,23 @@ class Options_Logger extends Logger {
 	 * @return array<array{url: string, label: string, action: string}>
 	 */
 	public function get_action_links( $row ) {
+		$message_key = $row->context['_message_key'] ?? '';
+
+		// The network admin email is changed in Network Admin > Settings.
+		if ( str_starts_with( $message_key, 'network_admin_email_' ) ) {
+			if ( ! current_user_can( 'manage_network_options' ) ) {
+				return array();
+			}
+
+			return array(
+				array(
+					'url'    => network_admin_url( 'settings.php' ),
+					'label'  => __( 'Network settings', 'simple-history' ),
+					'action' => 'edit',
+				),
+			);
+		}
+
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return array();
 		}
@@ -607,7 +905,7 @@ class Options_Logger extends Logger {
 			}
 
 			$output .= sprintf(
-				'<tr><td>%1$s</td><td>%2$s</td></tr>',
+				'<dt>%1$s</dt><dd>%2$s</dd>',
 				__( 'New value', 'simple-history' ),
 				sprintf(
 					/* translators: %s post title with link. */
@@ -618,7 +916,7 @@ class Options_Logger extends Logger {
 		}
 		if ( (int) $new_value === 0 ) {
 			$output .= sprintf(
-				'<tr><td>%1$s</td><td>%2$s</td></tr>',
+				'<dt>%1$s</dt><dd>%2$s</dd>',
 				__( 'New value', 'simple-history' ),
 				__( 'Your latest posts', 'simple-history' )
 			);
@@ -632,7 +930,7 @@ class Options_Logger extends Logger {
 			}
 
 			$output .= sprintf(
-				'<tr><td>%1$s</td><td>%2$s</td></tr>',
+				'<dt>%1$s</dt><dd>%2$s</dd>',
 				__( 'Old value', 'simple-history' ),
 				sprintf(
 					/* translators: %s post title with link. */
@@ -644,7 +942,7 @@ class Options_Logger extends Logger {
 
 		if ( (int) $old_value === 0 ) {
 			$output .= sprintf(
-				'<tr><td>%1$s</td><td>%2$s</td></tr>',
+				'<dt>%1$s</dt><dd>%2$s</dd>',
 				__( 'Old value', 'simple-history' ),
 				__( 'Your latest posts', 'simple-history' )
 			);
@@ -716,6 +1014,46 @@ class Options_Logger extends Logger {
 	 */
 	protected function get_details_group_for_option_page_for_posts( $context, $old_value, $new_value, $option, $option_page ) {
 		return $this->get_details_group_for_option_page_on_front( $context, $old_value, $new_value, $option, $option_page );
+	}
+
+	/**
+	 * Add context for option site_icon.
+	 *
+	 * Captures the icon URL and filename at log time so the event can still
+	 * say what the icon was if the attachment is deleted later.
+	 *
+	 * @param array  $context context.
+	 * @param mixed  $old_value old value.
+	 * @param mixed  $new_value new value.
+	 * @param string $option option name.
+	 * @param string $option_page option page name.
+	 * @return array context
+	 */
+	protected function add_context_for_option_site_icon( $context, $old_value, $new_value, $option, $option_page ) {
+		foreach ( [
+			'old' => $old_value,
+			'new' => $new_value,
+		] as $prefix => $attachment_id ) {
+			if ( empty( $attachment_id ) || ! is_numeric( $attachment_id ) ) {
+				continue;
+			}
+
+			$url = wp_get_attachment_image_url( (int) $attachment_id, 'thumbnail' );
+
+			if ( $url ) {
+				$context[ "{$prefix}_site_icon_url" ] = $url;
+			}
+
+			$attached_file = get_attached_file( (int) $attachment_id );
+
+			if ( ! $attached_file ) {
+				continue;
+			}
+
+			$context[ "{$prefix}_site_icon_filename" ] = wp_basename( $attached_file );
+		}
+
+		return $context;
 	}
 
 	/**
@@ -852,6 +1190,94 @@ class Options_Logger extends Logger {
 	 */
 	protected function get_details_output_for_option_default_email_category( $context, $old_value, $new_value, $option, $option_page, $tmpl_row ) {
 		return call_user_func_array( array( $this, 'get_details_output_for_option_default_category' ), func_get_args() );
+	}
+
+	/**
+	 * Get Event_Details_Group for site_icon option.
+	 *
+	 * Shows the previous and the new icon side by side in the same red/green
+	 * diff table the post logger uses for featured images, instead of the
+	 * attachment IDs WordPress stores.
+	 *
+	 * @param array  $context context.
+	 * @param mixed  $old_value old value.
+	 * @param mixed  $new_value new value.
+	 * @param string $option option name.
+	 * @param string $option_page option page name.
+	 * @return Event_Details_Group
+	 */
+	protected function get_details_group_for_option_site_icon( $context, $old_value, $new_value, $option, $option_page ) {
+		$new = $this->get_site_icon_value( $new_value, $context['new_site_icon_url'] ?? '', $context['new_site_icon_filename'] ?? '' );
+		$old = $this->get_site_icon_value( $old_value, $context['old_site_icon_url'] ?? '', $context['old_site_icon_filename'] ?? '' );
+
+		$item = new Event_Details_Item( null, $this->get_inline_diff_label( $option ) );
+		$item->set_values( $new['plain'], $old['plain'] );
+
+		// A favicon is only ever seen at 16 to 64px, so keep the preview small too.
+		$formatter = new Event_Details_Item_Image_Diff_Table_Row_Formatter();
+		$formatter->set_new_image( $new['src'], $new['caption'] );
+		$formatter->set_prev_image( $old['src'], $old['caption'] );
+		$formatter->set_size( 'small' );
+
+		$item->set_formatter( $formatter );
+
+		$group = new Event_Details_Group();
+		$group->add_item( $item );
+
+		return $group;
+	}
+
+	/**
+	 * Resolve one site icon value to an image URL, a caption, and a plain
+	 * text representation for JSON.
+	 *
+	 * @param mixed  $attachment_id Attachment ID, or 0 for no icon.
+	 * @param string $captured_url  Icon URL captured when the event was logged.
+	 * @param string $filename      Icon filename captured when the event was logged.
+	 * @return array{src: string, caption: string, plain: string}
+	 */
+	private function get_site_icon_value( $attachment_id, $captured_url, $filename ) {
+		$attachment_id = (int) $attachment_id;
+
+		// A value of 0 means no site icon. Empty src and caption make the
+		// formatter print "None".
+		if ( $attachment_id === 0 ) {
+			return [
+				'src'     => '',
+				'caption' => '',
+				'plain'   => __( 'None', 'simple-history' ),
+			];
+		}
+
+		$image_src = wp_get_attachment_image_src( $attachment_id, 'thumbnail' );
+
+		if ( $image_src ) {
+			$current_filename = wp_basename( (string) get_attached_file( $attachment_id ) );
+
+			return [
+				'src'     => $image_src[0],
+				'caption' => $current_filename !== '' ? $current_filename : $filename,
+				'plain'   => $image_src[0],
+			];
+		}
+
+		// Attachment is gone. Fall back to what was captured at log time.
+		if ( $filename ) {
+			$caption = sprintf(
+				/* translators: 1: image filename, 2: attachment ID. */
+				__( '%1$s (ID %2$d)', 'simple-history' ),
+				$filename,
+				$attachment_id
+			);
+		} else {
+			$caption = (string) $attachment_id;
+		}
+
+		return [
+			'src'     => '',
+			'caption' => $caption,
+			'plain'   => $captured_url ? $captured_url : $caption,
+		];
 	}
 
 	/**
