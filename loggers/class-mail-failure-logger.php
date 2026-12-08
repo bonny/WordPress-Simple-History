@@ -842,12 +842,23 @@ class Mail_Failure_Logger extends Logger {
 		$group       = new Event_Details_Group();
 
 		if ( $message_key === 'mail_send_failed' ) {
+			// Order: what went wrong, which email and to whom, then the mail setup to fix.
 			$group->add_item( new Event_Details_Item( 'mail_error', __( 'Error', 'simple-history' ) ) );
-			$group->add_item( new Event_Details_Item( 'mail_error_code', __( 'Error code', 'simple-history' ) ) );
+
+			$core_email = empty( $context['mail_caller_plugin'] ) ? self::get_core_email_label( (string) ( $context['mail_caller'] ?? '' ) ) : '';
+
+			if ( $core_email !== '' ) {
+				$group->add_item( ( new Event_Details_Item( null, __( 'Email', 'simple-history' ) ) )->set_new_value( $core_email ) );
+			}
+
 			$group->add_item( new Event_Details_Item( 'mail_caller_plugin', __( 'Sent by plugin', 'simple-history' ) ) );
-			$group->add_item( new Event_Details_Item( 'mail_caller', __( 'Sent by code', 'simple-history' ) ) );
+			$group->add_item( new Event_Details_Item( 'mail_caller', __( 'Sent by function', 'simple-history' ) ) );
 			$group->add_item( new Event_Details_Item( 'mail_recipient_count', __( 'Recipients', 'simple-history' ) ) );
 			$group->add_item( new Event_Details_Item( 'mail_recipient_domains', __( 'Recipient domains', 'simple-history' ) ) );
+
+			if ( ! empty( $context['mail_mailer'] ) ) {
+				$group->add_item( ( new Event_Details_Item( null, __( 'Sent with', 'simple-history' ) ) )->set_new_value( $this->get_mailer_label( $context ) ) );
+			}
 
 			if ( ! empty( $context['mail_from_domain'] ) ) {
 				$from_domain = $context['mail_from_domain'];
@@ -860,9 +871,7 @@ class Mail_Failure_Logger extends Logger {
 				$group->add_item( ( new Event_Details_Item( null, __( 'Sender domain', 'simple-history' ) ) )->set_new_value( $from_domain ) );
 			}
 
-			if ( ! empty( $context['mail_mailer'] ) ) {
-				$group->add_item( ( new Event_Details_Item( null, __( 'Sent with', 'simple-history' ) ) )->set_new_value( $this->get_mailer_label( $context ) ) );
-			}
+			$group->add_item( new Event_Details_Item( 'mail_error_code', __( 'Error code', 'simple-history' ) ) );
 		} elseif ( $message_key === 'mail_send_failures_skipped' ) {
 			$group->add_item( new Event_Details_Item( 'mail_window_start', __( 'From', 'simple-history' ) ) );
 			$group->add_item( new Event_Details_Item( 'mail_window_end', __( 'To', 'simple-history' ) ) );
@@ -878,6 +887,77 @@ class Mail_Failure_Logger extends Logger {
 		}
 
 		return $group;
+	}
+
+	/**
+	 * Name a WordPress core email from the function that sent it, like "Password reset".
+	 *
+	 * Done at display time, so the names are translated and older events get them too.
+	 * The subject is never stored, so for core emails this is what tells which email failed.
+	 *
+	 * @param string $caller Stored caller label, like "retrieve_password()".
+	 * @return string The name, or an empty string for anything that is not a known core email.
+	 */
+	private static function get_core_email_label( $caller ) {
+		switch ( $caller ) {
+			case 'retrieve_password()':
+				return __( 'Password reset', 'simple-history' );
+			case 'wp_new_user_notification()':
+				return __( 'New user notification', 'simple-history' );
+			case 'wp_password_change_notification()':
+				return __( 'Password changed, notice to the site admin', 'simple-history' );
+			case 'wp_update_user()':
+				return __( 'Password or email address changed, notice to the user', 'simple-history' );
+			case 'send_confirmation_on_profile_email()':
+				return __( 'Confirm new email address', 'simple-history' );
+			case 'update_option_new_admin_email()':
+				return __( 'Confirm new site admin email address', 'simple-history' );
+			case 'wp_site_admin_email_change_notification()':
+				return __( 'Site admin email address changed', 'simple-history' );
+			case 'wp_notify_postauthor()':
+				return __( 'New comment notification', 'simple-history' );
+			case 'wp_notify_moderator()':
+				return __( 'Comment awaiting moderation', 'simple-history' );
+			case 'wp_send_note_notification()':
+				return __( 'New note notification', 'simple-history' );
+			case 'wp_application_password_created_notification()':
+				return __( 'New application password created', 'simple-history' );
+			case 'wp_send_user_request()':
+				return __( 'Confirm personal data request', 'simple-history' );
+			case '_wp_privacy_send_request_confirmation_notification()':
+				return __( 'Personal data request confirmed, notice to the site admin', 'simple-history' );
+			case '_wp_privacy_send_erasure_fulfillment_notification()':
+				return __( 'Personal data erased', 'simple-history' );
+			case 'wp_privacy_send_personal_data_export_email()':
+				return __( 'Personal data export', 'simple-history' );
+			case 'wp_new_blog_notification()':
+				return __( 'New WordPress site installed', 'simple-history' );
+			case 'WP_Automatic_Updater->send_email()':
+				return __( 'Automatic WordPress update', 'simple-history' );
+			case 'WP_Automatic_Updater->send_plugin_theme_email()':
+				return __( 'Automatic plugin or theme update', 'simple-history' );
+			case 'WP_Automatic_Updater->send_debug_email()':
+				return __( 'Automatic update debug report', 'simple-history' );
+			case 'WP_Recovery_Mode_Email_Service->send_recovery_mode_email()':
+				return __( 'Site error and recovery mode link', 'simple-history' );
+			case 'wpmu_signup_blog_notification()':
+			case 'wpmu_signup_user_notification()':
+				return __( 'Activate new account', 'simple-history' );
+			case 'wpmu_welcome_notification()':
+			case 'wpmu_welcome_user_notification()':
+				return __( 'Welcome email', 'simple-history' );
+			case 'newblog_notify_siteadmin()':
+			case 'wpmu_new_site_admin_notification()':
+				return __( 'New site created, notice to the network admin', 'simple-history' );
+			case 'newuser_notify_siteadmin()':
+				return __( 'New user registered, notice to the network admin', 'simple-history' );
+			case 'update_network_option_new_admin_email()':
+				return __( 'Confirm new network admin email address', 'simple-history' );
+			case 'wp_network_admin_email_change_notification()':
+				return __( 'Network admin email address changed', 'simple-history' );
+		}
+
+		return '';
 	}
 
 	/**

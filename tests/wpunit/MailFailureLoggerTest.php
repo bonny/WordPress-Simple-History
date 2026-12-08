@@ -575,6 +575,48 @@ class MailFailureLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( 'SMTP, smtp.mailprovider.test:587 (tls)', $values['Sent with'] );
 	}
 
+	public function test_details_name_core_emails_and_keep_the_error_code_last() {
+		$context = [
+			'_message_key'           => 'mail_send_failed',
+			'mail_error'             => 'Could not instantiate mail function.',
+			'mail_error_code'        => '2',
+			'mail_caller'            => 'retrieve_password()',
+			'mail_recipient_count'   => '1',
+			'mail_recipient_domains' => 'example.com',
+			'mail_mailer'            => 'mail',
+			'mail_from_domain'       => 'example.org',
+		];
+
+		$names = array_map(
+			fn( $item ) => $item->name,
+			$this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items
+		);
+
+		$this->assertSame(
+			[ 'Error', 'Email', 'Sent by plugin', 'Sent by function', 'Recipients', 'Recipient domains', 'Sent with', 'Sender domain', 'Error code' ],
+			$names
+		);
+
+		$items = $this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items;
+		$this->assertSame( 'Password reset', $items[1]->new_value );
+
+		// A plugin's function is never given a core email name.
+		$context['mail_caller_plugin'] = 'Some Plugin';
+		$names                         = array_map(
+			fn( $item ) => $item->name,
+			$this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items
+		);
+		$this->assertNotContains( 'Email', $names );
+
+		$context['mail_caller_plugin'] = '';
+		$context['mail_caller']        = 'my_theme_send_mail()';
+		$names                         = array_map(
+			fn( $item ) => $item->name,
+			$this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items
+		);
+		$this->assertNotContains( 'Email', $names );
+	}
+
 	public function test_mail_source_names_the_function_that_called_wp_mail() {
 		$backtrace = [
 			[ 'function' => 'on_wp_mail_failed', 'class' => Mail_Failure_Logger::class, 'file' => '/wp/wp-includes/class-wp-hook.php' ],
