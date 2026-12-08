@@ -502,4 +502,65 @@ class SimpleHistorySettingsLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( 'one', $context_map['sh_test_registered_setting_prev'] );
 		$this->assertSame( 'two', $context_map['sh_test_registered_setting_new'] );
 	}
+
+	/**
+	 * Render the latest event with this logger.
+	 *
+	 * @return string
+	 */
+	private function render_latest_message(): string {
+		$row = (object) [
+			'message' => 'Stored message',
+			'context' => $this->get_latest_context_map(),
+		];
+
+		return html_entity_decode( $this->logger->get_log_row_plain_text_output( $row ), ENT_QUOTES );
+	}
+
+	/**
+	 * Clearing the log says "1 row was removed" for one row and "N rows were removed" for more.
+	 */
+	public function test_cleared_log_message_uses_singular_and_plural_row_count() {
+		do_action( 'simple_history/settings/log_cleared', 1 );
+
+		$this->assertSame(
+			'Cleared the log for Simple History (1 row was removed)',
+			$this->render_latest_message()
+		);
+
+		do_action( 'simple_history/settings/log_cleared', 25 );
+
+		$this->assertSame(
+			'Cleared the log for Simple History (25 rows were removed)',
+			$this->render_latest_message()
+		);
+	}
+
+	/**
+	 * Purging says "1 event that was" for one event and "N events that were" for more.
+	 */
+	public function test_purged_events_message_uses_singular_and_plural_event_count() {
+		do_action( 'simple_history/db/purge_done', 60, 1 );
+
+		$this->assertSame(
+			'Removed 1 event that was older than 60 days',
+			$this->render_latest_message()
+		);
+
+		do_action( 'simple_history/db/purge_done', 60, 7 );
+
+		$this->assertSame(
+			'Removed 7 events that were older than 60 days',
+			$this->render_latest_message()
+		);
+	}
+
+	/**
+	 * Messages without a count are unchanged.
+	 */
+	public function test_message_without_count_is_unchanged() {
+		do_action( 'simple_history/rss_feed/secret_updated' );
+
+		$this->assertSame( 'Regenerated RSS feed secret', $this->render_latest_message() );
+	}
 }

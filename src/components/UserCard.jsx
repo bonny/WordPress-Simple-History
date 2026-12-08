@@ -14,7 +14,7 @@ import {
 import apiFetch from '@wordpress/api-fetch';
 import { humanTimeDiff } from '@wordpress/date';
 import { clsx } from 'clsx';
-import { getTrackingUrl } from '../functions';
+import { getPluginAssetUrl, getTrackingUrl } from '../functions';
 
 // Only one user card open at a time.
 let closeActiveUserCard = null;
@@ -177,8 +177,9 @@ function MetaDetailsList( { details } ) {
  * (see .claude/skills/teaser-screenshots/SKILL.md).
  */
 function PremiumTeaserBlurred() {
-	const screenshotUrl =
-		'/wp-content/plugins/simple-history/assets/images/user-card-premium-details.png';
+	const screenshotUrl = getPluginAssetUrl(
+		'assets/images/user-card-premium-details.png'
+	);
 
 	return (
 		<div

@@ -122,6 +122,45 @@ class Log_Query {
 	const METADATA_SEARCH_EXCLUDED_KEYS = [ '_annotation' ];
 
 	/**
+	 * Get the exact context keys the current user may not search or filter on.
+	 *
+	 * The keys in METADATA_SEARCH_EXCLUDED_KEYS for everyone, plus the keys
+	 * from Helpers::get_ip_address_context_keys() for users who can't see them
+	 * in the REST response, for the reason given above.
+	 *
+	 * IP address keys are matched by prefix rather than listed here, see
+	 * get_unsearchable_context_key_prefixes().
+	 *
+	 * @return array<string>
+	 */
+	private static function get_unsearchable_context_keys() {
+		$keys = self::METADATA_SEARCH_EXCLUDED_KEYS;
+
+		if ( ! Helpers::current_user_can_view_ip_addresses() ) {
+			$keys = array_merge( $keys, Helpers::get_ip_address_context_keys() );
+		}
+
+		return $keys;
+	}
+
+	/**
+	 * Get the context key prefixes the current user may not search or filter on.
+	 *
+	 * The IP address keys, for users without the view IP address capability.
+	 * The REST API withholds them from those users, so searching them would
+	 * hand the addresses out one guess at a time.
+	 *
+	 * @return array<string>
+	 */
+	private static function get_unsearchable_context_key_prefixes() {
+		if ( Helpers::current_user_can_view_ip_addresses() ) {
+			return [];
+		}
+
+		return Helpers::get_ip_address_context_key_prefixes();
+	}
+
+	/**
 	 * Send a database error to the error log rather than to the client.
 	 *
 	 * Every caller of this class that can fail is reachable over REST by
@@ -174,6 +213,10 @@ class Log_Query {
 	 *      @type int $user Single user ID as number. Default null.
 	 *      @type string|array $users User IDs, comma separated string or array. Default null.
 	 *      @type string|array $initiator Initiator to filter by. Single string or array of initiators. Default null.
+	 *      @type string|array $user_roles Role slugs to filter by, comma separated string or array. Matches any role
+	 *                                     the user had when the event was logged (`_user_role`, and `_user_role_2`
+	 *                                     and up for users with several roles), so events without a user, and events
+	 *                                     logged before 5.23.0, never match. Default null.
 	 *      @type string $ip_address IP address to filter by. Supports anonymized IPs with ".x" suffix. Default null.
 	 *
 	 *    Exclusion Filters (what to hide).
@@ -185,6 +228,9 @@ class Log_Query {
 	 *      @type string|array $exclude_messages Messages to exclude. Array or string with comma separated in format "LoggerSlug:Message". Default null.
 	 *      @type int $exclude_user Single user ID to exclude. Default null.
 	 *      @type string|array $exclude_users User IDs to exclude, comma separated string or array. Default null.
+	 *      @type string|array $exclude_user_roles Role slugs to exclude, comma separated string or array. Leaves out an
+	 *                                             event if any of the user's stored roles matches. Events without a
+	 *                                             stored role are kept. Default null.
 	 *      @type string|array $exclude_initiator Initiator(s) to exclude. Single string or array of initiators. Default null.
 	 *
 	 *    Other Options.
@@ -848,6 +894,12 @@ class Log_Query {
 		 * 1 = where clause.
 		 * 2 = limit clause.
 		 * 3 = table name for events.
+		 *
+		 * subsequentOccasions is hard coded because the column exists in the
+		 * overview query. The join adds the context message key.
+		 *
+		 * No "#" comments inside the SQL: this query also runs on SQLite, and
+		 * the SQLite driver fails on them, so no occasions were returned there.
 		 */
 		$sql_statement_template = '
 			SELECT 
@@ -859,36 +911,45 @@ class Log_Query {
 				h.initiator,
 				h.occasionsID,
 				c1.value AS context_message_key,
-				# Hard code subsequentOccasions column that exist in overview query
 				1 as subsequentOccasions
 			FROM %3$s AS h
-			
-			# Add context message key
 			LEFT OUTER JOIN %4$s AS c1 ON (c1.history_id = h.id AND c1.key = "_message_key")
-			
-			# Where
 			%1$s
 			
 			ORDER BY date DESC, id DESC
 			%2$s
 		';
 
+		global $wpdb;
+
 		/** @var array Where clauses for outer query. */
 		$outer_where = [];
+
+		// Only include loggers that the current user can view, same as get_inner_where().
+		// Occasion IDs are predictable, so without this a user could read events
+		// from loggers they have no access to by guessing an occasion ID.
+		if ( empty( $args['ignore_logger_capabilities'] ) ) {
+			$sql_loggers_user_can_view = $simpe_history->get_loggers_that_user_can_read( get_current_user_id(), 'sql' );
+			$outer_where[]             = "h.logger IN {$sql_loggers_user_can_view}";
+		}
 
 		// Get rows with id lower than logRowID, i.e. previous rows.
 		$outer_where[] = 'h.id < ' . (int) $args['logRowID'];
 
 		// Get rows with occasionsID equal to occasionsID.
-		$outer_where[] = "h.occasionsID = '" . esc_sql( $args['occasionsID'] ) . "'";
+		$outer_where[] = $wpdb->prepare( 'h.occasionsID = %s', (string) $args['occasionsID'] );
 
-		if ( isset( $args['occasionsCountMaxReturn'] ) && $args['occasionsCountMaxReturn'] < $args['occasionsCount'] ) {
+		// Clamp the number of occasions to a sane range.
+		// A missing or negative value would otherwise give invalid SQL.
+		$occasions_count = max( 0, min( 1000, (int) $args['occasionsCount'] ) );
+
+		if ( isset( $args['occasionsCountMaxReturn'] ) && $args['occasionsCountMaxReturn'] < $occasions_count ) {
 			// Limit to max nn events if occasionsCountMaxReturn is set.
 			// Used for example in GUI to prevent to many events returned, that can stall the browser.
-			$limit = 'LIMIT ' . $args['occasionsCountMaxReturn'];
+			$limit = 'LIMIT ' . max( 0, (int) $args['occasionsCountMaxReturn'] );
 		} else {
 			// Regular limit that gets all occasions.
-			$limit = 'LIMIT ' . $args['occasionsCount'];
+			$limit = 'LIMIT ' . $occasions_count;
 		}
 
 		// Create where string.
@@ -907,8 +968,6 @@ class Log_Query {
 			$events_table_name, // 3
 			$contexts_table_name // 4
 		);
-
-		global $wpdb;
 
 		/** @var array<string,object> Log rows matching where queries. */
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
@@ -1458,49 +1517,49 @@ class Log_Query {
 			[
 				// overview | occasions | single.
 				// When type is occasions then logRowID, occasionsID, occasionsCount, occasionsCountMaxReturn are required.
-				'type'              => 'overview',
+				'type'               => 'overview',
 
 				// Number of posts to show per page. 0 to show all.
-				'posts_per_page'    => 10,
+				'posts_per_page'     => 10,
 
 				// Page to show. 1 = first page.
-				'paged'             => 1,
+				'paged'              => 1,
 
 				// Array. Only get posts that are in array.
-				'post__in'          => [],
+				'post__in'           => [],
 
 				// If max_id_first_page is set then only get rows
 				// that have id equal or lower than this, to make.
-				'max_id_first_page' => null,
+				'max_id_first_page'  => null,
 
 				// if since_id is set the rows returned will only be rows with an ID greater than (i.e. more recent than) since_id.
-				'since_id'          => null,
+				'since_id'           => null,
 
 				// if since_date is set, used together with since_id to accurately detect new events with date ordering.
 				// Only returns events with date > since_date OR (date = since_date AND id > since_id).
-				'since_date'        => null,
+				'since_date'         => null,
 				/**
 				 * From date, as unix timestamp integer or as a format compatible with strtotime, for example 'Y-m-d H:i:s'.
 				 *
 				 * @var int|string
 				 */
-				'date_from'         => null,
+				'date_from'          => null,
 
 				/**
 				* To date, as unix timestamp integer or as a format compatible with strtotime, for example 'Y-m-d H:i:s'.
 				*
 				* @var int|string
 				*/
-				'date_to'           => null,
+				'date_to'            => null,
 
 				// months in format "Y-m"
 				// array or comma separated.
-				'months'            => null,
+				'months'             => null,
 
 				// dates in format
 				// "month:2015-06" for june 2015
 				// "lastdays:7" for the last 7 days.
-				'dates'             => null,
+				'dates'              => null,
 
 				/**
 				 * Text to search for.
@@ -1509,78 +1568,84 @@ class Log_Query {
 				 *
 				 * @var string
 				 */
-				'search'            => null,
+				'search'             => null,
 
 				// log levels to include. comma separated or as array. defaults to all.
-				'loglevels'         => null,
+				'loglevels'          => null,
 
 				// loggers to include. comma separated. defaults to all the user can read.
-				'loggers'           => null,
+				'loggers'            => null,
 
-				'messages'          => null,
+				'messages'           => null,
 
 				// userID as number.
-				'user'              => null,
+				'user'               => null,
 
 				// User ids, comma separated or array.
-				'users'             => null,
+				'users'              => null,
+
+				// Role slugs, comma separated or array.
+				'user_roles'         => null,
 
 				// Initiator to filter by.
-				'initiator'         => null,
+				'initiator'          => null,
 
 				// IP address to filter by. Supports partial matching for anonymized IPs.
-				'ip_address'        => null,
+				'ip_address'         => null,
 
 				// Should sticky events be included in the result set.
-				'include_sticky'    => false,
+				'include_sticky'     => false,
 
 				// Only return sticky events.
-				'only_sticky'       => false,
+				'only_sticky'        => false,
 
 				// Context filters as key-value pairs.
-				'context_filters'   => null,
+				'context_filters'    => null,
 
 				// Metadata search: plain text search across all context values.
-				'metadata_search'   => null,
+				'metadata_search'    => null,
 
 				// When true, only return events that have an AI agent attribution
 				// (any value of the `_initiator_ai_agent` context key).
-				'ai_only'           => false,
+				'ai_only'            => false,
 
 				// Return ungrouped events without occasions grouping.
-				'ungrouped'         => false,
+				'ungrouped'          => false,
 
 				// Skip the count query for total rows. Useful for feeds
 				// and other consumers that don't need pagination metadata.
-				'skip_count_query'  => false,
+				'skip_count_query'   => false,
 
 				// Exclusion filters - hide events matching these criteria.
 				// Text to exclude from search.
-				'exclude_search'    => null,
+				'exclude_search'     => null,
 
 				// Log levels to exclude, comma separated or array.
-				'exclude_loglevels' => null,
+				'exclude_loglevels'  => null,
 
 				// Loggers to exclude, comma separated or array.
-				'exclude_loggers'   => null,
+				'exclude_loggers'    => null,
 
 				// Messages to exclude, comma separated or array in format "LoggerSlug:Message".
-				'exclude_messages'  => null,
+				'exclude_messages'   => null,
 
 				// Single user ID to exclude.
-				'exclude_user'      => null,
+				'exclude_user'       => null,
 
 				// User IDs to exclude, comma separated or array.
-				'exclude_users'     => null,
+				'exclude_users'      => null,
+
+				// Role slugs to exclude, comma separated or array.
+				'exclude_user_roles' => null,
 
 				// Initiator(s) to exclude.
-				'exclude_initiator' => null,
+				'exclude_initiator'  => null,
 
 				// Column to sort by. See the query() docblock for accepted values.
-				'orderby'           => 'date',
+				'orderby'            => 'date',
 
 				// Sort direction, ASC or DESC.
-				'order'             => 'DESC',
+				'order'              => 'DESC',
 
 			// Can also contain:
 			// logRowID
@@ -1829,6 +1894,8 @@ class Log_Query {
 			$args['users'] = array_filter( $args['users'] );
 		}
 
+		$args = $this->prepare_user_roles_arg( $args, 'user_roles' );
+
 		// "initiator" must be string or array of strings and contain valid initiator constants.
 		if ( isset( $args['initiator'] ) ) {
 			if ( is_string( $args['initiator'] ) ) {
@@ -1957,6 +2024,8 @@ class Log_Query {
 			$args['exclude_users'] = array_map( 'intval', $args['exclude_users'] );
 			$args['exclude_users'] = array_filter( $args['exclude_users'] );
 		}
+
+		$args = $this->prepare_user_roles_arg( $args, 'exclude_user_roles' );
 
 		// "exclude_initiator" must be string or array of strings and contain valid initiator constants.
 		if ( isset( $args['exclude_initiator'] ) ) {
@@ -2258,6 +2327,83 @@ class Log_Query {
 	}
 
 	/**
+	 * Normalise a role slug argument ("user_roles" or "exclude_user_roles").
+	 *
+	 * Accepts a comma separated string or an array, like "users" does.
+	 *
+	 * Slugs are compared exactly as stored. WP_Roles::add_role() keeps
+	 * whatever slug a plugin passes, capitals, spaces and commas included,
+	 * so sanitize_key() would turn "VIP_Member" into a slug that matches
+	 * nothing. Only the items of a comma separated string are trimmed; items
+	 * of an array are used as given. $wpdb->prepare() does the escaping, and
+	 * get_inner_where() compares case- and space-exactly on MySQL too, like
+	 * WordPress does. Roles are not
+	 * checked against wp_roles() either: a role whose plugin has been removed
+	 * is still in the log, and filtering on it should still work.
+	 *
+	 * An empty array or empty string means no filter, like "users". An
+	 * argument with values but no usable slug among them, like ",", becomes
+	 * an empty array instead. For "user_roles" that matches nothing, so a
+	 * malformed filter never reads as "every event was by this role".
+	 *
+	 * @param array  $args Query arguments.
+	 * @param string $key  Argument key.
+	 * @return array Query arguments with $key as a list of unique slugs.
+	 * @throws \InvalidArgumentException If the value is neither a string nor an array.
+	 */
+	protected function prepare_user_roles_arg( $args, $key ) {
+		if ( ! isset( $args[ $key ] ) ) {
+			return $args;
+		}
+
+		if ( ! is_string( $args[ $key ] ) && ! is_array( $args[ $key ] ) ) {
+			throw new \InvalidArgumentException( 'Invalid ' . esc_html( $key ) );
+		}
+
+		if ( $args[ $key ] === [] || $args[ $key ] === '' ) {
+			unset( $args[ $key ] );
+
+			return $args;
+		}
+
+		if ( is_string( $args[ $key ] ) ) {
+			$roles = array_map( 'trim', explode( ',', $args[ $key ] ) );
+		} else {
+			$roles = array_map(
+				static fn( $role ) => is_scalar( $role ) ? (string) $role : '',
+				$args[ $key ]
+			);
+		}
+
+		$args[ $key ] = array_values( array_unique( array_filter( $roles, 'strlen' ) ) );
+
+		return $args;
+	}
+
+	/**
+	 * Column expression to compare role slugs against.
+	 *
+	 * WordPress role slugs are case sensitive: "Editor" and "editor" are two
+	 * roles. The contexts table usually has a case-insensitive collation on
+	 * MySQL, which also ignores trailing spaces, so a plain comparison would
+	 * match roles WordPress itself keeps apart. A binary cast makes it exact.
+	 * CAST( … AS BINARY ) rather than the BINARY operator, which MySQL 8.0.27
+	 * deprecated; the cast works on every MySQL and MariaDB version. It
+	 * costs nothing here: the lookup uses the index on the key column, and
+	 * the value column has no index.
+	 *
+	 * SQLite needs its own fix. The SQLite integration plugin makes text
+	 * comparisons case-insensitive to behave like MySQL, so "Editor" found
+	 * "editor" there too. It doesn't understand the binary cast, but it
+	 * passes `COLLATE BINARY` on to SQLite, where it compares exactly.
+	 *
+	 * @return string
+	 */
+	protected function get_role_value_column() {
+		return self::get_db_engine() === 'mysql' ? 'CAST( c.value AS BINARY )' : 'c.value COLLATE BINARY';
+	}
+
+	/**
 	 * Get inner where clause as array where each item in the array is a where clause statement, without the "WHERE" keyword or "AND" keyword.
 	 *
 	 * This function is used by both MySQL and SQLite.
@@ -2527,6 +2673,28 @@ class Log_Query {
 			);
 		}
 
+		// Roles, array with role slugs. Matches any of the roles the user had
+		// when the event was logged (`_user_role`, `_user_role_2` and up), not
+		// the roles they have now: an audit log answers "what
+		// did editors do", and resolving roles to today's user ids would get
+		// that wrong for everyone whose role has changed.
+		if ( isset( $args['user_roles'] ) && $args['user_roles'] === [] ) {
+			// Given, but nothing usable in it. See prepare_user_roles_arg().
+			$inner_where[] = '1 = 0';
+		} elseif ( ! empty( $args['user_roles'] ) ) {
+			$placeholders     = implode( ', ', array_fill( 0, count( $args['user_roles'] ), '%s' ) );
+			$role_keys        = Helpers::get_user_role_context_keys();
+			$key_placeholders = implode( ', ', array_fill( 0, count( $role_keys ), '%s' ) );
+			$role_column      = $this->get_role_value_column();
+
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders in $key_placeholders and $placeholders matched with the spread operators
+			$inner_where[] = $wpdb->prepare(
+				'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key IN (' . $key_placeholders . ') AND ' . $role_column . ' IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+				...$role_keys,
+				...$args['user_roles']
+			);
+		}
+
 		// If only_sticky is true, only return sticky events.
 		if ( ! empty( $args['only_sticky'] ) ) {
 			$inner_where[] = sprintf(
@@ -2563,7 +2731,12 @@ class Log_Query {
 		// header, so matching only the former would make the filter useless on
 		// exactly the sites that need it most. The UI shows all of an event's
 		// addresses, so all of them are filterable.
-		if ( ! empty( $args['ip_address'] ) ) {
+		if ( ! empty( $args['ip_address'] ) && ! Helpers::current_user_can_view_ip_addresses() ) {
+			// Filtering on an address is reading it, one guess at a time. Match
+			// nothing rather than ignoring the filter, so the result does not
+			// pretend to be filtered.
+			$inner_where[] = '1 = 0';
+		} elseif ( ! empty( $args['ip_address'] ) ) {
 			$ip_address = $args['ip_address'];
 
 			// Replace ".x" octets (anonymized IP) with ".%" for LIKE matching.
@@ -2597,12 +2770,41 @@ class Log_Query {
 
 		// Add where clause for context filters.
 		if ( ! empty( $args['context_filters'] ) && is_array( $args['context_filters'] ) ) {
+			$unsearchable_keys     = self::get_unsearchable_context_keys();
+			$unsearchable_prefixes = self::get_unsearchable_context_key_prefixes();
+
+			// esc_like() because "_" is a single character wildcard in LIKE.
+			$unsearchable_patterns = array_map(
+				static fn( $prefix ) => $wpdb->esc_like( $prefix ) . '%',
+				$unsearchable_prefixes
+			);
+
+			$unsearchable_keys_sql = ' AND c.key NOT IN ( ' . implode( ', ', array_fill( 0, count( $unsearchable_keys ), '%s' ) ) . ' )'
+				. str_repeat( ' AND c.key NOT LIKE %s', count( $unsearchable_patterns ) );
+
 			foreach ( $args['context_filters'] as $context_key => $context_value ) {
+				// Filtering on a value is reading it, one guess at a time.
+				if ( in_array( (string) $context_key, $unsearchable_keys, true ) ) {
+					continue;
+				}
+
+				foreach ( $unsearchable_prefixes as $unsearchable_prefix ) {
+					if ( str_starts_with( (string) $context_key, $unsearchable_prefix ) ) {
+						continue 2;
+					}
+				}
+
+				// The checks above compare exactly, but `c.key = %s` uses the
+				// table's collation, which usually ignores case and trailing
+				// spaces: "_SERVER_REMOTE_ADDR" gets past them and still
+				// matches. So the database excludes the same keys itself, with
+				// the same collation, and such a filter matches nothing.
+				// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders in $unsearchable_keys_sql match the merged array.
 				$inner_where[] = $wpdb->prepare(
-					'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value = %s )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-					$context_key,
-					$context_value
+					'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value = %s' . $unsearchable_keys_sql . ' )',
+					array_merge( [ $context_key, $context_value ], $unsearchable_keys, $unsearchable_patterns )
 				);
+				// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 			}
 		}
 
@@ -2620,27 +2822,37 @@ class Log_Query {
 		// this searches ALL context values (for advanced users who need to
 		// find events by IP address, email, etc.).
 		//
-		// All of them except the ones listed in
-		// self::METADATA_SEARCH_EXCLUDED_KEYS, which are context rows the
+		// All of them except the ones from
+		// self::get_unsearchable_context_keys(), which are context rows the
 		// REST API deliberately does not hand out whole. Searching a value
 		// is reading it: a reader who can ask "does any event contain this
 		// phrase" and get a yes can recover the phrase itself, one guess at
 		// a time, from a field the API took care to withhold.
 		if ( ! empty( $args['metadata_search'] ) ) {
 			$metadata_words = $this->get_sanitized_search_words( $args['metadata_search'] );
+			$excluded_keys  = self::get_unsearchable_context_keys();
 
 			$excluded_keys_placeholders = implode(
 				', ',
-				array_fill( 0, count( self::METADATA_SEARCH_EXCLUDED_KEYS ), '%s' )
+				array_fill( 0, count( $excluded_keys ), '%s' )
 			);
+
+			// esc_like() because "_" is a single character wildcard in LIKE.
+			$excluded_prefix_patterns = array_map(
+				static fn( $prefix ) => $wpdb->esc_like( $prefix ) . '%',
+				self::get_unsearchable_context_key_prefixes()
+			);
+
+			$excluded_prefixes_sql = str_repeat( ' AND c.`key` NOT LIKE %s', count( $excluded_prefix_patterns ) );
 
 			foreach ( $metadata_words as $word ) {
 				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$inner_where[] = $wpdb->prepare(
-					"id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.value LIKE %s AND c.`key` NOT IN ( {$excluded_keys_placeholders} ) )",
+					"id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.value LIKE %s AND c.`key` NOT IN ( {$excluded_keys_placeholders} ){$excluded_prefixes_sql} )",
 					array_merge(
 						[ '%' . $wpdb->esc_like( $word ) . '%' ],
-						self::METADATA_SEARCH_EXCLUDED_KEYS
+						$excluded_keys,
+						$excluded_prefix_patterns
 					)
 				);
 				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -2712,6 +2924,22 @@ class Log_Query {
 				'id NOT IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 				'_user_id',
 				...$args['exclude_users']
+			);
+		}
+
+		// "exclude_user_roles" - role slugs to exclude. Events without a stored
+		// role (anonymous visitors, cron, events from before 5.23.0) are kept.
+		if ( ! empty( $args['exclude_user_roles'] ) ) {
+			$placeholders     = implode( ', ', array_fill( 0, count( $args['exclude_user_roles'] ), '%s' ) );
+			$role_keys        = Helpers::get_user_role_context_keys();
+			$key_placeholders = implode( ', ', array_fill( 0, count( $role_keys ), '%s' ) );
+			$role_column      = $this->get_role_value_column();
+
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders in $key_placeholders and $placeholders matched with the spread operators
+			$inner_where[] = $wpdb->prepare(
+				'id NOT IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key IN (' . $key_placeholders . ') AND ' . $role_column . ' IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+				...$role_keys,
+				...$args['exclude_user_roles']
 			);
 		}
 
@@ -2983,6 +3211,8 @@ class Log_Query {
 	 *
 	 * Extracts placeholder names from all registered logger messages.
 	 * For example, `Activated plugin "{plugin_name}"` yields `plugin_name`.
+	 * A logger can add context keys that are not placeholders in its message
+	 * templates, with a `searchable_context_keys` array in get_info().
 	 *
 	 * Uses a static variable to cache the result within a single request,
 	 * since both search and exclude_search may call this method.
@@ -3018,6 +3248,16 @@ class Log_Query {
 
 				$keys = array_merge( $keys, $matches[1] );
 			}
+
+			// Extra context keys the logger wants searchable, such as
+			// the post logger's parent title.
+			$extra_keys = $logger_instance->get_info_value_by_key( 'searchable_context_keys' );
+
+			if ( ! is_array( $extra_keys ) ) {
+				continue;
+			}
+
+			$keys = array_merge( $keys, $extra_keys );
 		}
 
 		$cache[ $user_id ] = array_unique( $keys );

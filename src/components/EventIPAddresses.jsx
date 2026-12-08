@@ -14,7 +14,7 @@ import {
 import { __, _n } from '@wordpress/i18n';
 import { close } from '@wordpress/icons';
 import { addQueryArgs } from '@wordpress/url';
-import { getTrackingUrl } from '../functions';
+import { getPluginAssetUrl, getTrackingUrl } from '../functions';
 import { useEventsSettings } from './EventsSettingsContext';
 import { EventHeaderItem } from './EventHeaderItem';
 
@@ -230,8 +230,9 @@ function IPAddressLink( ipAddressProps ) {
 					paddingRight: '40px',
 					paddingLeft: '20px',
 					height: 100,
-					backgroundImage:
-						'url("/wp-content/plugins/simple-history/assets/images/map-img-blur.jpg")',
+					backgroundImage: `url("${ getPluginAssetUrl(
+						'assets/images/map-img-blur.jpg'
+					) }")`,
 					backgroundSize: 'cover',
 				} }
 			>
@@ -266,9 +267,9 @@ function IPAddressLink( ipAddressProps ) {
 					paddingRight: '40px',
 					paddingLeft: '20px',
 					height: 100,
-					// TODO: Path to image must know about wp path.
-					backgroundImage:
-						'url("/wp-content/plugins/simple-history/assets/images/map-img-blur.jpg")',
+					backgroundImage: `url("${ getPluginAssetUrl(
+						'assets/images/map-img-blur.jpg'
+					) }")`,
 					backgroundSize: 'cover',
 				} }
 			>

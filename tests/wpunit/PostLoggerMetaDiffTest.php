@@ -122,6 +122,35 @@ class PostLoggerMetaDiffTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertStringNotContainsString( 'kept_same', wp_json_encode( $context ) );
 	}
 
+	public function test_seo_plugin_scores_are_ignored_but_seo_fields_are_not() {
+		$old = $this->snapshot(
+			[
+				'_yoast_wpseo_linkdex'                        => '40',
+				'_yoast_wpseo_estimated-reading-time-minutes' => '2',
+				'_yoast_wpseo_title'                          => 'Old title',
+				'rank_math_seo_score'                         => '55',
+			]
+		);
+
+		$new = $this->snapshot(
+			[
+				'_yoast_wpseo_linkdex'                        => '70',
+				'_yoast_wpseo_estimated-reading-time-minutes' => '3',
+				'_yoast_wpseo_title'                          => 'New title',
+				'_yoast_wpseo_content_score'                  => '90',
+				'_yoast_wpseo_seo_title_score'                => '9',
+				'_yoast_wpseo_meta_description_score'         => '3',
+				'_yoast_wpseo_inclusive_language_score'       => '90',
+				'rank_math_seo_score'                         => '80',
+			]
+		);
+
+		$context = $this->logger->add_post_data_diff_to_context( [], $old, $new );
+
+		$this->assertSame( [ '_yoast_wpseo_title' ], json_decode( $context['post_meta_changed_keys'], true ) );
+		$this->assertArrayNotHasKey( 'post_meta_added', $context );
+	}
+
 	public function test_key_names_are_capped_but_the_count_is_not() {
 		$new_meta = [];
 		for ( $i = 1; $i <= 25; $i++ ) {
@@ -504,5 +533,59 @@ class PostLoggerMetaDiffTest extends \Codeception\TestCase\WPTestCase {
 			'Removed: 3',
 			$this->call_protected( 'get_custom_fields_summary', [ 'Removed', 3, '' ] )
 		);
+	}
+
+	/**
+	 * A page that never had a template has no _wp_page_template meta at all.
+	 * Picking a template for the first time must still be logged.
+	 */
+	public function test_first_page_template_is_logged_when_old_meta_is_missing() {
+		$context = $this->logger->add_post_data_diff_to_context(
+			[],
+			$this->snapshot( [] ),
+			$this->snapshot( [ '_wp_page_template' => 'page-wide' ] )
+		);
+
+		$this->assertSame( 'default', $context['post_prev_page_template'] ?? null );
+		$this->assertSame( 'page-wide', $context['post_new_page_template'] ?? null );
+	}
+
+	/**
+	 * The block editor saves the default template as an empty string, the
+	 * classic editor as "default". Both mean the same thing.
+	 */
+	public function test_empty_and_default_page_template_are_the_same() {
+		$context = $this->logger->add_post_data_diff_to_context(
+			[],
+			$this->snapshot( [] ),
+			$this->snapshot( [ '_wp_page_template' => '' ] )
+		);
+
+		$this->assertArrayNotHasKey( 'post_prev_page_template', $context );
+
+		$context = $this->logger->add_post_data_diff_to_context(
+			[],
+			$this->snapshot( [ '_wp_page_template' => 'page-wide' ] ),
+			$this->snapshot( [ '_wp_page_template' => '' ] )
+		);
+
+		$this->assertSame( 'default', $context['post_new_page_template'] ?? null );
+	}
+
+	/**
+	 * Without a snapshot of the old meta there is nothing to compare with,
+	 * so no template change may be guessed.
+	 */
+	public function test_no_page_template_change_without_old_meta() {
+		$old              = $this->snapshot( [] );
+		$old['post_meta'] = null;
+
+		$context = $this->logger->add_post_data_diff_to_context(
+			[],
+			$old,
+			$this->snapshot( [ '_wp_page_template' => 'page-wide' ] )
+		);
+
+		$this->assertArrayNotHasKey( 'post_prev_page_template', $context );
 	}
 }

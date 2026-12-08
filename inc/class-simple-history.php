@@ -153,6 +153,7 @@ class Simple_History {
 			Services\Auto_Backfill_Service::class,
 			Services\Channels_Service::class,
 			Services\Channels_Settings_Page::class,
+			Services\CLI_Origin_Detector::class,
 			Services\Command_Palette::class,
 			Services\Dashboard_Widget::class,
 			Services\Dropins_Loader::class,
@@ -164,6 +165,7 @@ class Simple_History {
 			Services\History_Insights_Sidebar_Service::class,
 			Services\Import_Handler::class,
 			Services\License_Reminder_Service::class,
+			Services\Mail_Failure_Tracker::class,
 			Services\Licences_Settings_Page::class,
 			Services\Loggers_Loader::class,
 			Services\Menu_Service::class,
@@ -184,12 +186,14 @@ class Simple_History {
 			Services\Setup_Pause_Resume_Actions::class,
 			Services\Setup_Purge_DB_Cron::class,
 			Services\Setup_Settings_Page::class,
+			Services\Start_Page_Service::class,
 			Services\Tips_Service::class,
 			Services\Simple_History_Updates::class,
 			Services\Stats_Service::class,
 			Services\Status_Box_Service::class,
 			Services\Stealth_Mode::class,
 			Services\Welcome_Message_Service::class,
+			Services\Whats_New_Service::class,
 			Services\WP_CLI_Commands::class,
 		);
 
@@ -516,7 +520,9 @@ class Simple_History {
 			Loggers\Plugin_Limit_Login_Attempts_Logger::class,
 			Loggers\Plugin_Redirection_Logger::class,
 			Loggers\Plugin_Enable_Media_Replace_Logger::class,
+			Loggers\Plugin_Two_Factor_Logger::class,
 			Loggers\Plugin_User_Switching_Logger::class,
+			Loggers\Plugin_Wordfence_Logger::class,
 			Loggers\Plugin_WP_Crontrol_Logger::class,
 			Loggers\Plugin_Jetpack_Logger::class,
 			Loggers\Plugin_WP_AI_Logger::class,
@@ -535,6 +541,7 @@ class Simple_History {
 			Loggers\Options_Logger::class,
 			Loggers\Plugin_Logger::class,
 			Loggers\Post_Logger::class,
+			Loggers\Role_Capability_Logger::class,
 			Loggers\Site_Editor_Logger::class,
 			Loggers\Theme_Logger::class,
 			Loggers\User_Logger::class,
@@ -544,7 +551,7 @@ class Simple_History {
 
 		// Experimental loggers, only loaded when experimental features are enabled.
 		if ( Helpers::experimental_features_is_enabled() ) {
-			$loggers[] = Loggers\Role_Capability_Logger::class;
+			$loggers[] = Loggers\Mail_Failure_Logger::class;
 		}
 
 		/**
@@ -582,6 +589,7 @@ class Simple_History {
 			Dropins\Sidebar_Add_Ons_Dropin::class,
 			Dropins\Sidebar_Dropin::class,
 			Dropins\Sidebar_Email_Promo_Dropin::class,
+			Dropins\Sidebar_Mail_Failures_Dropin::class,
 			Dropins\Tools_Menu_Dropin::class,
 		);
 
@@ -1002,6 +1010,44 @@ class Simple_History {
 	}
 
 	/**
+	 * Get a link to the log filtered to the object a log row is about.
+	 *
+	 * Shown in the event's actions (⋯) menu, e.g. "Find events for this page".
+	 *
+	 * @since 5.38.0
+	 *
+	 * @param object $row Log row object.
+	 * @return array{url: string, label: string}|null
+	 */
+	public function get_object_history_link( $row ) {
+		$logger = $this->get_instantiated_logger_by_slug( $row->logger );
+
+		$link = $logger === false ? null : $logger->get_object_history_link( $row );
+
+		/**
+		 * Filter the link to the log filtered to the object a log row is about.
+		 *
+		 * One link per event by design: it is a single item in the event's
+		 * actions (⋯) menu.
+		 *
+		 * @since 5.38.0
+		 *
+		 * @param array|null $link Array with 'url' and 'label', or null for no link.
+		 * @param object     $row  Log row object.
+		 */
+		$link = apply_filters( 'simple_history/get_object_history_link', $link, $row );
+
+		if ( ! is_array( $link ) || empty( $link['url'] ) || empty( $link['label'] ) ) {
+			return null;
+		}
+
+		return [
+			'url'   => (string) $link['url'],
+			'label' => (string) $link['label'],
+		];
+	}
+
+	/**
 	 * Returns the HTML output for a log row, to be used in the GUI/Activity Feed.
 	 * This includes HTML for the header, the sender image, and the details.
 	 *
@@ -1111,11 +1157,13 @@ class Simple_History {
 		$data_attrs .= sprintf( ' data-occasions-id="%1$s" ', esc_attr( $one_log_row->occasionsID ) );
 
 		// Add data attributes for remote address and other ip number headers.
-		if ( isset( $one_log_row->context['_server_remote_addr'] ) ) {
+		$can_view_ip_addresses = Helpers::current_user_can_view_ip_addresses();
+
+		if ( $can_view_ip_addresses && isset( $one_log_row->context['_server_remote_addr'] ) ) {
 			$data_attrs .= sprintf( ' data-ip-address="%1$s" ', esc_attr( $one_log_row->context['_server_remote_addr'] ) );
 		}
 
-		$arr_found_additional_ip_headers = Helpers::get_event_ip_number_headers( $one_log_row );
+		$arr_found_additional_ip_headers = $can_view_ip_addresses ? Helpers::get_event_ip_number_headers( $one_log_row ) : [];
 
 		if ( $arr_found_additional_ip_headers !== [] ) {
 			$data_attrs .= ' data-ip-address-multiple="1" ';

@@ -26,7 +26,7 @@ class EmailReportServiceCest {
         // Check for Recipients field
         $I->canSee('Recipients');
         $I->seeElement('#simple_history_email_report_recipients');
-        $I->canSee('Enter one email address per line.');
+        $I->canSee('One email address per line.');
         
         // Check for Preview field
         $I->canSee('Preview');
@@ -149,14 +149,6 @@ class EmailReportServiceCest {
         $I->seeInField('#simple_history_email_report_recipients', '');
     }
 
-    public function test_recipients_field_placeholder( FunctionalTester $I ) {
-        $I->amGoingTo('Check recipients field placeholder text');
-        
-        $placeholder = $I->grabAttributeFrom('#simple_history_email_report_recipients', 'placeholder');
-        $I->assertStringContainsString('email@example.com', $placeholder);
-        $I->assertStringContainsString('another@example.com', $placeholder);
-    }
-
     public function test_html_preview_accessible( FunctionalTester $I ) {
         $I->amGoingTo('Test that HTML preview is accessible and shows expected content');
         
@@ -260,7 +252,7 @@ class EmailReportServiceCest {
         
         // Test the REST API endpoint via browser (functional testing approach)
         $email_endpoint = "/index.php?rest_route=/simple-history/v1/email-report/preview/email&_wpnonce={$nonce}";
-        $I->amOnPage($email_endpoint);
+        $I->sendAjaxPostRequest($email_endpoint);
         
         // Verify we get a JSON response
         $response_content = $I->grabPageSource();

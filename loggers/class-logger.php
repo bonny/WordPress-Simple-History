@@ -585,7 +585,9 @@ abstract class Logger {
 			$row
 		);
 
-		if ( ! $show_ip_address ) {
+		// The filter decides whether an IP is interesting for this event,
+		// the capability whether the reader may see it at all.
+		if ( ! $show_ip_address || ! Helpers::current_user_can_view_ip_addresses() ) {
 			return '';
 		}
 
@@ -917,6 +919,23 @@ abstract class Logger {
 	 */
 	public function event_has_more_details( $row ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
 		return false;
+	}
+
+	/**
+	 * Get a link to the log filtered to the object this event is about.
+	 *
+	 * Shown as an item in the event's actions (⋯) menu, for example
+	 * "Find events for this page". Override in a logger whose events
+	 * are about one object the log can be filtered on. Runs for every event
+	 * in the list, so build it from the context without database lookups.
+	 *
+	 * @since 5.38.0
+	 *
+	 * @param object $row Log row object.
+	 * @return array{url: string, label: string}|null Link with url and label, or null for no link.
+	 */
+	public function get_object_history_link( $row ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
+		return null;
 	}
 
 	/**
@@ -1423,6 +1442,15 @@ abstract class Logger {
 			$this
 		);
 
+		// A filter that removed or blanked `_user_role` to keep roles out of
+		// the log was written before the extra roles (`_user_role_2` and up)
+		// were stored, so it doesn't know to remove them. Remove them with it.
+		if ( ! isset( $context['_user_role'] ) || $context['_user_role'] === '' ) {
+			foreach ( Helpers::get_user_role_context_keys() as $role_key ) {
+				unset( $context[ $role_key ] );
+			}
+		}
+
 		// Insert data into db.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$result = $wpdb->insert( $this->db_table, $data );
@@ -1819,8 +1847,20 @@ abstract class Logger {
 	 * @return array $context Context with user data appended.
 	 */
 	private function append_user_context( $context, $initiator ) {
-		// A logger that knows who did it has already said so.
+		// A logger that knows who did it has already said so. It usually
+		// leaves out the role, though: login, logout and password reset are
+		// logged when WordPress has no current user, so the user logger sets
+		// the user itself. Without the role those events would drop out of a
+		// role filter, so fill it in for the user the logger named.
+		// Not for backfilled events: they are rebuilt from old posts, and the
+		// author's role today says nothing about their role back then.
 		if ( isset( $context['_user_id'] ) ) {
+			$is_backfilled = ! empty( $context[ \Simple_History\Existing_Data_Importer::BACKFILLED_CONTEXT_KEY ] );
+
+			if ( ! isset( $context['_user_role'] ) && ! $is_backfilled ) {
+				$context = array_merge( $context, Helpers::get_user_role_context( (int) $context['_user_id'] ) );
+			}
+
 			return $context;
 		}
 
@@ -1853,6 +1893,10 @@ abstract class Logger {
 		$context['_user_login'] = $current_user->user_login;
 		$context['_user_email'] = $current_user->user_email;
 		$context['_user_role']  = Helpers::get_user_primary_role( $current_user );
+
+		// Users with more than one role (a bbPress forum role, a GiveWP
+		// subscriber role) get the rest as `_user_role_2` and up.
+		$context = array_merge( $context, Helpers::get_user_role_context( $current_user ) );
 
 		return $context;
 	}

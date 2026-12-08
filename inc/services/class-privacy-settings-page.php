@@ -64,23 +64,23 @@ class Privacy_Settings_Page extends Service {
 	}
 
 	/**
-	 * Render the Compliance section intro. The erasure line only appears when
-	 * experimental features are enabled, so the claim matches what is wired up.
+	 * Render the Compliance section intro.
 	 */
 	public function render_compliance_section() {
 		?>
 		<div class="sh-SettingsSectionIntroduction">
 			<p>
-				<?php esc_html_e( 'Simple History is registered with WordPress\'s personal-data export tool (Tools → Export Personal Data). When you process a request there, the activity the person performed is included automatically.', 'simple-history' ); ?>
+				<?php esc_html_e( 'Simple History is registered with WordPress\'s personal-data tools, Tools → Export Personal Data and Tools → Erase Personal Data.', 'simple-history' ); ?>
 			</p>
-			<?php if ( Helpers::experimental_features_is_enabled() ) { ?>
-				<p>
-					<?php esc_html_e( '🧪 Experimental: exports also include activity about the person performed by others (for example an admin editing their profile, or failed logins targeting their account), with other people\'s names and emails redacted.', 'simple-history' ); ?>
-				</p>
-				<p>
-					<?php esc_html_e( '🧪 Experimental: Simple History is also registered with the erasure tool — running an erasure request anonymizes personal data in matching activity-log entries while preserving the audit record.', 'simple-history' ); ?>
-				</p>
-			<?php } ?>
+			<p>
+				<?php esc_html_e( 'An export includes the activity the person performed, and activity about them performed by others, for example an admin editing their profile or failed logins to their account. Other people\'s names and email addresses are left out.', 'simple-history' ); ?>
+			</p>
+			<p>
+				<?php esc_html_e( 'An erasure removes the person\'s name, username, email address, role, IP address and browser details from the activity they performed, and their email address from activity about them by others. The log entries are kept, so the log still shows what happened.', 'simple-history' ); ?>
+			</p>
+			<p>
+				<?php esc_html_e( 'An erasure can\'t be undone. If the log might be needed as evidence, export it first under Simple History → Export & Tools.', 'simple-history' ); ?>
+			</p>
 		</div>
 		<?php
 	}

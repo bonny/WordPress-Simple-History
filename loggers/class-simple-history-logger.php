@@ -53,7 +53,9 @@ class Simple_History_Logger extends Logger {
 			'messages'    => array(
 				'modified_settings'               => _x( 'Modified settings', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				'regenerated_rss_feed_secret'     => _x( 'Regenerated RSS feed secret', 'Logger: SimpleHistoryLogger', 'simple-history' ),
+				/* translators: Keep the placeholder: {num_rows_deleted} is the number of removed rows. */
 				'cleared_log'                     => _x( 'Cleared the log for Simple History ({num_rows_deleted} rows were removed)', 'Logger: SimpleHistoryLogger', 'simple-history' ),
+				/* translators: Keep the placeholders: {num_rows} is the number of removed events, {days} the number of days the log is kept. */
 				'purged_events'                   => _x( 'Removed {num_rows} events that were older than {days} days', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				'auto_backfill_completed'         => _x( 'Populated (backfilled) your history with {posts_imported} posts and {users_imported} users from the last {days_back} days', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				'manual_backfill_completed'       => _x( 'Manual backfill created {post_events} post events and {user_events} user events', 'Logger: SimpleHistoryLogger', 'simple-history' ),
@@ -93,6 +95,78 @@ class Simple_History_Logger extends Logger {
 				),
 			),
 		];
+	}
+
+	/**
+	 * Get the message with the row or event count in singular or plural form.
+	 *
+	 * The registered messages are the plural form. Here the count picks the
+	 * right form, so one removed event reads "1 event", and languages with
+	 * more than two plural forms get theirs.
+	 *
+	 * @param string|null $message_key Message key of the event.
+	 * @param array       $context     Event context.
+	 * @return string|null Message template, or null if the message has no count.
+	 */
+	private function get_message_for_count( $message_key, $context ) {
+		if ( $message_key === 'cleared_log' && isset( $context['num_rows_deleted'] ) ) {
+			/* translators: Keep the placeholder: {num_rows_deleted} is the number of removed rows. */
+			return _nx(
+				'Cleared the log for Simple History ({num_rows_deleted} row was removed)',
+				'Cleared the log for Simple History ({num_rows_deleted} rows were removed)',
+				(int) $context['num_rows_deleted'],
+				'Logger: SimpleHistoryLogger',
+				'simple-history'
+			);
+		}
+
+		if ( $message_key === 'purged_events' && isset( $context['num_rows'] ) ) {
+			/* translators: Keep the placeholders: {num_rows} is the number of removed events, {days} the number of days the log is kept. */
+			return _nx(
+				'Removed {num_rows} event that was older than {days} days',
+				'Removed {num_rows} events that were older than {days} days',
+				(int) $context['num_rows'],
+				'Logger: SimpleHistoryLogger',
+				'simple-history'
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Output the event message, with singular or plural count.
+	 *
+	 * @param object $row Log row.
+	 * @return string
+	 */
+	public function get_log_row_plain_text_output( $row ) {
+		$message_key = $row->context['_message_key'] ?? null;
+
+		if ( $message_key === self::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED ) {
+			// "4,183" reads as a count; "4183" reads as an id. Format a copy so
+			// the stored context keeps plain integers.
+			$row = clone $row;
+
+			foreach ( [ 'failed_login_recorded_count', 'failed_login_not_recorded_count' ] as $key ) {
+				if ( ! isset( $row->context[ $key ] ) ) {
+					continue;
+				}
+
+				$row->context[ $key ] = number_format_i18n( (int) $row->context[ $key ] );
+			}
+		}
+
+		$message = $this->get_message_for_count( $message_key, $row->context ?? [] );
+
+		if ( $message === null ) {
+			return parent::get_log_row_plain_text_output( $row );
+		}
+
+		$html = esc_html( Helpers::interpolate( $message, $row->context, $row ) );
+
+		/** This filter is documented in loggers/class-logger.php */
+		return apply_filters( 'simple_history/row_plain_text_output', $html, $row );
 	}
 
 	/**
@@ -141,8 +215,10 @@ class Simple_History_Logger extends Logger {
 			'simple_history_show_in_admin_bar'             => __( 'Show in admin bar', 'simple-history' ),
 			'simple_history_experimental_features_enabled' => __( 'Experimental features enabled', 'simple-history' ),
 			'simple_history_reactions_enabled'             => __( 'Reactions', 'simple-history' ),
+			'simple_history_abilities_enabled'             => __( 'AI agents can read the event log', 'simple-history' ),
 			'simple_history_email_report_enabled'          => __( 'Email report enabled', 'simple-history' ),
 			'simple_history_email_report_recipients'       => __( 'Email report recipients', 'simple-history' ),
+			'simple_history_email_report_include_admin'    => __( 'Email report to site admin', 'simple-history' ),
 			Licences_Settings_Page::OPTION_NAME_LICENSE_KEY => __( 'License key', 'simple-history' ),
 		];
 
@@ -172,6 +248,7 @@ class Simple_History_Logger extends Logger {
 			'simple_history_show_in_admin_bar',
 			'simple_history_experimental_features_enabled',
 			'simple_history_reactions_enabled',
+			'simple_history_abilities_enabled',
 			'simple_history_email_report_enabled',
 		];
 
@@ -649,26 +726,10 @@ class Simple_History_Logger extends Logger {
 	}
 
 	/**
-	 * @inheritdoc
-	 */
-	public function get_log_row_plain_text_output( $row ) {
-		if ( ( $row->context['_message_key'] ?? '' ) === self::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED ) {
-			// "4,183" reads as a count; "4183" reads as an id. Format a copy so
-			// the stored context keeps plain integers.
-			$row = clone $row;
-
-			foreach ( [ 'failed_login_recorded_count', 'failed_login_not_recorded_count' ] as $key ) {
-				if ( isset( $row->context[ $key ] ) ) {
-					$row->context[ $key ] = number_format_i18n( (int) $row->context[ $key ] );
-				}
-			}
-		}
-
-		return parent::get_log_row_plain_text_output( $row );
-	}
-
-	/**
-	 * @inheritdoc
+	 * Link the failed-logins summary event to the failed login settings.
+	 *
+	 * @param object $row Log row.
+	 * @return array<int,array<string,string>>
 	 */
 	public function get_action_links( $row ) {
 		$message_key = $row->context['_message_key'] ?? '';
@@ -678,8 +739,8 @@ class Simple_History_Logger extends Logger {
 		}
 
 		// Premium replaces core's failed-logins settings sub-tab with its own
-		// top-level tab, so link to whichever this site has. (Core's limiter
-		// only runs without premium, but premium can write this event too.)
+		// top-level tab, so link to whichever this site has. Core's limiter
+		// only runs without premium, but premium can write this event too.
 		$url = Helpers::is_premium_add_on_active()
 			? Helpers::get_settings_page_tab_url( 'failed-login-attempts' )
 			: Helpers::get_settings_page_sub_tab_url( Failed_Logins_Settings_Page_Teaser::MENU_SLUG );
@@ -823,11 +884,13 @@ class Simple_History_Logger extends Logger {
 		];
 
 		foreach ( $counts as $key => $label ) {
-			if ( isset( $context[ $key ] ) ) {
-				$group->add_item(
-					( new Event_Details_Item( null, $label ) )->set_new_value( number_format_i18n( (int) $context[ $key ] ) )
-				);
+			if ( ! isset( $context[ $key ] ) ) {
+				continue;
 			}
+
+			$group->add_item(
+				( new Event_Details_Item( null, $label ) )->set_new_value( number_format_i18n( (int) $context[ $key ] ) )
+			);
 		}
 
 		$dates = [
@@ -836,13 +899,15 @@ class Simple_History_Logger extends Logger {
 		];
 
 		foreach ( $dates as $key => $label ) {
-			if ( ! empty( $context[ $key ] ) ) {
-				$group->add_item(
-					( new Event_Details_Item( null, $label ) )->set_new_value(
-						get_date_from_gmt( $context[ $key ], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) )
-					)
-				);
+			if ( empty( $context[ $key ] ) ) {
+				continue;
 			}
+
+			$group->add_item(
+				( new Event_Details_Item( null, $label ) )->set_new_value(
+					get_date_from_gmt( $context[ $key ], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) )
+				)
+			);
 		}
 
 		$group->add_items(

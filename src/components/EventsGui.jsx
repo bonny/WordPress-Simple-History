@@ -11,6 +11,7 @@ import {
 import { EventsSettingsProvider } from './EventsSettingsContext';
 import { addQueryArgs } from '@wordpress/url';
 import {
+	createParser,
 	parseAsArrayOf,
 	parseAsBoolean,
 	parseAsInteger,
@@ -22,6 +23,7 @@ import {
 } from 'nuqs';
 import { z } from 'zod';
 import {
+	LOGLEVELS_OPTIONS,
 	SEARCH_FILTER_DEFAULT_END_DATE,
 	SEARCH_FILTER_DEFAULT_START_DATE,
 } from '../constants';
@@ -92,6 +94,18 @@ const messageTypesSchema = z.array(
 		search_options: z.array( z.string() ),
 	} )
 );
+
+// The level field holds translated labels ("Info", "Varning"), but links built
+// in PHP and hand-written URLs use the level slug ("info"). Read slugs as their
+// label when the URL is parsed, so the field shows the same token as when picked
+// by hand, and the first fetch already uses it (issue 388).
+const parseAsLogLevel = createParser( {
+	parse: ( value ) =>
+		LOGLEVELS_OPTIONS.find(
+			( option ) => option.value === value.toLowerCase()
+		)?.label ?? value,
+	serialize: ( value ) => value,
+} );
 
 // Schema for the initiator objects.
 const initiatorSchema = z.array(
@@ -223,7 +237,7 @@ function EventsGUI() {
 	const emptyArray = useMemo( () => [], [] );
 	const [ selectedLogLevels, setSelectedLogLevels ] = useQueryState(
 		'levels',
-		parseAsArrayOf( parseAsString )
+		parseAsArrayOf( parseAsLogLevel )
 			.withDefault( emptyArray )
 			.withOptions( useQueryStateOptions )
 	);
@@ -290,6 +304,17 @@ function EventsGUI() {
 			.withOptions( useQueryStateOptions )
 	);
 
+	// Selected user roles, as role slugs: "roles=editor,administrator".
+	// Plain slugs rather than JSON objects with labels, so a person (or
+	// Premium's query bar) can write them, and a saved link keeps working
+	// when the site's language changes.
+	const [ selectedUserRoles, setSelectedUserRoles ] = useQueryState(
+		'roles',
+		parseAsArrayOf( parseAsString )
+			.withDefault( emptyArray )
+			.withOptions( useQueryStateOptions )
+	);
+
 	// IP address filter.
 	const [ enteredIPAddress, setEnteredIPAddress ] = useQueryState(
 		'ip',
@@ -316,20 +341,21 @@ function EventsGUI() {
 	);
 
 	// Negative/exclusion filters - hide events matching these criteria.
-	// Read-only from URL (no setters needed until Phase 2: GUI controls).
-	const [ excludeSearch ] = useQueryState(
+	// No GUI controls yet: they come from a shared link or a Premium saved
+	// view, so the setters are only used by "Clear filters".
+	const [ excludeSearch, setExcludeSearch ] = useQueryState(
 		'exclude-search',
 		parseAsString.withDefault( '' ).withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeLogLevels ] = useQueryState(
+	const [ excludeLogLevels, setExcludeLogLevels ] = useQueryState(
 		'exclude-levels',
 		parseAsArrayOf( parseAsString )
 			.withDefault( emptyArray )
 			.withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeLoggers ] = useQueryState(
+	const [ excludeLoggers, setExcludeLoggers ] = useQueryState(
 		'exclude-loggers',
 		parseAsArrayOf( parseAsString )
 			.withDefault( emptyArray )
@@ -352,14 +378,24 @@ function EventsGUI() {
 			.withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeInitiator ] = useQueryState(
+	// No field of its own in core: it comes from a shared link or a Premium
+	// saved view. "Clear filters" resets it and the end-of-results hint
+	// counts it, so the events it hides don't go missing without a trace.
+	const [ excludeUserRoles, setExcludeUserRoles ] = useQueryState(
+		'exclude-roles',
+		parseAsArrayOf( parseAsString )
+			.withDefault( emptyArray )
+			.withOptions( useQueryStateOptions )
+	);
+
+	const [ excludeInitiator, setExcludeInitiator ] = useQueryState(
 		'exclude-initiator',
 		parseAsJson( initiatorSchema.parse )
 			.withDefault( emptyArray )
 			.withOptions( useQueryStateOptions )
 	);
 
-	const [ excludeContextFilters ] = useQueryState(
+	const [ excludeContextFilters, setExcludeContextFilters ] = useQueryState(
 		'exclude-context',
 		parseAsString.withDefault( '' ).withOptions( useQueryStateOptions )
 	);
@@ -509,13 +545,20 @@ function EventsGUI() {
 			selectedLogLevels.length > 0 ||
 			selectedMessageTypes.length > 0 ||
 			selectedUsersWithId.length > 0 ||
+			selectedUserRoles.length > 0 ||
 			selectedInitiator.length > 0 ||
 			enteredIPAddress.trim().length > 0 ||
 			selectedContextFilters.trim().length > 0 ||
 			enteredMetadataSearch.trim().length > 0 ||
 			showAIOnly ||
-			hideOwnEvents ||
-			excludeMessages.length > 0;
+			excludeUsers.length > 0 ||
+			excludeMessages.length > 0 ||
+			excludeUserRoles.length > 0 ||
+			excludeSearch.trim().length > 0 ||
+			excludeLogLevels.length > 0 ||
+			excludeLoggers.length > 0 ||
+			excludeInitiator.length > 0 ||
+			excludeContextFilters.trim().length > 0;
 
 		const hasSearchText = enteredSearchText.trim().length > 0;
 
@@ -524,13 +567,20 @@ function EventsGUI() {
 		selectedLogLevels,
 		selectedMessageTypes,
 		selectedUsersWithId,
+		selectedUserRoles,
 		selectedInitiator,
 		enteredIPAddress,
 		selectedContextFilters,
 		enteredMetadataSearch,
 		showAIOnly,
-		hideOwnEvents,
+		excludeUsers,
 		excludeMessages,
+		excludeUserRoles,
+		excludeSearch,
+		excludeLogLevels,
+		excludeLoggers,
+		excludeInitiator,
+		excludeContextFilters,
 		enteredSearchText,
 	] );
 
@@ -552,13 +602,22 @@ function EventsGUI() {
 		setSelectedLogLevels( [] );
 		setSelectedMessageTypes( [] );
 		setSelectedUsersWithId( [] );
+		setSelectedUserRoles( [] );
 		setSelectedInitiator( [] );
 		setEnteredIPAddress( '' );
 		setSelectedContextFilters( '' );
 		setEnteredMetadataSearch( '' );
 		setShowAIOnly( false );
-		setHideOwnEvents( false );
+		// Every exclusion, not only the ones with a control (issue 392).
+		// Clearing excludeUsers also turns off "Hide my own events".
+		setExcludeUsers( [] );
 		setExcludeMessages( [] );
+		setExcludeUserRoles( [] );
+		setExcludeSearch( '' );
+		setExcludeLogLevels( [] );
+		setExcludeLoggers( [] );
+		setExcludeInitiator( [] );
+		setExcludeContextFilters( '' );
 	}, [
 		setSelectedDateOption,
 		setEnteredSearchText,
@@ -567,13 +626,20 @@ function EventsGUI() {
 		setSelectedLogLevels,
 		setSelectedMessageTypes,
 		setSelectedUsersWithId,
+		setSelectedUserRoles,
 		setSelectedInitiator,
 		setEnteredIPAddress,
 		setSelectedContextFilters,
 		setEnteredMetadataSearch,
 		setShowAIOnly,
-		setHideOwnEvents,
+		setExcludeUsers,
 		setExcludeMessages,
+		setExcludeUserRoles,
+		setExcludeSearch,
+		setExcludeLogLevels,
+		setExcludeLoggers,
+		setExcludeInitiator,
+		setExcludeContextFilters,
 	] );
 
 	// Hide every event with the same logger and message key as this event
@@ -626,6 +692,7 @@ function EventsGUI() {
 			selectedLogLevels,
 			selectedMessageTypes,
 			selectedUsersWithId,
+			selectedUserRoles,
 			selectedInitiator,
 			enteredIPAddress,
 			selectedContextFilters,
@@ -642,6 +709,7 @@ function EventsGUI() {
 			excludeLoggers,
 			excludeMessages,
 			excludeUsers,
+			excludeUserRoles,
 			excludeInitiator,
 			excludeContextFilters,
 			surroundingEventId,
@@ -653,6 +721,7 @@ function EventsGUI() {
 		selectedLogLevels,
 		selectedMessageTypes,
 		selectedUsersWithId,
+		selectedUserRoles,
 		selectedInitiator,
 		enteredIPAddress,
 		selectedContextFilters,
@@ -667,6 +736,7 @@ function EventsGUI() {
 		excludeLoggers,
 		excludeMessages,
 		excludeUsers,
+		excludeUserRoles,
 		excludeInitiator,
 		excludeContextFilters,
 		surroundingEventId,
@@ -681,6 +751,7 @@ function EventsGUI() {
 		enteredSearchText,
 		selectedLogLevels,
 		selectedMessageTypes,
+		selectedUserRoles,
 		selectedInitiator,
 		enteredIPAddress,
 		selectedContextFilters,
@@ -689,6 +760,7 @@ function EventsGUI() {
 		selectedCustomDateFrom,
 		selectedCustomDateTo,
 		excludeUsers,
+		excludeUserRoles,
 	] );
 
 	/**
@@ -1075,6 +1147,8 @@ function EventsGUI() {
 					setSelectedCustomDateTo={ setSelectedCustomDateTo }
 					selectedUsersWithId={ selectedUsersWithId }
 					setSelectedUsersWithId={ setSelectedUsersWithId }
+					selectedUserRoles={ selectedUserRoles }
+					setSelectedUserRoles={ setSelectedUserRoles }
 					selectedInitiator={ selectedInitiator }
 					setSelectedInitiator={ setSelectedInitiator }
 					enteredIPAddress={ enteredIPAddress }
@@ -1166,7 +1240,6 @@ function EventsGUI() {
 						hasNonDateActiveFilters &&
 						selectedDateOption !== 'allDates'
 					}
-					selectedInitiator={ selectedInitiator }
 					eventsView={ eventsView }
 				/>
 			) }

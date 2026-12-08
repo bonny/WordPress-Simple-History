@@ -104,6 +104,7 @@ export const EVENT_FIELDS = [
 	'sticky_appended',
 	'backfilled',
 	'action_links',
+	'object_history_link',
 	'reactions',
 ];
 
@@ -114,6 +115,7 @@ export const EVENT_FIELDS = [
  * @param {Array}  props.selectedLogLevels
  * @param {Array}  props.selectedMessageTypes
  * @param {Array}  props.selectedUsersWithId
+ * @param {Array}  props.selectedUserRoles      Role slugs, e.g. [ 'editor' ].
  * @param {Array}  props.selectedInitiator
  * @param {string} props.enteredIPAddress
  * @param {Array}  props.selectedContextFilters
@@ -130,6 +132,9 @@ export function generateAPIQueryParams( props ) {
 		selectedLogLevels,
 		selectedMessageTypes,
 		selectedUsersWithId,
+		// Default to empty, so a caller that predates the role filter
+		// still works.
+		selectedUserRoles = [],
 		selectedInitiator,
 		enteredIPAddress,
 		selectedContextFilters,
@@ -146,6 +151,7 @@ export function generateAPIQueryParams( props ) {
 		excludeLoggers,
 		excludeMessages,
 		excludeUsers,
+		excludeUserRoles = [],
 		excludeInitiator,
 		excludeContextFilters,
 		surroundingEventId,
@@ -196,13 +202,16 @@ export function generateAPIQueryParams( props ) {
 	}
 
 	if ( selectedLogLevels.length ) {
-		// Values in selectedLogLevels are the labels of the log levels, not the values we can use in the API.
-		// Use the LOGLEVELS_OPTIONS to find the value for the translated label.
+		// The level filter stores the translated labels, not the values we can use in the API.
+		// Use the LOGLEVELS_OPTIONS to find the value for the translated label. Also accept
+		// the value itself ("info"), as links from Helpers::get_filtered_events_url() and
+		// hand-written URLs use it, and it works whatever the admin language (issue 388).
 		const selectedLogLevelsValues = [];
 		selectedLogLevels.forEach( ( selectedLogLevel ) => {
 			const logLevelOption = LOGLEVELS_OPTIONS.find(
 				( logLevelOptionLocal ) =>
-					logLevelOptionLocal.label === selectedLogLevel
+					logLevelOptionLocal.label === selectedLogLevel ||
+					logLevelOptionLocal.value === selectedLogLevel.toLowerCase()
 			);
 
 			if ( logLevelOption ) {
@@ -243,6 +252,10 @@ export function generateAPIQueryParams( props ) {
 		);
 
 		eventsQueryParams.users = selectedUsersValues;
+	}
+
+	if ( selectedUserRoles.length > 0 ) {
+		eventsQueryParams.user_roles = selectedUserRoles;
 	}
 
 	// Add selected initiators to query params.
@@ -335,6 +348,10 @@ export function generateAPIQueryParams( props ) {
 		eventsQueryParams.exclude_users = excludeUserIds;
 	}
 
+	if ( excludeUserRoles.length > 0 ) {
+		eventsQueryParams.exclude_user_roles = excludeUserRoles;
+	}
+
 	if ( excludeInitiator && excludeInitiator.length > 0 ) {
 		const excludeInitiatorValues = excludeInitiator.map( ( initiator ) => {
 			return initiator.initiator_key || initiator.value;
@@ -378,6 +395,7 @@ export function generateAPIQueryParams( props ) {
 		selectedLogLevels.length ||
 		selectedMessageTypes.length ||
 		selectedUsersWithId.length ||
+		selectedUserRoles.length > 0 ||
 		selectedInitiator.length > 0 ||
 		( enteredIPAddress && enteredIPAddress.trim().length > 0 ) ||
 		( selectedContextFilters &&
@@ -387,6 +405,7 @@ export function generateAPIQueryParams( props ) {
 		( excludeLoggers && excludeLoggers.length > 0 ) ||
 		( excludeMessages && excludeMessages.length > 0 ) ||
 		( excludeUsers && excludeUsers.length > 0 ) ||
+		excludeUserRoles.length > 0 ||
 		( excludeInitiator && excludeInitiator.length > 0 ) ||
 		( excludeContextFilters && excludeContextFilters.trim().length > 0 );
 
@@ -432,6 +451,23 @@ export const useURLFragment = () => {
 
 	return fragment;
 };
+
+/**
+ * Get the URL of a file inside the plugin directory.
+ *
+ * Uses the plugin URL passed from PHP, so it works on sites where wp-content
+ * is moved or WordPress lives in a subdirectory (Bedrock and similar).
+ *
+ * @param {string} path Path relative to the plugin root, e.g. "assets/images/x.png".
+ * @return {string} Absolute URL to the file.
+ */
+export function getPluginAssetUrl( path ) {
+	const pluginDirUrl =
+		window.simpleHistoryReactData?.pluginDirUrl ||
+		'/wp-content/plugins/simple-history/';
+
+	return pluginDirUrl.replace( /\/?$/, '/' ) + path.replace( /^\//, '' );
+}
 
 /**
  * Build tracking URL with standardized UTM parameters for analytics.

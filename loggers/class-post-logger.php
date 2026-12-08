@@ -6,7 +6,10 @@ use Simple_History\Event_Details\Event_Details_Container;
 use Simple_History\Event_Details\Event_Details_Group;
 use Simple_History\Event_Details\Event_Details_Group_Diff_Table_Formatter;
 use Simple_History\Event_Details\Event_Details_Item;
+use Simple_History\Event_Details\Event_Details_Item_Table_Row_Formatter;
+use Simple_History\Event_Details\Event_Details_Item_Diff_Table_Row_Formatter;
 use Simple_History\Event_Details\Event_Details_Item_Image_Diff_Table_Row_Formatter;
+use Simple_History\Event_Details\Event_Details_Item_RAW_Formatter;
 use Simple_History\Event_Details\Event_Details_Item_Table_Row_RAW_Formatter;
 use Simple_History\Helpers;
 use Simple_History\Vendor\Jfcherng\Diff\DiffHelper;
@@ -100,10 +103,10 @@ class Post_Logger extends Logger {
 	 */
 	public function get_info() {
 		return [
-			'name'        => __( 'Post Logger', 'simple-history' ),
-			'description' => __( 'Logs the creation and modification of posts and pages', 'simple-history' ),
-			'capability'  => 'edit_pages',
-			'messages'    => array(
+			'name'                    => __( 'Post Logger', 'simple-history' ),
+			'description'             => __( 'Logs the creation and modification of posts and pages', 'simple-history' ),
+			'capability'              => 'edit_pages',
+			'messages'                => array(
 				'post_created'               => __( 'Created {post_type} "{post_title}"', 'simple-history' ),
 				'post_updated'               => __( 'Updated {post_type} "{post_title}"', 'simple-history' ),
 				'post_restored'              => __( 'Restored {post_type} "{post_title}" from trash', 'simple-history' ),
@@ -115,7 +118,10 @@ class Post_Logger extends Logger {
 				'page_set_as_posts_page'     => __( 'Set {post_type} "{post_title}" as the posts page', 'simple-history' ),
 				'page_removed_as_posts_page' => __( 'Removed {post_type} "{post_title}" as the posts page', 'simple-history' ),
 			),
-			'labels'      => array(
+			// Stored for child posts, see add_post_parent_to_context(), so searching
+			// for a parent's title also finds the events of its child pages.
+			'searchable_context_keys' => array( 'post_parent_title' ),
+			'labels'                  => array(
 				'search' => array(
 					'label'     => _x( 'Posts & Pages', 'Post logger: search', 'simple-history' ),
 					'label_all' => _x( 'All posts & pages activity', 'Post logger: search', 'simple-history' ),
@@ -299,14 +305,13 @@ class Post_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
-			'post_trashed',
-			[
-				'post_id'    => $post->ID,
-				'post_type'  => $post->post_type,
-				'post_title' => $post->post_title,
-			]
-		);
+		$context = [
+			'post_id'    => $post->ID,
+			'post_type'  => $post->post_type,
+			'post_title' => $post->post_title,
+		];
+
+		$this->info_message( 'post_trashed', $this->add_post_parent_to_context( $context, $post ) );
 	}
 
 	/**
@@ -429,6 +434,8 @@ class Post_Logger extends Logger {
 			'post_type'  => get_post_type( $post ),
 			'post_title' => get_the_title( $post ),
 		);
+
+		$context = $this->add_post_parent_to_context( $context, $post );
 
 		$this->info_message( 'post_trashed', $context );
 	}
@@ -702,6 +709,8 @@ class Post_Logger extends Logger {
 		$context['post_type']         = get_post_type( $post );
 		$context['post_title']        = get_the_title( $post );
 		$context['post_modified_gmt'] = $post->post_modified_gmt;
+
+		$context = $this->add_post_parent_to_context( $context, $post );
 
 		/**
 		 * Filter to control logging. Same filter maybe_log_post_change() applies.
@@ -1046,6 +1055,8 @@ class Post_Logger extends Logger {
 			'post_title' => get_the_title( $post ),
 		);
 
+		$context = $this->add_post_parent_to_context( $context, $post );
+
 		$this->info_message( 'post_deleted', $context );
 	}
 
@@ -1065,6 +1076,8 @@ class Post_Logger extends Logger {
 			'post_type'  => get_post_type( $post ),
 			'post_title' => get_the_title( $post ),
 		);
+
+		$context = $this->add_post_parent_to_context( $context, $post );
 
 		$this->info_message( 'post_updated', $context );
 	}
@@ -1086,6 +1099,8 @@ class Post_Logger extends Logger {
 			'post_title' => get_the_title( $post ),
 		);
 
+		$context = $this->add_post_parent_to_context( $context, $post );
+
 		$this->info_message( 'post_created', $context );
 	}
 
@@ -1100,14 +1115,13 @@ class Post_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
-			'post_restored',
-			array(
-				'post_id'    => $post_id,
-				'post_type'  => get_post_type( $post ),
-				'post_title' => get_the_title( $post ),
-			)
+		$context = array(
+			'post_id'    => $post_id,
+			'post_type'  => get_post_type( $post ),
+			'post_title' => get_the_title( $post ),
 		);
+
+		$this->info_message( 'post_restored', $this->add_post_parent_to_context( $context, $post ) );
 	}
 
 	/**
@@ -1165,14 +1179,50 @@ class Post_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
-			'post_deleted',
-			array(
-				'post_id'    => $post_id,
-				'post_type'  => get_post_type( $post ),
-				'post_title' => get_the_title( $post ),
-			)
+		$context = array(
+			'post_id'    => $post_id,
+			'post_type'  => get_post_type( $post ),
+			'post_title' => get_the_title( $post ),
 		);
+
+		$this->info_message( 'post_deleted', $this->add_post_parent_to_context( $context, $post ) );
+	}
+
+	/**
+	 * Add the direct parent of a hierarchical post to the context.
+	 *
+	 * Sites often have many child pages with the same title, like a "Gallery"
+	 * page under every venue. The parent title is what tells those events apart.
+	 * Only the direct parent is stored, not the full path.
+	 *
+	 * @since 5.38.0
+	 *
+	 * @param array         $context Context to add to.
+	 * @param \WP_Post|null $post    The post the event is about.
+	 * @return array Context, with post_parent_id and post_parent_title when the post has a parent.
+	 */
+	protected function add_post_parent_to_context( $context, $post ) {
+		if ( ! $post instanceof \WP_Post || empty( $post->post_parent ) ) {
+			return $context;
+		}
+
+		if ( ! is_post_type_hierarchical( $post->post_type ) ) {
+			return $context;
+		}
+
+		$parent = get_post( $post->post_parent );
+
+		if ( ! $parent instanceof \WP_Post ) {
+			return $context;
+		}
+
+		// Store the title as WordPress stored it. get_the_title() runs the
+		// the_title filters (texturize, entity encoding, "Private:" prefix),
+		// so a search for "It's" would not match the stored value.
+		$context['post_parent_id']    = $parent->ID;
+		$context['post_parent_title'] = $parent->post_title;
+
+		return $context;
 	}
 
 	/**
@@ -1370,6 +1420,8 @@ class Post_Logger extends Logger {
 			'post_title' => get_the_title( $post ),
 		);
 
+		$context = $this->add_post_parent_to_context( $context, $post );
+
 		// A revision saved earlier in this request belongs to this event. Consumed
 		// rather than only read, so a second change to the same post within one
 		// request cannot inherit the first one's revision.
@@ -1456,16 +1508,15 @@ class Post_Logger extends Logger {
 			return;
 		}
 
-		$this->info_message(
-			'post_updated',
-			[
-				'post_id'          => $post->ID,
-				'post_type'        => get_post_type( $post ),
-				'post_title'       => get_the_title( $post ),
-				'post_prev_status' => $old_status,
-				'post_new_status'  => $new_status,
-			]
-		);
+		$context = [
+			'post_id'          => $post->ID,
+			'post_type'        => get_post_type( $post ),
+			'post_title'       => get_the_title( $post ),
+			'post_prev_status' => $old_status,
+			'post_new_status'  => $new_status,
+		];
+
+		$this->info_message( 'post_updated', $this->add_post_parent_to_context( $context, $post ) );
 	}
 
 	/**
@@ -1650,12 +1701,18 @@ class Post_Logger extends Logger {
 		$context = $this->add_post_thumb_diff( $context, $old_meta, $new_meta );
 
 		// Detect page template changes.
-		// Page template is stored in _wp_page_template.
-		if ( isset( $old_meta['_wp_page_template'][0] ) && isset( $new_meta['_wp_page_template'][0] ) && $old_meta['_wp_page_template'][0] !== $new_meta['_wp_page_template'][0] ) {
+		// Page template is stored in _wp_page_template. A post that never had
+		// a template has no such meta, and the block editor saves the default
+		// template as an empty string, so both count as "default".
+		// Skip when the old meta was not captured, there is nothing to compare with.
+		$old_page_template = isset( $old_post_data['post_meta'] ) ? $this->normalize_page_template( $old_meta['_wp_page_template'][0] ?? '' ) : null;
+		$new_page_template = $this->normalize_page_template( $new_meta['_wp_page_template'][0] ?? '' );
+
+		if ( $old_page_template !== null && $old_page_template !== $new_page_template ) {
 			// Prev page template is different from new page template,
-			// store template php file name.
-			$context['post_prev_page_template'] = $old_meta['_wp_page_template'][0];
-			$context['post_new_page_template']  = $new_meta['_wp_page_template'][0];
+			// store template file name or block template slug.
+			$context['post_prev_page_template'] = $old_page_template;
+			$context['post_new_page_template']  = $new_page_template;
 			$theme_templates                    = (array) $this->get_theme_templates();
 
 			if ( isset( $theme_templates[ $context['post_prev_page_template'] ] ) ) {
@@ -1805,6 +1862,17 @@ class Post_Logger extends Logger {
 			// _encloseme is added to a post when it's published. The wp-cron process should get scheduled shortly thereafter to process the post to look for enclosures.
 			// https://wordpress.stackexchange.com/questions/20904/the-encloseme-meta-key-conundrum
 			'_encloseme',
+
+			// SEO plugins recompute these scores on every save, so they are not
+			// changes the user made and drown the real ones (issue 414). The
+			// fields users edit, like _yoast_wpseo_title, are still logged.
+			'_yoast_wpseo_linkdex',
+			'_yoast_wpseo_content_score',
+			'_yoast_wpseo_seo_title_score',
+			'_yoast_wpseo_meta_description_score',
+			'_yoast_wpseo_inclusive_language_score',
+			'_yoast_wpseo_estimated-reading-time-minutes',
+			'rank_math_seo_score',
 		);
 
 		$meta_changes = array(
@@ -1928,7 +1996,27 @@ class Post_Logger extends Logger {
 			$page_templates[ $file ] = _cleanup_header_comment( $header[1] );
 		}
 
+		// Block themes have no PHP templates. Their custom templates, like
+		// "page-wide", are listed per post type by the theme.
+		foreach ( (array) $theme->get_post_templates() as $post_type_templates ) {
+			$page_templates += (array) $post_type_templates;
+		}
+
 		return $page_templates;
+	}
+
+	/**
+	 * Get the stored page template, with a missing or empty value as "default".
+	 *
+	 * @param mixed $page_template Value of the _wp_page_template meta.
+	 * @return string
+	 */
+	protected function normalize_page_template( $page_template ) {
+		if ( ! is_string( $page_template ) || $page_template === '' ) {
+			return 'default';
+		}
+
+		return $page_template;
 	}
 
 	/**
@@ -2136,6 +2224,49 @@ class Post_Logger extends Logger {
 		}
 
 		return $action_links;
+	}
+
+	/**
+	 * Get a link to the log filtered to this event's post.
+	 *
+	 * Works for deleted posts too, since the filter matches on the post id
+	 * stored in the event context, not on the post itself.
+	 *
+	 * @since 5.38.0
+	 *
+	 * @param object $row Log row object.
+	 * @return array{url: string, label: string}|null
+	 */
+	public function get_object_history_link( $row ) {
+		$context = $row->context ?? [];
+		$post_id = (int) ( $context['post_id'] ?? 0 );
+
+		if ( $post_id <= 0 ) {
+			return null;
+		}
+
+		// Read the post type from the context, not the post: this runs for
+		// every event in the list, and the post may be deleted.
+		$post_type = $context['post_type'] ?? '';
+
+		$post_type_obj = $post_type !== '' ? get_post_type_object( $post_type ) : null;
+
+		if ( $post_type_obj ) {
+			$type_label = strtolower( $post_type_obj->labels->singular_name );
+		} elseif ( $post_type !== '' ) {
+			$type_label = $post_type;
+		} else {
+			$type_label = __( 'post', 'simple-history' );
+		}
+
+		return [
+			'url'   => Helpers::get_post_history_url( $post_id ),
+			'label' => sprintf(
+				/* translators: %s: post type singular label, e.g. "page" or "post". */
+				__( 'Find events for this %s', 'simple-history' ),
+				$type_label
+			),
+		];
 	}
 
 	/**
@@ -2368,25 +2499,30 @@ class Post_Logger extends Logger {
 		if ( $message_key === 'post_updated' ) {
 			// Check for keys like "post_prev_post_title" and "post_new_post_title".
 			$diff_table_output = '';
-			$has_diff_values   = false;
 
+			// Short values, shown as the new value next to the old one struck through.
 			$inline_group = new Event_Details_Group();
 
+			// Changes shown as a word diff. Keyed items rather than rows in the
+			// raw HTML below, so the change also reaches details_data (REST, CLI,
+			// abilities) and the structured details of log channels.
+			$diff_group = new Event_Details_Group();
+			$diff_group->set_formatter( new Event_Details_Group_Diff_Table_Formatter() );
+
+			$inline_keys = [ 'post_status', 'post_date', 'comment_status', 'post_author', 'page_template' ];
+
+			// Parts of the author, template and featured image changes, which
+			// are shown in their own rows or groups instead.
+			$keys_to_skip = [
+				'post_author/user_login',
+				'post_author/user_email',
+				'post_author/display_name',
+				'page_template_name',
+				'thumb_id',
+				'thumb_title',
+			];
+
 			foreach ( $context as $key => $val ) {
-
-				// Skip some context keys.
-				$keys_to_skip = [];
-
-				// Skip post author and featured image keys because we output
-				// those changes manually further down.
-				$keys_to_skip = [
-					'post_author/user_login',
-					'post_author/user_email',
-					'post_author/display_name',
-					'thumb_id',
-					'thumb_title',
-				];
-
 				if ( strpos( $key, 'post_prev_' ) === false ) {
 					continue;
 				}
@@ -2396,7 +2532,6 @@ class Post_Logger extends Logger {
 
 				$key_for_new_val = "post_new_{$key_to_diff}";
 
-				// Skip some keys.
 				if ( in_array( $key_to_diff, $keys_to_skip, true ) ) {
 					continue;
 				}
@@ -2412,134 +2547,63 @@ class Post_Logger extends Logger {
 					continue;
 				}
 
-				// Different diffs for different keys.
-				if ( $key_to_diff === 'post_title' ) {
-					$has_diff_values = true;
-					$label           = __( 'Title', 'simple-history' );
-
-					$diff_table_output .= sprintf(
-						'<dt>%1$s</dt><dd>%2$s</dd>',
-						$this->label_for( $key_to_diff, $label, $context ),
-						helpers::text_diff( $post_old_value, $post_new_value )
-					);
-				} elseif ( $key_to_diff === 'post_content' ) {
-					// Skip if compact JSON diff exists — it's rendered separately below.
-					if ( isset( $context['post_content_diff'] ) ) {
-						continue;
-					}
-
-					$has_diff_values = true;
-					$label           = __( 'Content', 'simple-history' );
-					$key_text_diff   = helpers::text_diff( $post_old_value, $post_new_value );
-
-					if ( $key_text_diff ) {
-						$diff_table_output .= sprintf(
-							'<dt>%1$s</dt><dd>%2$s</dd>',
-							$this->label_for( $key_to_diff, $label, $context ),
-							$key_text_diff
-						);
-					}
-				} elseif ( $key_to_diff === 'post_status' ) {
-					$inline_group->add_item(
-						( new Event_Details_Item( null, __( 'Status', 'simple-history' ) ) )
-							->set_values( $post_new_value, $post_old_value )
-					);
-				} elseif ( $key_to_diff === 'post_date' ) {
-					$inline_group->add_item(
-						( new Event_Details_Item( null, __( 'Publish date', 'simple-history' ) ) )
-							->set_values( $post_new_value, $post_old_value )
-					);
-				} elseif ( $key_to_diff === 'post_name' ) {
-					$has_diff_values = true;
-					$label           = __( 'Permalink', 'simple-history' );
-
-					$diff_table_output .= sprintf(
-						'<dt>%1$s</dt>
-							<dd>%2$s</dd>',
-						$this->label_for( $key_to_diff, $label, $context ),
-						helpers::text_diff( $post_old_value, $post_new_value )
-					);
-				} elseif ( $key_to_diff === 'comment_status' ) {
-					$inline_group->add_item(
-						( new Event_Details_Item( null, __( 'Comment status', 'simple-history' ) ) )
-							->set_values( $post_new_value, $post_old_value )
-					);
-				} elseif ( $key_to_diff === 'post_author' ) {
-					// wp post edit screen uses display_name so we should use it too.
-					if (
-						isset( $context['post_prev_post_author/display_name'] ) &&
-						isset( $context['post_new_post_author/display_name'] )
-					) {
-						$prev_display = sprintf(
-							'%1$s (%2$s)',
-							$context['post_prev_post_author/display_name'],
-							$context['post_prev_post_author/user_email'] ?? ''
-						);
-						$new_display  = sprintf(
-							'%1$s (%2$s)',
-							$context['post_new_post_author/display_name'],
-							$context['post_new_post_author/user_email'] ?? ''
-						);
-
-						$inline_group->add_item(
-							( new Event_Details_Item( null, __( 'Author', 'simple-history' ) ) )
-								->set_values( $new_display, $prev_display )
-						);
-					}
-				} elseif ( $key_to_diff === 'page_template' ) {
-					// page template filename.
-					$prev_page_template = $context['post_prev_page_template'];
-					$new_page_template  = $context['post_new_page_template'];
-
-					// page template name, should exist, but I guess someone could have deleted a template
-					// and after that change the template for a post.
-					$prev_page_template_name = $context['post_prev_page_template_name'] ?? '';
-					$new_page_template_name  = $context['post_new_page_template_name'] ?? '';
-
-					// If prev or new template is "default" then use that as name.
-					if ( $prev_page_template === 'default' && ! $prev_page_template_name ) {
-						$prev_page_template_name = $prev_page_template;
-					} elseif ( $new_page_template === 'default' && ! $new_page_template_name ) {
-						$new_page_template_name = $new_page_template;
-					}
-
-					$prev_display = $prev_page_template_name
-						? sprintf( '%1$s (%2$s)', $prev_page_template_name, $prev_page_template )
-						: $prev_page_template;
-					$new_display  = $new_page_template_name
-						? sprintf( '%1$s (%2$s)', $new_page_template_name, $new_page_template )
-						: $new_page_template;
-
-					$inline_group->add_item(
-						( new Event_Details_Item( null, __( 'Template', 'simple-history' ) ) )
-							->set_values( $new_display, $prev_display )
-					);
-				} else {
-					$has_diff_values = true;
-
-					$diff_table_output .= $this->extra_diff_record(
-						$this->label_for( $key_to_diff, $this->get_human_label_for_diff_key( $key_to_diff ), $context ),
-						$post_old_value,
-						$post_new_value
-					);
+				// The compact JSON diff of the content is rendered below.
+				if ( $key_to_diff === 'post_content' && isset( $context['post_content_diff'] ) ) {
+					continue;
 				}
+
+				// Changes in whitespace only give an empty word diff.
+				if ( is_string( $post_old_value ) && is_string( $post_new_value ) && normalize_whitespace( $post_old_value ) === normalize_whitespace( $post_new_value ) ) {
+					continue;
+				}
+
+				$values = $this->get_diff_display_values( $key_to_diff, $post_old_value, $post_new_value, $context );
+
+				if ( $values === null ) {
+					continue;
+				}
+
+				$group = in_array( $key_to_diff, $inline_keys, true ) ? $inline_group : $diff_group;
+
+				$item = ( new Event_Details_Item(
+					[ $key_for_new_val, $key ],
+					$this->label_for( $key_to_diff, $this->get_human_label_for_diff_key( $key_to_diff ), $context )
+				) )->set_values( $values['new'], $values['prev'] );
+
+				// The container removes items where both values are empty(),
+				// which would hide a change like "0" to "". An item with its
+				// own formatter is kept.
+				if ( empty( $values['new'] ) && empty( $values['prev'] ) ) {
+					$item->set_formatter( $group === $diff_group ? new Event_Details_Item_Diff_Table_Row_Formatter() : new Event_Details_Item_Table_Row_Formatter() );
+				}
+
+				$group->add_item( $item );
 			}
 
-			// Render compact JSON diff for post_content if available.
+			// The compact JSON diff of the content has only the changed lines,
+			// not the whole texts: the GUI gets the side-by-side diff, and JSON
+			// gets the changed lines as a list of changes.
 			if ( isset( $context['post_content_diff'] ) ) {
 				$json_diff_html = Helpers::render_json_diff_to_html( $context['post_content_diff'] );
 
 				if ( $json_diff_html !== '' ) {
-					$has_diff_values    = true;
-					$diff_table_output .= sprintf(
-						'<dt>%1$s</dt><dd>%2$s</dd>',
-						esc_html( __( 'Content', 'simple-history' ) ),
-						$json_diff_html
+					$content_label = $this->label_for( 'post_content', $this->get_human_label_for_diff_key( 'post_content' ), $context );
+
+					$diff_group->add_item(
+						( new Event_Details_Item( null, $content_label ) )->set_formatter(
+							( new Event_Details_Item_RAW_Formatter() )
+								->set_html_output( sprintf( '<dt>%1$s</dt><dd>%2$s</dd>', esc_html( $content_label ), $json_diff_html ) )
+								->set_json_output(
+									[
+										'name'     => $content_label,
+										'slug_new' => 'post_content_diff',
+										'changes'  => Helpers::get_json_diff_changes( $context['post_content_diff'] ),
+									]
+								)
+						)
 					);
 				}
 			}
-
-			$rows_before_filter = substr_count( strtolower( $diff_table_output ), '<tr' );
 
 			/**
 			 * Modify the formatted diff output of a saved/modified post.
@@ -2556,6 +2620,11 @@ class Post_Logger extends Logger {
 			 * get_details_group_for_post_meta_and_terms()) so REST, CLI, and
 			 * abilities consumers get structured data for them instead of HTML.
 			 *
+			 * Since 5.36.0, the title, content, permalink and other word-diffed
+			 * fields, and the side-by-side diff of the content, are no longer
+			 * part of this string either. They are items in their own group for
+			 * the same reason. What is left is the rows that callbacks add.
+			 *
 			 * @param string $diff_table_output
 			 * @param array $context
 			 * @return string
@@ -2566,16 +2635,16 @@ class Post_Logger extends Logger {
 				$context
 			);
 
-			if ( $has_diff_values || $diff_table_output ) {
-				$legacy_rows_added = substr_count( strtolower( $diff_table_output ), '<tr' ) > $rows_before_filter;
+			if ( $diff_table_output !== '' ) {
+				// The string only has what callbacks added.
+				$legacy_rows_added = stripos( $diff_table_output, '<tr' ) !== false;
 
 				if ( $legacy_rows_added ) {
 					// Browsers drop <tr>/<td> tags inside a <dl>, so the rows a
 					// pre-5.33 callback appended would turn into loose text and
 					// shift every pair after them. Fall back to the table form,
-					// which the stylesheet lays out identically. Our own pairs
-					// translate with plain replacement: <dt>/<dd> never nest
-					// and never occur inside a value.
+					// which the stylesheet lays out identically. Pairs that other
+					// callbacks added translate with plain replacement.
 					$diff_table_output = str_replace(
 						[ '<dt>', '</dt>', '<dd>', '</dd>' ],
 						[ '<tr><td>', '</td>', '<td>', '</td></tr>' ],
@@ -2619,6 +2688,10 @@ class Post_Logger extends Logger {
 
 			if ( ! empty( $inline_group->items ) ) {
 				$groups[] = $inline_group;
+			}
+
+			if ( ! empty( $diff_group->items ) ) {
+				$groups[] = $diff_group;
 			}
 
 			if ( $diff_table_output !== '' ) {
@@ -2799,9 +2872,8 @@ class Post_Logger extends Logger {
 	/**
 	 * Get a human readable label for a diffed post field.
 	 *
-	 * Fields with their own branch in the diff loop get their label there. This
-	 * covers the rest, so a row does not show the raw database column name, for
-	 * example "post_excerpt" instead of "Excerpt".
+	 * So a row does not show the raw database column name, for example
+	 * "post_excerpt" instead of "Excerpt".
 	 *
 	 * Unknown keys, like the ones added through the
 	 * `simple_history/post_logger/keys_to_diff` filter, keep the key as label.
@@ -2811,13 +2883,71 @@ class Post_Logger extends Logger {
 	 */
 	protected function get_human_label_for_diff_key( $key ) {
 		$labels = [
-			'post_excerpt' => __( 'Excerpt', 'simple-history' ),
-			'menu_order'   => __( 'Menu order', 'simple-history' ),
-			'ping_status'  => __( 'Ping status', 'simple-history' ),
-			'post_parent'  => __( 'Parent', 'simple-history' ),
+			'post_title'     => __( 'Title', 'simple-history' ),
+			'post_content'   => __( 'Content', 'simple-history' ),
+			'post_name'      => __( 'Permalink', 'simple-history' ),
+			'post_status'    => __( 'Status', 'simple-history' ),
+			'post_date'      => __( 'Publish date', 'simple-history' ),
+			'comment_status' => __( 'Comment status', 'simple-history' ),
+			'post_author'    => __( 'Author', 'simple-history' ),
+			'page_template'  => __( 'Template', 'simple-history' ),
+			'post_excerpt'   => __( 'Excerpt', 'simple-history' ),
+			'menu_order'     => __( 'Menu order', 'simple-history' ),
+			'ping_status'    => __( 'Ping status', 'simple-history' ),
+			'post_parent'    => __( 'Parent', 'simple-history' ),
 		];
 
 		return $labels[ $key ] ?? $key;
+	}
+
+	/**
+	 * Get the new and previous value of a diffed post field as they are shown.
+	 *
+	 * Most fields show the stored value. The author is shown as display name
+	 * and email, and the template as name and file.
+	 *
+	 * @param string $key       Key that is diffed, without the "post_prev_" prefix.
+	 * @param string $old_value Stored previous value.
+	 * @param string $new_value Stored new value.
+	 * @param array  $context   Event context.
+	 * @return array{new: string, prev: string}|null Values to show, or null to leave the field out.
+	 */
+	protected function get_diff_display_values( $key, $old_value, $new_value, $context ) {
+		if ( $key === 'post_author' ) {
+			// The post edit screen shows the display name, so we do too.
+			if ( ! isset( $context['post_prev_post_author/display_name'], $context['post_new_post_author/display_name'] ) ) {
+				return null;
+			}
+
+			return [
+				'new'  => sprintf( '%1$s (%2$s)', $context['post_new_post_author/display_name'], $context['post_new_post_author/user_email'] ?? '' ),
+				'prev' => sprintf( '%1$s (%2$s)', $context['post_prev_post_author/display_name'], $context['post_prev_post_author/user_email'] ?? '' ),
+			];
+		}
+
+		if ( $key === 'page_template' ) {
+			// The template name should exist, but a template can be deleted
+			// before the template of a post is changed.
+			$prev_name = $context['post_prev_page_template_name'] ?? '';
+			$new_name  = $context['post_new_page_template_name'] ?? '';
+
+			// Use "default" as the name of the default template.
+			if ( $old_value === 'default' && ! $prev_name ) {
+				$prev_name = $old_value;
+			} elseif ( $new_value === 'default' && ! $new_name ) {
+				$new_name = $new_value;
+			}
+
+			return [
+				'new'  => $new_name ? sprintf( '%1$s (%2$s)', $new_name, $new_value ) : $new_value,
+				'prev' => $prev_name ? sprintf( '%1$s (%2$s)', $prev_name, $old_value ) : $old_value,
+			];
+		}
+
+		return [
+			'new'  => $new_value,
+			'prev' => $old_value,
+		];
 	}
 
 	/**
@@ -2843,12 +2973,19 @@ class Post_Logger extends Logger {
 	/**
 	 * Get extra diff record.
 	 *
+	 * Not used by the logger since 5.36.0, where these fields became keyed
+	 * event details items, so overriding it has no effect. Kept for code
+	 * that calls it.
+	 *
+	 * @deprecated 5.36.0
 	 * @param string $key Key.
 	 * @param string $old_value Old value.
 	 * @param string $new_value New value.
 	 * @return string
 	 */
 	public function extra_diff_record( $key, $old_value, $new_value ) {
+		_deprecated_function( __METHOD__, '5.36.0' );
+
 		return sprintf( '<dt>%1$s</dt><dd>%2$s</dd>', $key, helpers::text_diff( $old_value, $new_value ) );
 	}
 

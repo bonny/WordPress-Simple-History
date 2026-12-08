@@ -13,17 +13,18 @@ Add entries to the Simple History plugin's `readme.txt` changelog.
 1. Ask user for the change description (if not provided)
 2. Determine category: Added, Changed, Fixed, Deprecated, Removed, Security
 3. Add entry under `## Changelog` → `### Unreleased`
-4. Confirm with user
+4. If the entry names a feature not yet linked in this release, link it (see "Link features the first time they appear")
+5. Confirm with user
 
 ## Format
 
 ```
--   Fixed post creation via Gutenberg autosave not being logged. [#599](https://github.com/bonny/WordPress-Simple-History/issues/599)
+-   Fixed post creation via Gutenberg autosave not being logged.
 ```
 
 -   Start with `-   ` (hyphen + 3 spaces)
 -   Do NOT repeat the category verb — the heading already says Added/Changed/Fixed, so don't start entries with "Added...", "Fixed...", etc.
--   Link GitHub issue/PR if available
+-   Don't link issues: they are tracked privately in Obsidian, not on GitHub
 -   End with period
 
 ## Writing Guidelines
@@ -53,7 +54,7 @@ The model is the [Claude Code changelog](https://github.com/anthropics/claude-co
 -   Lead with the user-visible change. Stop there.
 -   Drop "Previously…" contrast clauses. "Now logged" already implies it wasn't before — don't narrate the old behavior.
 -   Cut inline examples, slug lists, and scope caveats (which events it does/doesn't fire on, edge cases, redaction rules, "existing installs unchanged"). A short location hint in parentheses is fine ("Tools → Export Personal Data"); a full enumeration is not.
--   Push the detail to the release post. Anything a curious user might want but most won't read belongs behind the "[Read more…]" link, not in the bullet.
+-   Push the detail to the release post. Anything a curious user might want but most won't read belongs behind the release post link, not in the bullet.
 -   Don't duplicate commit messages — curate and translate them into user-facing language.
 -   Group related small changes into a single entry rather than listing each separately.
 -   Omit internal refactors, code cleanup, and dev tooling changes unless they affect users.
@@ -158,6 +159,66 @@ The Unreleased section starts with a one-line blockquote that explains what the 
 ❌ History column…                                                          (missing Experimental label)
 ```
 
+## Short names on the main Added entries
+
+Start the one to three most important **Added** entries of a release with a short bold name for the feature, a few words at most:
+
+```
+-   **Table view** for the event log. Sort and filter your events, save views and export them.
+-   **Splunk forwarding**: send events to the Splunk HTTP Event Collector.
+```
+
+The "What's new" card shown to lapsed Premium customers (issue 15) uses these names as its bullet labels, and only entries with a bold name count as highlights. Leave small additions and `Experimental —` entries without one. The bold renders fine on wordpress.org.
+
+## Link features the first time they appear
+
+Many readers only see the latest release, often in WordPress's "View version details" popup during an update. When an entry names a feature that has its own page on simple-history.com (Premium, weekly email, table view, log forwarding, …), link the first mention of it in that release so curious readers can find out more. This is for readers, not SEO: wordpress.org makes readme links `nofollow`.
+
+-   Link once per release: the first mention in that version's section, not again in later entries.
+-   Link to the page about the feature (`/features/…`, `/support/…`), not the pricing page. Use `/add-ons/premium/` only when the entry is about Premium in general.
+-   Only link pages that really cover the feature. Check the URL resolves (`curl -sIL`) and use the final URL after redirects.
+-   One or two links per release. More starts to read like an ad, and wordpress.org reviewers dislike promotional readmes.
+-   No links in Security or `Experimental —` entries. Experimental entries stay low-key, and most sites never see the feature.
+-   Never link inside a bold feature name. `Changelog_Parser` reads a bold name only if it is plain text of at most 60 characters, so `**[Table view](…)**` drops the feature from the lapsed card's highlights. Link a later word in the entry instead.
+-   Add UTM parameters so clicks show up in GA4:
+
+```
+?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_changelog_<feature>
+```
+
+```
+-   The one-click [weekly email](https://simple-history.com/features/weekly-email-report/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_changelog_weekly_email) offer and its confirmation now name everyone who will get the email.
+```
+
+These links don't affect the "What's new" box, which takes the first simple-history.com link whose slug ends in `-released` as the release post (see below). So never link a feature or support page whose URL ends in `-released`.
+
+## Release summary paragraph
+
+Each versioned section opens with a short summary paragraph, then the release post link on its own line (see "Release post link" below). It is read on wordpress.org and in WordPress's "View version details" popup, by someone deciding whether to update.
+
+-   Open with a concrete statement of the main change: "Two-factor logins are logged when the code is accepted." Not a question ("Too many events…?") and not "This release is about…".
+-   One to three sentences. Leave out fixes ("and some minor fixes here and there") and requirements ("Requires Simple History 5.34.0"); the sections below cover them.
+-   Plain text: no emoji, no italics or bold.
+-   Premium versions get a summary too.
+
+```
+### 5.35.0 (October 2026)
+
+Two-factor logins are logged when the code is accepted, and only administrators see IP addresses. Also new: suggested privacy policy text and simpler weekly email settings.
+[Screenshots and details in the release post](https://simple-history.com/2026/simple-history-5-35-0-released/)
+```
+
+## Release post link
+
+The plugin's "What's new" box (issue 15) finds the release post by its URL, not by the link text: the first `simple-history.com` link in the version's section whose slug ends in `-released`. Slugs are fixed: `simple-history-X-Y-Z-released` for core and `premium-X-Y-Z-released` for Premium. Links to feature pages in the summary are ignored.
+
+So the link text is free. Don't fall back to "Read more" every time; pick what fits the release and vary it between versions. When drafting, suggest two or three options to Pär:
+
+-   `[Screenshots and details in the release post](…)`: the default, says why to click.
+-   `[What's new in 5.36.0](…)`: short, for a small release.
+-   `[See the table view in action](…)`: names the headline feature, for a release built around one thing.
+-   `[Release post for 5.36.0](…)`: plain, when nothing else fits.
+
 ## Unreleased Section
 
 Always maintain an `### Unreleased` section at the top of the changelog. This lets users see what's coming and makes it easy to promote entries into a versioned release.
@@ -166,7 +227,7 @@ When releasing, move Unreleased entries into a new versioned section with the re
 
 ## Release: the "What's new" update notice
 
-At release time, besides the changelog, add the **in-plugin "Highlights in this version"** notice that users see when they update. It's separate from `readme.txt`:
+Optional, for feature releases only (see the `release` skill, step 4): add the **in-plugin "Highlights in this version"** notice that users see when they update. Small releases skip it. It's separate from `readme.txt`:
 
 -   File: `inc/services/class-simple-history-updates.php`
 -   Register `add_filter( 'simple_history/pluginlogger/plugin_updated_details/simple-history/X.Y.Z', [ $this, 'on_plugin_updated_details_X_Y_Z' ] );` in `loaded()`

@@ -33,6 +33,12 @@ The verb is supplied by the **icon** + link styling. The label encodes the desti
 
 **Self-describing in REST.** Action links also appear in REST JSON. The bare-noun label + the structured `action` field (`"view"`, `"edit"`) is enough — consumers that want a verbose string concatenate them. Don't smuggle the verb into the label to compensate.
 
+## How Many Links
+
+Zero to three per event; four is the most (post events: Edit, View or Preview, Revisions, All posts). Add only links someone scanning the log would follow. Too many links drown the message (issue 303, "Action links too dominant").
+
+**No links is a fine answer.** Every event does not need a link. Before adding one, name the question it answers for someone reading this event ("who does this change affect?", "what does the post look like now?"). If you can't, leave it out. Role events (5.38.0, 2026-12-06) are the example: they had "Users with this role" and "All users" on every event. Now only capability changes and role creation keep "Users with this role", because that answers who is affected. Renames and deleted roles get no link, and "All users" went everywhere, because it was the same page from every event.
+
 ## Overview / Destination Links
 
 In addition to per-item links (Edit/View/Preview the specific thing this event is about), consider adding a **second link that points to the admin list for that item type**. Examples:
@@ -45,11 +51,13 @@ In addition to per-item links (Edit/View/Preview the specific thing this event i
 | Media           | All media                           | `upload.php`                |
 | Comments        | All comments                        | `edit-comments.php`         |
 
+Only add one when the list is the natural next stop for *this* item (a post's post type list, the plugins screen after a plugin event). A generic list that is the same from every event of a logger, and unrelated to what changed, is noise: role events dropped "All users" for that reason.
+
 **Why include them:**
 
 -   **Admin shortcut.** From an event card the user often wants to "go act on the related thing" — the overview link saves the trip through the left nav.
 -   **REST / CLI / agent consumers.** Action links also appear in the REST response. Consumers outside wp-admin (CLI, dashboards, AI agents) can't fall back on the admin menu at all; the overview link is the only navigable hand-off into wp-admin they get.
--   **Delete events.** When the item no longer exists, the per-item link is dead. Always include the overview link on delete events — it's the only useful destination. (Post and Media loggers do this: even when the per-post/per-attachment block is suppressed for `post_deleted` / `attachment_deleted`, the overview link still renders.)
+-   **Delete events.** When the item no longer exists, the per-item link is dead. Include the overview link on delete events when the list still says something about the deleted item — it's the only useful destination. (Posts and media: yes. A deleted role: no, the users list says nothing about it.) (Post and Media loggers do this: even when the per-post/per-attachment block is suppressed for `post_deleted` / `attachment_deleted`, the overview link still renders.)
 
 **Label pattern: `All <plural>`** — bare noun per the Label Wording rule. For post types use the registered plural label (e.g. `strtolower( $post_type_obj->labels->name )`) so custom post types render correctly. Cap-check against the destination's required capability (`list_users`, `activate_plugins`, `$post_type_obj->cap->edit_posts`, `upload_files`, etc.), not the logger's general capability.
 
@@ -57,7 +65,7 @@ In addition to per-item links (Edit/View/Preview the specific thing this event i
 
 ## Action Types
 
-Use only these five types. Do not invent new ones unless truly necessary.
+There are five types, the keys of `ACTION_ICONS` in `src/components/EventActionLinks.jsx`. Loggers return the first four; `details` is added for you. Do not invent new ones unless truly necessary.
 
 | Action      | Icon             | When to use                                                                         |
 | ----------- | ---------------- | ----------------------------------------------------------------------------------- |
@@ -110,7 +118,7 @@ Each link must have all three keys:
 
 -   **`url`** — Full URL (use `admin_url()`, `get_edit_post_link()`, etc.)
 -   **`label`** — Translated, human-readable text
--   **`action`** — One of: `view`, `edit`, `preview`, `revisions`
+-   **`action`** — One of: `view`, `edit`, `preview`, `revisions` (never `details`, see above)
 
 ### Multiple Links
 
@@ -142,23 +150,7 @@ return $action_links;
 
 ### No Links in the Message Body When Action Links Cover the Destination
 
-Action links are the canonical "what can I do?" affordance. The message body's job is "what happened?" — a declarative sentence. Putting an `<a>` inside the message (e.g. wrapping `{post_title}` in the template) re-introduces the visual hierarchy collapse action links were designed to eliminate: the linked title reads as a CTA mid-sentence and competes with the action row below.
-
-**Rule:** Inline links inside message templates are permitted **only when they point somewhere the action row cannot reach**. If `get_action_links()` already returns a link to that destination (Edit, View, Revisions, the overview page, …), the message text must be plain.
-
-**Examples:**
-
-| Message template                                                           | OK?                                                                          |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `Updated page "<a href='…'>{post_title}</a>"` with Edit/View in action row | ❌ duplicates the Edit link — drop the `<a>`, keep just `"{post_title}"`     |
-| `Updated page "{post_title}"`                                              | ✅ plain title, action row handles navigation                                |
-| `Mentioned {external_url}` where no action link points there               | ✅ legitimate — the action row can't represent arbitrary external references |
-
-**Deleted-item events stay plain too.** When the per-item link would be dead (post trashed, plugin uninstalled), a plain title beats a broken link. The overview action link (`All pages`, `All plugins`) is the right hand-off.
-
-**A11y:** screen reader users navigating by link list hear fewer, clearer labels — "Edit page" beats an ambiguous quoted title followed by "Edit page".
-
-This is not an urgent migration. Apply opportunistically when touching a logger for other reasons. See the **logger-messages** skill for the corresponding guidance on the message side.
+The message says what happened; the action row says what you can do. If `get_action_links()` already links to a destination (Edit, View, Revisions, the overview page), the message template must not link there too: `Updated page "{post_title}"`, not `Updated page "<a href='…'>{post_title}</a>"`. An inline link is fine only for a destination the action row can't express, such as an arbitrary external reference. Deleted items stay plain; the overview link is the hand-off. Screen reader users navigating by link list also get fewer, clearer labels. Not an urgent migration; apply when touching a logger. The **logger-messages** skill has the message side.
 
 ### Migrating from Inline Links
 
@@ -175,7 +167,7 @@ When migrating, **apply the Label Wording rule** — don't carry "View X" labels
 
 ### Constraints
 
--   `get_action_links()` runs on **every event** in the REST response — it is not gated behind the experimental-features flag (reactions are; action links are not). Keep the body cheap: short-circuit when no link could possibly apply, prefer cap checks before DB-touching helpers like `get_post()`.
+-   `get_action_links()` and `event_has_more_details()` run for **every event** in the REST response; action links are not behind the experimental-features flag. Keep them cheap: check generic capabilities first (`list_users`, `activate_plugins`), build per-object links from `$row->context`, and do at most one object lookup per row. `current_user_can( 'edit_post', $id )` loads the post too, so it counts as that lookup. Skip the lookup when the object is gone (the post logger skips `get_post()` for `post_deleted`).
 -   The same action type may appear more than once per event when it points to genuinely different destinations (e.g. two `view` links — one to a local admin page, one to an external reference page). React keys are scoped by `url`, not by action.
 
 ## Architecture
@@ -201,7 +193,7 @@ REST Controller (prepare_item_for_response)
 
 ### Adding a New Action Type (Rare)
 
-Only if the four standard types truly don't fit:
+Only if the existing types truly don't fit:
 
 1. Add SVG to `css/icons/` (Material Symbols, 48px, FILL0, wght400)
 2. Add CSS mask rule in `css/styles.css` under the action links section

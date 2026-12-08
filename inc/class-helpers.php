@@ -4,6 +4,7 @@ namespace Simple_History;
 
 use Simple_History\Simple_History;
 use Simple_History\Services\Setup_Settings_Page;
+use Simple_History\Services\Stealth_Mode;
 use Simple_History\Date_Helper;
 
 /**
@@ -280,6 +281,10 @@ class Helpers {
 		// http://blackbe.lt/advanced-method-to-obtain-the-client-ip-in-php/.
 		$ip_keys = self::get_ip_number_header_names();
 
+		// Headers are sent by the client, so cap how many addresses we store.
+		// Without a cap one request with a long header could write thousands of context rows.
+		$max_ips_per_header = 5;
+
 		foreach ( $ip_keys as $key ) {
 			if ( ! array_key_exists( $key, $_SERVER ) ) {
 				continue;
@@ -287,17 +292,28 @@ class Helpers {
 
 			// Loop through all IPs.
 			$ip_loop_num = 0;
+			$stored_ips  = [];
+
 			foreach ( explode( ',', sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) ) ) as $ip ) {
+				if ( count( $stored_ips ) >= $max_ips_per_header ) {
+					break;
+				}
+
 				// trim for safety measures.
 				$ip = trim( $ip );
 
 				// attempt to validate IP.
 				if ( self::is_valid_public_ip( $ip ) ) {
-					// valid, add to context, with loop index appended so we can store many IPs.
-					$key_prefix = self::get_ip_address_context_key_prefix( $key );
-					$ip         = self::privacy_anonymize_ip( $ip );
+					$ip = self::privacy_anonymize_ip( $ip );
 
-					$context[ $key_prefix . $ip_loop_num ] = $ip;
+					// Skip addresses already stored for this header.
+					if ( ! in_array( $ip, $stored_ips, true ) ) {
+						// valid, add to context, with loop index appended so we can store many IPs.
+						$key_prefix = self::get_ip_address_context_key_prefix( $key );
+
+						$context[ $key_prefix . $ip_loop_num ] = $ip;
+						$stored_ips[]                          = $ip;
+					}
 				}
 
 				++$ip_loop_num;
@@ -333,8 +349,12 @@ class Helpers {
 			return null;
 		}
 
-		return self::mask_sensitive_query_string(
-			esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) )
+		// The header is sent by the client, so cap its length like other request values.
+		return self::truncate_request_value(
+			self::mask_sensitive_query_string(
+				esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) )
+			),
+			1000
 		);
 	}
 
@@ -389,6 +409,46 @@ class Helpers {
 	}
 
 	/**
+	 * Shorten a value that comes from the request, such as a username typed
+	 * into the login form or the user agent header.
+	 *
+	 * These values are stored in full in a longtext column, so without a limit
+	 * one unauthenticated request could write a value as large as the request.
+	 *
+	 * @since 5.36.0
+	 *
+	 * @param string $value      Value to shorten.
+	 * @param int    $max_length Max number of characters to keep.
+	 * @return string Value with at most $max_length characters.
+	 */
+	public static function truncate_request_value( $value, $max_length = 255 ) {
+		$value = (string) $value;
+
+		// PCRE does not allow a repeat count above 65535.
+		$max_length = min( 65535, max( 0, (int) $max_length ) );
+
+		// Cut on a character boundary. PCRE's u flag works without mbstring.
+		if ( preg_match( '/^.{0,' . $max_length . '}/us', $value, $matches ) ) {
+			return $matches[0];
+		}
+
+		// Not valid UTF-8, so cut on a byte boundary instead.
+		return substr( $value, 0, $max_length );
+	}
+
+	/**
+	 * Get the user agent of the current request, shortened to a sane length.
+	 *
+	 * @since 5.36.0
+	 *
+	 * @return string User agent, or an empty string if the request has none.
+	 */
+	public static function get_request_user_agent() {
+		// phpcs:ignore WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__HTTP_USER_AGENT__ -- User agent logging important for security (brute force detection). Accept VIP caching limitation.
+		return self::truncate_request_value( sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ) );
+	}
+
+	/**
 	 * Returns the context key prefixes that hold an IP address for an event.
 	 *
 	 * A context key holds an IP address if it equals one of these or begins with
@@ -416,6 +476,54 @@ class Helpers {
 		}
 
 		return $prefixes;
+	}
+
+	/**
+	 * Returns the exact context keys gated by the view IP address capability,
+	 * on top of the prefixes from get_ip_address_context_key_prefixes().
+	 *
+	 * The commenter IP address the comments logger stores, the address the
+	 * Limit Login Attempts logger stores, and the WP-CLI server usernames and
+	 * SSH client IP. Both the output gate and the search exclusions read this
+	 * list, so a key added here is hidden and unsearchable.
+	 *
+	 * @since 5.35.0
+	 * @since 5.36.0 Added "ip", used by the Limit Login Attempts logger.
+	 *
+	 * @return array<string> Context keys.
+	 */
+	public static function get_ip_address_context_keys() {
+		return array_merge(
+			array( 'comment_author_IP', 'ip' ),
+			Services\CLI_Origin_Detector::SENSITIVE_CONTEXT_KEYS
+		);
+	}
+
+	/**
+	 * Whether a context key is gated by the view IP address capability.
+	 *
+	 * True for the keys from get_ip_address_context_keys() and
+	 * get_ip_address_context_key_prefixes(). The WP-CLI server usernames are
+	 * there because valid SSH login names are reconnaissance data of the same
+	 * kind as the addresses admins connect from.
+	 *
+	 * @since 5.35.0
+	 *
+	 * @param string $key Context key.
+	 * @return bool
+	 */
+	public static function is_ip_address_context_key( $key ) {
+		if ( in_array( $key, self::get_ip_address_context_keys(), true ) ) {
+			return true;
+		}
+
+		foreach ( self::get_ip_address_context_key_prefixes() as $prefix ) {
+			if ( str_starts_with( $key, $prefix ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -1507,6 +1615,25 @@ class Helpers {
 	}
 
 	/**
+	 * Whether the current user may view the history.
+	 *
+	 * Checks the view history capability and Stealth Mode. Use this instead of
+	 * current_user_can( get_view_history_capability() ) wherever history or a
+	 * link to it is shown, so Stealth Mode hides it too.
+	 *
+	 * @since 5.36.0
+	 * @return bool
+	 */
+	public static function current_user_can_view_history() {
+		// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Capability is filterable, defaults to 'edit_pages'.
+		if ( ! current_user_can( self::get_view_history_capability() ) ) {
+			return false;
+		}
+
+		return Stealth_Mode::is_gui_visible_to_user();
+	}
+
+	/**
 	 * Whether the current user may look up another user's identifying details.
 	 *
 	 * Scoped to lookups that answer an arbitrary user id — the user card. That
@@ -1534,6 +1661,102 @@ class Helpers {
 		 * @param bool $can_view Defaults to current_user_can( 'list_users' ).
 		 */
 		return apply_filters( 'simple_history/user_can_view_user_pii', current_user_can( 'list_users' ) );
+	}
+
+	/**
+	 * Return the capability required to see IP addresses in the log.
+	 *
+	 * Reading the log only takes get_view_history_capability(), which is
+	 * "edit_pages" — an Editor, and on multi-author sites often a freelancer or
+	 * contractor. IP addresses are personal data that a content role rarely
+	 * needs, so they get a capability of their own.
+	 *
+	 * Not to be confused with the 'simple_history/row_header_output/display_ip_address'
+	 * filter. That one decides whether an IP is interesting for a kind of event;
+	 * this one decides whether the reader may see it at all.
+	 *
+	 * @since 5.35.0
+	 * @return string Capability. Default "manage_options".
+	 */
+	public static function get_view_ip_address_capability() {
+		/**
+		 * Filters the capability required to see IP addresses in the log.
+		 *
+		 * @example Let Editors see IP addresses again.
+		 *
+		 * ```php
+		 * add_filter(
+		 *     'simple_history/view_ip_address_capability',
+		 *     function () {
+		 *         return 'edit_pages';
+		 *     }
+		 * );
+		 * ```
+		 *
+		 * @since 5.35.0
+		 *
+		 * @param string $capability Capability. Default "manage_options".
+		 */
+		return apply_filters( 'simple_history/view_ip_address_capability', 'manage_options' );
+	}
+
+	/**
+	 * Whether the current user may see IP addresses in the log.
+	 *
+	 * WP-CLI always may: anyone who can run commands on the server can read the
+	 * database directly, and the CLI commands already bypass the logger read
+	 * capabilities for the same reason.
+	 *
+	 * @since 5.35.0
+	 * @return bool
+	 */
+	public static function current_user_can_view_ip_addresses() {
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Dynamic capability from Helpers::get_view_ip_address_capability(), filterable.
+		$can_view = current_user_can( self::get_view_ip_address_capability() );
+
+		/**
+		 * Filter whether the current request may see IP addresses.
+		 *
+		 * For requests that are authorized some other way than a logged in
+		 * user, like the RSS feed with a valid secret.
+		 *
+		 * @since 5.35.0
+		 *
+		 * @param bool $can_view Whether the current user has the capability.
+		 */
+		return (bool) apply_filters( 'simple_history/current_user_can_view_ip_addresses', $can_view );
+	}
+
+	/**
+	 * Remove IP addresses from an event context unless the current user may see them.
+	 *
+	 * The one place every output path goes through — REST, the row header,
+	 * export — so the next output path inherits the gate instead of having to
+	 * remember it. See is_ip_address_context_key() for the keys removed.
+	 *
+	 * @since 5.35.0
+	 *
+	 * @param array<string,mixed> $context Event context.
+	 * @return array<string,mixed> Context, without IP address keys if the user may not see them.
+	 */
+	public static function filter_ip_addresses_for_current_user( $context ) {
+		if ( ! is_array( $context ) || self::current_user_can_view_ip_addresses() ) {
+			return $context;
+		}
+
+		foreach ( array_keys( $context ) as $key ) {
+			if ( ! self::is_ip_address_context_key( (string) $key ) ) {
+				continue;
+			}
+
+			unset( $context[ $key ] );
+		}
+
+		return $context;
 	}
 
 	/**
@@ -1976,6 +2199,89 @@ class Helpers {
 		} catch ( \Exception $e ) {
 			return '';
 		}
+	}
+
+	/**
+	 * Get the changed parts of a stored JSON diff (from jfcherng/php-diff JsonHtml renderer).
+	 *
+	 * The diff only has the changed lines, not the whole texts, so this is
+	 * what can be said about the change as data: one entry per run of changed
+	 * lines, or per line when as many lines replace them, with the old and new
+	 * lines as plain text. Unchanged context lines are left out. An added run
+	 * has no prev_value, a removed run no new_value.
+	 *
+	 * There is no line number: the diff is made from the texts with blank
+	 * lines removed (normalize_whitespace()), so its offsets don't match the
+	 * lines of the post.
+	 *
+	 * @param string $json_diff_string JSON-encoded diff array.
+	 *
+	 * @return array<int, array{prev_value?: string, new_value?: string}>
+	 */
+	public static function get_json_diff_changes( $json_diff_string ) {
+		$hunks = json_decode( (string) $json_diff_string, true );
+
+		if ( ! is_array( $hunks ) ) {
+			return [];
+		}
+
+		// The renderer marks changed words with <ins>/<del> and escapes the text itself,
+		// so tags are markup and entities are text.
+		$to_text = function ( $lines ) {
+			if ( ! is_array( $lines ) || $lines === [] ) {
+				return '';
+			}
+
+			$text = implode( "\n", array_map( 'strval', $lines ) );
+
+			return html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		};
+
+		$changes = [];
+
+		foreach ( $hunks as $hunk ) {
+			if ( ! is_array( $hunk ) ) {
+				continue;
+			}
+
+			foreach ( $hunk as $block ) {
+				if ( ! is_array( $block ) || ( $block['tag'] ?? 'eq' ) === 'eq' ) {
+					continue;
+				}
+
+				$old_lines = is_array( $block['old']['lines'] ?? null ) ? array_values( $block['old']['lines'] ) : [];
+				$new_lines = is_array( $block['new']['lines'] ?? null ) ? array_values( $block['new']['lines'] ) : [];
+
+				// As many new lines as old: line by line, so each old line
+				// is shown next to the line that replaced it.
+				$pairs = count( $old_lines ) === count( $new_lines )
+					? array_map( null, array_chunk( $old_lines, 1 ), array_chunk( $new_lines, 1 ) )
+					: [ [ $old_lines, $new_lines ] ];
+
+				foreach ( $pairs as list( $old_part, $new_part ) ) {
+					$prev = $to_text( $old_part );
+					$new  = $to_text( $new_part );
+
+					if ( $prev === '' && $new === '' ) {
+						continue;
+					}
+
+					$change = [];
+
+					if ( $prev !== '' ) {
+						$change['prev_value'] = $prev;
+					}
+
+					if ( $new !== '' ) {
+						$change['new_value'] = $new;
+					}
+
+					$changes[] = $change;
+				}
+			}
+		}
+
+		return $changes;
 	}
 
 	/**
@@ -3031,7 +3337,11 @@ class Helpers {
 	 *     @type string       $search     Search text to filter containing words.
 	 *     @type array        $loglevels  Array of log level filters.
 	 *     @type array        $messages   Array of message type filters.
-	 *     @type array        $initiators Array of initiator filters.
+	 *     @type array        $initiators Array of initiator objects, each with all three keys
+	 *                                     'value' (label), 'initiator_key' (slug such as
+	 *                                     'wp_cli') and 'search_options' (array with the label).
+	 *                                     The events page drops the whole filter if any
+	 *                                     object lacks 'value' or 'search_options'.
 	 *     @type string       $context    Context filter string.
 	 * }
 	 * @return string The filtered events log URL (must be escaped with esc_url() before output).
@@ -3094,14 +3404,16 @@ class Helpers {
 			$query_args['date'] = $args['date'];
 		}
 
+		// Parameter names and formats below must match what the events page
+		// reads in src/components/EventsGui.jsx (issue 388).
 		// Handle search filter.
 		if ( ! empty( $args['search'] ) ) {
-			$query_args['search'] = $args['search'];
+			$query_args['q'] = $args['search'];
 		}
 
-		// Handle log levels filter.
+		// Handle log levels filter. Comma-separated, like "info,warning".
 		if ( ! empty( $args['loglevels'] ) && is_array( $args['loglevels'] ) ) {
-			$query_args['loglevels'] = wp_json_encode( $args['loglevels'] );
+			$query_args['levels'] = implode( ',', $args['loglevels'] );
 		}
 
 		// Handle message types filter.
@@ -3109,9 +3421,9 @@ class Helpers {
 			$query_args['messages'] = wp_json_encode( $args['messages'] );
 		}
 
-		// Handle initiators filter.
+		// Handle initiators filter. Same object shape as exclude_initiators.
 		if ( ! empty( $args['initiators'] ) && is_array( $args['initiators'] ) ) {
-			$query_args['initiators'] = wp_json_encode( $args['initiators'] );
+			$query_args['initiator'] = wp_json_encode( $args['initiators'] );
 		}
 
 		// Handle context filter.
@@ -3125,11 +3437,11 @@ class Helpers {
 		}
 
 		if ( ! empty( $args['exclude_loglevels'] ) && is_array( $args['exclude_loglevels'] ) ) {
-			$query_args['exclude-levels'] = wp_json_encode( $args['exclude_loglevels'] );
+			$query_args['exclude-levels'] = implode( ',', $args['exclude_loglevels'] );
 		}
 
 		if ( ! empty( $args['exclude_loggers'] ) && is_array( $args['exclude_loggers'] ) ) {
-			$query_args['exclude-loggers'] = wp_json_encode( $args['exclude_loggers'] );
+			$query_args['exclude-loggers'] = implode( ',', $args['exclude_loggers'] );
 		}
 
 		if ( ! empty( $args['exclude_messages'] ) && is_array( $args['exclude_messages'] ) ) {
@@ -3227,10 +3539,13 @@ class Helpers {
 	 * and truncates to a reasonable length. Useful for cleaning up
 	 * error messages that may contain HTML (like WordPress database errors).
 	 *
+	 * Tags are stripped before entities are decoded, so the result can contain
+	 * "<" and other markup characters. Escape it before putting it in HTML.
+	 *
 	 * @since 5.6.0
 	 * @param string $message    The raw error message.
 	 * @param int    $max_length Maximum length before truncation. Default 500.
-	 * @return string The sanitized error message.
+	 * @return string The sanitized error message, as plain text that is not safe for HTML output.
 	 */
 	public static function sanitize_error_message( $message, $max_length = 500 ) {
 		// Strip HTML tags.
@@ -3254,6 +3569,17 @@ class Helpers {
 	}
 
 	/**
+	 * Most roles of one user that are stored with an event.
+	 *
+	 * The first role goes in `_user_role`, the rest in `_user_role_2`,
+	 * `_user_role_3` and so on. Users rarely have more than two or three
+	 * (a site role plus a bbPress forum role, or a GiveWP subscriber role).
+	 *
+	 * @since 5.37.0
+	 */
+	const MAX_STORED_USER_ROLES = 10;
+
+	/**
 	 * Get the primary role of a user.
 	 *
 	 * WordPress allows multiple roles per user. This function returns
@@ -3264,6 +3590,22 @@ class Helpers {
 	 * @return string The primary role slug, or empty string if no valid role found.
 	 */
 	public static function get_user_primary_role( $user = null ) {
+		$roles = self::get_user_valid_roles( $user );
+
+		return $roles[0] ?? '';
+	}
+
+	/**
+	 * Get all registered roles of a user, in the order WordPress has them.
+	 *
+	 * That order is the order the roles were added to the user, so the first
+	 * one is the role the user got first, usually their site role.
+	 *
+	 * @since 5.37.0
+	 * @param int|\WP_User|null $user User ID, WP_User object, or null for current user.
+	 * @return array<int,string> Role slugs, exactly as WordPress stores them.
+	 */
+	public static function get_user_valid_roles( $user = null ) {
 		if ( $user === null ) {
 			$user = wp_get_current_user();
 		} elseif ( is_numeric( $user ) ) {
@@ -3271,7 +3613,7 @@ class Helpers {
 		}
 
 		if ( ! $user instanceof \WP_User || empty( $user->roles ) ) {
-			return '';
+			return [];
 		}
 
 		// Validate roles against registered roles (as done in user-edit.php).
@@ -3281,8 +3623,52 @@ class Helpers {
 			array_keys( (array) $wp_roles->roles )
 		);
 
-		$primary_role = array_shift( $valid_roles );
-		return $primary_role !== null ? (string) $primary_role : '';
+		return array_values( array_unique( array_map( 'strval', $valid_roles ) ) );
+	}
+
+	/**
+	 * Context keys that hold the roles of the user behind an event.
+	 *
+	 * `_user_role` is the first role, then `_user_role_2` up to
+	 * `_user_role_{MAX_STORED_USER_ROLES}`. The role filter, the privacy
+	 * eraser and the logger all use this list, so they cannot drift apart.
+	 *
+	 * @since 5.37.0
+	 * @return array<int,string>
+	 */
+	public static function get_user_role_context_keys() {
+		$keys = [ '_user_role' ];
+
+		for ( $i = 2; $i <= self::MAX_STORED_USER_ROLES; $i++ ) {
+			$keys[] = '_user_role_' . $i;
+		}
+
+		return $keys;
+	}
+
+	/**
+	 * Roles of a user as event context: `_user_role` => first role,
+	 * `_user_role_2` => second role, and so on.
+	 *
+	 * One key per role, not a list in one value: role slugs can contain any
+	 * character, commas and spaces included, so no separator is safe, and
+	 * each value can be compared whole.
+	 *
+	 * @since 5.37.0
+	 * @param int|\WP_User|null $user User ID, WP_User object, or null for current user.
+	 * @return array<string,string> Empty if the user has no registered role.
+	 */
+	public static function get_user_role_context( $user = null ) {
+		$roles = array_slice( self::get_user_valid_roles( $user ), 0, self::MAX_STORED_USER_ROLES );
+		$keys  = self::get_user_role_context_keys();
+
+		$context = [];
+
+		foreach ( $roles as $index => $role ) {
+			$context[ $keys[ $index ] ] = $role;
+		}
+
+		return $context;
 	}
 
 	/**

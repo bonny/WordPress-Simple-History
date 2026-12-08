@@ -47,6 +47,7 @@ class ServicesTest extends \Codeception\TestCase\WPTestCase {
 			'Notification_Bar',
 			'Email_Report_Service',
 			'Simple_History_Updates',
+			'Start_Page_Service',
 			'Experimental_Features_Page',
 			'Import_Handler',
 			'Auto_Backfill_Service',
@@ -58,6 +59,7 @@ class ServicesTest extends \Codeception\TestCase\WPTestCase {
 			'Message_Control_Settings_Page_Teaser',
 			'Command_Palette',
 			'Welcome_Message_Service',
+			'Whats_New_Service',
 			'First_Purge_Notice_Service',
 			'Tips_Service',
 			'Failed_Login_Limit_Service',
@@ -69,6 +71,8 @@ class ServicesTest extends \Codeception\TestCase\WPTestCase {
 			'Privacy_Data_Handler',
 			'Privacy_Settings_Page',
 			'License_Reminder_Service',
+			'Mail_Failure_Tracker',
+			'CLI_Origin_Detector',
 		];
 
 		$this->assertEqualsCanonicalizing($expected_slugs, $actual_slugs);

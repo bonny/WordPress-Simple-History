@@ -272,8 +272,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		// cannot open the history page still read single events by id, for any
 		// logger whose own capability they hold. The reaction routes share this
 		// callback, so they inherit the same floor.
-		// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Dynamic capability from Helpers::get_view_history_capability().
-		if ( ! current_user_can( Helpers::get_view_history_capability() ) ) {
+		if ( ! Helpers::current_user_can_view_history() ) {
 			return new WP_Error(
 				'rest_forbidden_context',
 				__( 'Sorry, you are not allowed to view events.', 'simple-history' ),
@@ -358,6 +357,36 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		$query_params['since_id']['required'] = true;
 
 		return $query_params;
+	}
+
+	/**
+	 * Sanitize the role parameters.
+	 *
+	 * Role slugs can contain spaces, and the default array sanitizing splits
+	 * a string on spaces as well as commas: `VIP Member` would become two
+	 * roles. A string is split on commas only, the same as Log_Query does,
+	 * and array items are kept as they are.
+	 *
+	 * @param mixed $value Parameter value.
+	 * @return array<int,string> Role slugs.
+	 */
+	public static function sanitize_user_roles_param( $value ) {
+		if ( is_string( $value ) ) {
+			$roles = array_map( 'trim', explode( ',', $value ) );
+
+			return array_values( array_filter( $roles, 'strlen' ) );
+		}
+
+		if ( ! is_array( $value ) ) {
+			return array();
+		}
+
+		$roles = array_map(
+			static fn( $role ) => is_scalar( $role ) ? (string) $role : '',
+			$value
+		);
+
+		return array_values( array_filter( $roles, 'strlen' ) );
 	}
 
 	/**
@@ -542,6 +571,15 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			),
 		);
 
+		$query_params['user_roles'] = array(
+			'description'       => __( 'Limit result set to events by users with these roles, as role slugs. Matches the role the user had when the event was logged.', 'simple-history' ),
+			'type'              => 'array',
+			'items'             => array(
+				'type' => 'string',
+			),
+			'sanitize_callback' => array( __CLASS__, 'sanitize_user_roles_param' ),
+		);
+
 		$query_params['user'] = array(
 			'description' => __( 'Limit result set to rows with user id.', 'simple-history' ),
 			'type'        => 'integer',
@@ -575,7 +613,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		);
 
 		$query_params['ip_address'] = array(
-			'description'       => __( 'Limit result set to events from a specific IP address. Supports anonymized IPs with ".x" suffix.', 'simple-history' ),
+			'description'       => __( 'Limit result set to events from a specific IP address. Supports masked IPv4 addresses ending in ".x".', 'simple-history' ),
 			'type'              => 'string',
 			'validate_callback' => static function ( $value ) {
 				return Helpers::is_valid_ip_address_filter( $value );
@@ -674,6 +712,15 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			'items'       => array(
 				'type' => 'integer',
 			),
+		);
+
+		$query_params['exclude_user_roles'] = array(
+			'description'       => __( 'Exclude events by users with these roles, as role slugs. Events without a user are kept.', 'simple-history' ),
+			'type'              => 'array',
+			'items'             => array(
+				'type' => 'string',
+			),
+			'sanitize_callback' => array( __CLASS__, 'sanitize_user_roles_param' ),
 		);
 
 		$query_params['exclude_user'] = array(
@@ -859,6 +906,20 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 						),
 					),
 				),
+				'object_history_link'        => array(
+					'description' => __( 'Link to the log filtered to the object the event is about, such as a post. Null when the event has none.', 'simple-history' ),
+					'type'        => array( 'object', 'null' ),
+					'readonly'    => true,
+					'properties'  => array(
+						'url'   => array(
+							'type'   => 'string',
+							'format' => 'uri',
+						),
+						'label' => array(
+							'type' => 'string',
+						),
+					),
+				),
 			),
 		);
 
@@ -890,8 +951,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		// e.g. an author could read Notes logger events despite being blocked
 		// from the history page. The per logger filter in Log_Query stays as
 		// defence in depth.
-		// phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Dynamic capability from Helpers::get_view_history_capability().
-		if ( ! current_user_can( Helpers::get_view_history_capability() ) ) {
+		if ( ! Helpers::current_user_can_view_history() ) {
 			return new WP_Error(
 				'rest_forbidden_context',
 				__( 'Sorry, you are not allowed to view events.', 'simple-history' ),
@@ -1077,6 +1137,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			'loggers'                 => 'loggers',
 			'messages'                => 'messages',
 			'users'                   => 'users',
+			'user_roles'              => 'user_roles',
 			'user'                    => 'user',
 			'include_sticky'          => 'include_sticky',
 			'only_sticky'             => 'only_sticky',
@@ -1098,6 +1159,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			'exclude_loggers'         => 'exclude_loggers',
 			'exclude_messages'        => 'exclude_messages',
 			'exclude_users'           => 'exclude_users',
+			'exclude_user_roles'      => 'exclude_user_roles',
 			'exclude_user'            => 'exclude_user',
 			'exclude_initiator'       => 'exclude_initiator',
 		);
@@ -1389,7 +1451,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 				$item
 			);
 
-			if ( $include_ip_addresses_for_event ) {
+			if ( $include_ip_addresses_for_event && Helpers::current_user_can_view_ip_addresses() ) {
 				// Look for additional ip addresses.
 				$arr_found_additional_ip_headers = Helpers::get_event_ip_number_headers( $item );
 
@@ -1507,6 +1569,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		if ( rest_is_field_included( 'context', $fields ) ) {
 			$context_for_output = $item->context ?? [];
 
+			// IP addresses, and the WP-CLI server usernames and SSH client IPs,
+			// only for users with the view IP address capability.
+			$context_for_output = Helpers::filter_ip_addresses_for_current_user( $context_for_output );
+
 			// `_annotation` never goes out raw.
 			//
 			// The `annotation` field above deliberately publishes only the
@@ -1533,6 +1599,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 
 		if ( rest_is_field_included( 'action_links', $fields ) ) {
 			$data['action_links'] = $this->simple_history->get_action_links( $item );
+		}
+
+		if ( rest_is_field_included( 'object_history_link', $fields ) ) {
+			$data['object_history_link'] = $this->simple_history->get_object_history_link( $item );
 		}
 
 		// Wrap the data in a response object.
