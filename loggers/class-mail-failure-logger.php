@@ -842,36 +842,36 @@ class Mail_Failure_Logger extends Logger {
 		$group       = new Event_Details_Group();
 
 		if ( $message_key === 'mail_send_failed' ) {
-			// Order: what went wrong, which email and to whom, then the mail setup to fix.
+			// What went wrong, which email and to whom, then the mail setup to fix.
+			// Rows that rarely help (the error code, a sender domain that matches the
+			// site, the function when the email has a name) stay in the context only.
 			$group->add_item( new Event_Details_Item( 'mail_error', __( 'Error', 'simple-history' ) ) );
 
 			$core_email = empty( $context['mail_caller_plugin'] ) ? self::get_core_email_label( (string) ( $context['mail_caller'] ?? '' ) ) : '';
 
 			if ( $core_email !== '' ) {
 				$group->add_item( ( new Event_Details_Item( null, __( 'Email', 'simple-history' ) ) )->set_new_value( $core_email ) );
+			} else {
+				$group->add_item( new Event_Details_Item( 'mail_caller_plugin', __( 'Sent by plugin', 'simple-history' ) ) );
+				$group->add_item( new Event_Details_Item( 'mail_caller', __( 'Sent by function', 'simple-history' ) ) );
 			}
 
-			$group->add_item( new Event_Details_Item( 'mail_caller_plugin', __( 'Sent by plugin', 'simple-history' ) ) );
-			$group->add_item( new Event_Details_Item( 'mail_caller', __( 'Sent by function', 'simple-history' ) ) );
-			$group->add_item( new Event_Details_Item( 'mail_recipient_count', __( 'Recipients', 'simple-history' ) ) );
-			$group->add_item( new Event_Details_Item( 'mail_recipient_domains', __( 'Recipient domains', 'simple-history' ) ) );
+			$recipients = $this->get_recipients_label( $context );
+
+			if ( $recipients !== '' ) {
+				$group->add_item( ( new Event_Details_Item( null, __( 'Recipients', 'simple-history' ) ) )->set_new_value( $recipients ) );
+			}
 
 			if ( ! empty( $context['mail_mailer'] ) ) {
 				$group->add_item( ( new Event_Details_Item( null, __( 'Sent with', 'simple-history' ) ) )->set_new_value( $this->get_mailer_label( $context ) ) );
 			}
 
-			if ( ! empty( $context['mail_from_domain'] ) ) {
-				$from_domain = $context['mail_from_domain'];
-
-				if ( ( $context['mail_from_domain_matches_site'] ?? '1' ) === '0' ) {
-					/* translators: %s: Domain of the email sender, like example.com. */
-					$from_domain = sprintf( __( '%s (not the site\'s domain)', 'simple-history' ), $from_domain );
-				}
+			if ( ! empty( $context['mail_from_domain'] ) && ( $context['mail_from_domain_matches_site'] ?? '1' ) === '0' ) {
+				/* translators: %s: Domain of the email sender, like example.com. */
+				$from_domain = sprintf( __( '%s (not the site\'s domain)', 'simple-history' ), $context['mail_from_domain'] );
 
 				$group->add_item( ( new Event_Details_Item( null, __( 'Sender domain', 'simple-history' ) ) )->set_new_value( $from_domain ) );
 			}
-
-			$group->add_item( new Event_Details_Item( 'mail_error_code', __( 'Error code', 'simple-history' ) ) );
 		} elseif ( $message_key === 'mail_send_failures_skipped' ) {
 			$group->add_item( new Event_Details_Item( 'mail_window_start', __( 'From', 'simple-history' ) ) );
 			$group->add_item( new Event_Details_Item( 'mail_window_end', __( 'To', 'simple-history' ) ) );
@@ -887,6 +887,28 @@ class Mail_Failure_Logger extends Logger {
 		}
 
 		return $group;
+	}
+
+	/**
+	 * Describe the recipients in one line: "1, at example.com" or "3, at a.com, b.com +1".
+	 *
+	 * @param array $context Event context.
+	 * @return string
+	 */
+	private function get_recipients_label( $context ) {
+		$count   = isset( $context['mail_recipient_count'] ) && is_numeric( $context['mail_recipient_count'] ) ? (int) $context['mail_recipient_count'] : null;
+		$domains = (string) ( $context['mail_recipient_domains'] ?? '' );
+
+		if ( $count === null ) {
+			return $domains;
+		}
+
+		if ( $domains === '' ) {
+			return number_format_i18n( $count );
+		}
+
+		/* translators: 1: Number of recipients. 2: Their email domains, like "example.com, gmail.com". */
+		return sprintf( __( '%1$s, at %2$s', 'simple-history' ), number_format_i18n( $count ), $domains );
 	}
 
 	/**

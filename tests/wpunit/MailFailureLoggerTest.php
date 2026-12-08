@@ -575,46 +575,70 @@ class MailFailureLoggerTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( 'SMTP, smtp.mailprovider.test:587 (tls)', $values['Sent with'] );
 	}
 
-	public function test_details_name_core_emails_and_keep_the_error_code_last() {
+	/**
+	 * Render a failed email event's details as label => value.
+	 *
+	 * @param array $context Event context.
+	 * @return array<string, mixed>
+	 */
+	private function details_values( $context ) {
+		$values = [];
+
+		foreach ( $this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items as $item ) {
+			$value = $item->new_value ?? ( $context[ $item->slug_new ] ?? null );
+
+			if ( $value !== null && $value !== '' ) {
+				$values[ $item->name ] = $value;
+			}
+		}
+
+		return $values;
+	}
+
+	public function test_details_show_only_the_rows_that_help() {
 		$context = [
-			'_message_key'           => 'mail_send_failed',
-			'mail_error'             => 'Could not instantiate mail function.',
-			'mail_error_code'        => '2',
-			'mail_caller'            => 'retrieve_password()',
-			'mail_recipient_count'   => '1',
-			'mail_recipient_domains' => 'example.com',
-			'mail_mailer'            => 'mail',
-			'mail_from_domain'       => 'example.org',
+			'_message_key'                  => 'mail_send_failed',
+			'mail_error'                    => 'Could not instantiate mail function.',
+			'mail_error_code'               => '2',
+			'mail_caller'                   => 'retrieve_password()',
+			'mail_recipient_count'          => '1',
+			'mail_recipient_domains'        => 'example.com',
+			'mail_mailer'                   => 'mail',
+			'mail_from_domain'              => 'example.org',
+			'mail_from_domain_matches_site' => '1',
 		];
 
-		$names = array_map(
-			fn( $item ) => $item->name,
-			$this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items
+		// A core email: named, no function, no matching sender domain, no error code.
+		$this->assertSame(
+			[
+				'Error'      => 'Could not instantiate mail function.',
+				'Email'      => 'Password reset',
+				'Recipients' => '1, at example.com',
+				'Sent with'  => 'PHP mail()',
+			],
+			$this->details_values( $context )
 		);
+
+		// A plugin's email: never given a core name, shows plugin and function,
+		// and a sender domain that does not match the site.
+		$context['mail_caller_plugin']            = 'Some Plugin';
+		$context['mail_recipient_count']          = '3';
+		$context['mail_recipient_domains']        = 'a.com, b.com +1';
+		$context['mail_from_domain_matches_site'] = '0';
 
 		$this->assertSame(
-			[ 'Error', 'Email', 'Sent by plugin', 'Sent by function', 'Recipients', 'Recipient domains', 'Sent with', 'Sender domain', 'Error code' ],
-			$names
+			[ 'Error', 'Sent by plugin', 'Sent by function', 'Recipients', 'Sent with', 'Sender domain' ],
+			array_keys( $this->details_values( $context ) )
 		);
+		$this->assertSame( '3, at a.com, b.com +1', $this->details_values( $context )['Recipients'] );
 
-		$items = $this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items;
-		$this->assertSame( 'Password reset', $items[1]->new_value );
-
-		// A plugin's function is never given a core email name.
-		$context['mail_caller_plugin'] = 'Some Plugin';
-		$names                         = array_map(
-			fn( $item ) => $item->name,
-			$this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items
-		);
-		$this->assertNotContains( 'Email', $names );
-
+		// An unknown function outside any plugin: no name, the function is shown.
 		$context['mail_caller_plugin'] = '';
 		$context['mail_caller']        = 'my_theme_send_mail()';
-		$names                         = array_map(
-			fn( $item ) => $item->name,
-			$this->logger->get_log_row_details_output( (object) [ 'context' => $context ] )->items
-		);
-		$this->assertNotContains( 'Email', $names );
+		$values                        = $this->details_values( $context );
+
+		$this->assertArrayNotHasKey( 'Email', $values );
+		$this->assertSame( 'my_theme_send_mail()', $values['Sent by function'] );
 	}
 
 	public function test_mail_source_names_the_function_that_called_wp_mail() {
