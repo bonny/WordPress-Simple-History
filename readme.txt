@@ -3,7 +3,7 @@
 Contributors: eskapism, wpsimplehistory
 Donate link: https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_donate_link
 Tags: history, audit log, event log, user tracking, activity
-Tested up to: 7.1
+Tested up to: 7.2
 Stable tag: 5.38.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -273,6 +273,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 **Changed**
 
+-   Tested on WordPress 7.2.
 -   Experimental — Failed email events now say which plugin or function sent the email, how it was sent (PHP mail, sendmail or SMTP server and port), the sender's domain and whether it matches the site's, the error code, and the recipients' domains. For WordPress's own emails they also name the email, like "Password reset". Email addresses, subjects and message text are still not stored. The summary of failures not logged one by one says which code sent them.
 
 **Added**
