@@ -279,6 +279,10 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 -   Experimental — A warning in the log when 1,000 or more emails are sent within an hour, with which plugin or function sent them. Change the number with the `simple_history/mail_volume/threshold` filter, or return 0 to turn it off. Nothing is blocked.
 
+**Fixed**
+
+-   Plugin auto-updates that WordPress rolls back now show why, such as a PHP fatal error or the site failing to reach itself, and the update event before them says the update was rolled back.
+
 ### 5.38.0 (December 2026)
 
 Changes to user roles and capabilities are now logged on every site, and Tools → Erase Personal Data now also covers the log. Also new: find every event for a page from its menu, and failed plugin updates are logged as failed.
