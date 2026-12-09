@@ -295,6 +295,38 @@ add_action(
 		$host_path    = simple_history_dev_toolbar_host_path();
 		$helper_token = simple_history_dev_toolbar_helper_token();
 
+		// Other running instances, so switching between them is one click.
+		// Only the helper on the host can see those, so the submenus are
+		// filled in by the script below when one is first opened. Worktrees
+		// and docker sites are kept apart: switching worktrees is the common
+		// case, and the docker list is long.
+		if ( $helper_token !== '' ) {
+			$site_menus = [
+				'sh-dev-worktree-worktrees' => 'Worktrees',
+				'sh-dev-worktree-docker'    => 'Docker sites',
+			];
+
+			foreach ( $site_menus as $menu_id => $menu_title ) {
+				$wp_admin_bar->add_node(
+					[
+						'id'     => $menu_id,
+						'parent' => 'sh-dev-worktree',
+						'title'  => $menu_title,
+						'href'   => false,
+					]
+				);
+
+				$wp_admin_bar->add_node(
+					[
+						'id'     => $menu_id . '-loading',
+						'parent' => $menu_id,
+						'title'  => 'Loading…',
+						'href'   => false,
+					]
+				);
+			}
+		}
+
 		// Both are needed for the helper to act: a path on this developer's
 		// machine, and the secret it checks. Worktrees get them as constants;
 		// plain sites read them out of the checkout. Without either there is
@@ -344,6 +376,103 @@ function simple_history_dev_toolbar_print_script() {
 	}
 	?>
 	<script>
+	( function () {
+		var sitesUrl = <?php echo wp_json_encode( 'http://127.0.0.1:' . simple_history_dev_toolbar_helper_port() . '/sites?token=' . rawurlencode( simple_history_dev_toolbar_helper_token() ) ); ?>;
+		var menus = {
+			worktrees: document.getElementById( 'wp-admin-bar-sh-dev-worktree-worktrees' ),
+			docker: document.getElementById( 'wp-admin-bar-sh-dev-worktree-docker' ),
+		};
+		var loaded = false;
+
+		if ( ! menus.worktrees || ! menus.docker ) {
+			return;
+		}
+
+		function row( text, href, current, hint ) {
+			var li = document.createElement( 'li' );
+			var el = document.createElement( href ? 'a' : 'div' );
+
+			el.className = href ? 'ab-item' : 'ab-item ab-empty-item';
+			el.textContent = ( current ? '● ' : '' ) + text;
+
+			if ( href ) {
+				el.href = href;
+				el.target = '_blank';
+				el.rel = 'noopener';
+				el.title = hint || href;
+			}
+
+			li.appendChild( el );
+
+			return li;
+		}
+
+		function fill( key, rows ) {
+			var list = menus[ key ].querySelector( 'ul.ab-submenu' );
+
+			list.textContent = '';
+			rows.forEach( function ( li ) {
+				list.appendChild( li );
+			} );
+		}
+
+		// One request fills both submenus, whichever is opened first.
+		function load() {
+			if ( loaded ) {
+				return;
+			}
+
+			loaded = true;
+
+			fetch( sitesUrl )
+				.then( function ( response ) {
+					return response.json();
+				} )
+				.then( function ( data ) {
+					// Land on the same admin screen on the other site. Cut at
+					// /wp-admin so a site installed in a subfolder still works.
+					var adminAt = location.pathname.indexOf( '/wp-admin' );
+					var samePage = adminAt === -1 ? '/' : location.pathname.slice( adminAt ) + location.search;
+
+					function siteRow( site, label ) {
+						var url = new URL( site.url );
+
+						return row(
+							label,
+							site.url.replace( /\/$/, '' ) + samePage,
+							url.origin === location.origin,
+							( site.branch ? site.branch + ' · ' : '' ) + url.host
+						);
+					}
+
+					var worktrees = ( data.worktrees || [] ).map( function ( site ) {
+						return siteRow( site, site.name );
+					} );
+
+					var docker = ( data.docker || [] ).map( function ( site ) {
+						return siteRow( site, site.name.replace( /^wordpress_/, '' ) + ' — ' + new URL( site.url ).host );
+					} );
+
+					fill( 'worktrees', worktrees.length ? worktrees : [ row( 'No worktree sites running' ) ] );
+					fill( 'docker', docker.length ? docker : [ row( 'No docker sites running' ) ] );
+				} )
+				.catch( function () {
+					// Allow a retry on the next hover.
+					loaded = false;
+
+					var message = 'Helper not running (parallel-dev.sh helper start)';
+
+					fill( 'worktrees', [ row( message ) ] );
+					fill( 'docker', [ row( message ) ] );
+				} );
+		}
+
+		[ menus.worktrees, menus.docker ].forEach( function ( item ) {
+			item.addEventListener( 'mouseenter', load );
+			item.addEventListener( 'focusin', load );
+		} );
+	} )();
+
 	document.addEventListener( 'click', function ( event ) {
 		var link = event.target.closest( '#wp-admin-bar-sh-dev-worktree a.ab-item[href*=":<?php echo (int) simple_history_dev_toolbar_helper_port(); ?>/open"]' );
 
