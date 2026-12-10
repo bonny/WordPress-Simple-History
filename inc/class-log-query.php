@@ -997,7 +997,7 @@ class Log_Query {
 		// Occasion IDs are predictable, so without this a user could read events
 		// from loggers they have no access to by guessing an occasion ID.
 		if ( empty( $args['ignore_logger_capabilities'] ) ) {
-			$sql_loggers_user_can_view = $simpe_history->get_loggers_that_user_can_read( get_current_user_id(), 'sql' );
+			$sql_loggers_user_can_view = Simple_History::get_instance()->get_loggers_that_user_can_read( get_current_user_id(), 'sql' );
 			$outer_where[]             = "h.logger IN {$sql_loggers_user_can_view}";
 		}
 
