@@ -49,6 +49,40 @@ class User_Logger extends Logger {
 	 */
 	private $app_password_failure_logged = false;
 
+	/**
+	 * ID of the site whose log this request writes to.
+	 *
+	 * The events table name is fixed when the plugin loads, so an event
+	 * fired while switch_to_blog() is in effect still lands in this site's
+	 * log. Site membership events for another site are skipped instead of
+	 * being written to the wrong log.
+	 *
+	 * @var int
+	 */
+	private $log_site_id = 0;
+
+	/**
+	 * Users created in this request, keyed by user ID, with the role the
+	 * user_created event logged (empty string if it had none).
+	 *
+	 * Creating a user on a multisite also adds them to the site, and the
+	 * user_created event already says so. Used to skip that second event.
+	 *
+	 * @var array<int,string>
+	 */
+	private $users_created_this_request = [];
+
+	/**
+	 * Users being deleted in this request.
+	 *
+	 * wpmu_delete_user() removes the user from every site before it deletes
+	 * them, and wp_delete_user() removes them from the current site. Those
+	 * removals are part of the deletion, not separate events.
+	 *
+	 * @var array<int,bool>
+	 */
+	private $users_being_deleted = [];
+
 	/** @inheritDoc */
 	public function get_info() {
 
@@ -141,6 +175,31 @@ class User_Logger extends Logger {
 					'User was denied access to an admin page',
 					'simple-history'
 				),
+				'user_invited_new_user'                    => _x(
+					'Invited new user {invited_user_login} ({invited_user_email}) with role {invited_user_role}, waiting for them to activate the account',
+					'Multisite: an admin adds a new user to a site, who must activate the account by email',
+					'simple-history'
+				),
+				'user_invited_existing_user'               => _x(
+					'Invited existing user {invited_user_login} ({invited_user_email}) with role {invited_user_role}, waiting for them to confirm',
+					'Multisite: an admin invites a user who already has an account on the network',
+					'simple-history'
+				),
+				'user_added_to_site'                       => _x(
+					'Added user {added_user_login} ({added_user_email}) to this site with role {added_user_role}',
+					'Multisite: a user is added to a site',
+					'simple-history'
+				),
+				'user_added_to_site_after_invitation'      => _x(
+					'Added user {added_user_login} ({added_user_email}) to this site with role {added_user_role} after they accepted the invitation',
+					'Multisite: a user accepts an invitation to a site',
+					'simple-history'
+				),
+				'user_removed_from_site'                   => _x(
+					'Removed user {removed_user_login} ({removed_user_email}) from this site',
+					'Multisite: a user is removed from a site',
+					'simple-history'
+				),
 			),
 			'labels'      => array(
 				'search' => array(
@@ -170,6 +229,15 @@ class User_Logger extends Logger {
 						),
 						_x( 'Created users', 'User logger: search', 'simple-history' ) => array(
 							'user_created',
+						),
+						_x( 'Invited users', 'User logger: search', 'simple-history' ) => array(
+							'user_invited_new_user',
+							'user_invited_existing_user',
+						),
+						_x( 'Users added to or removed from site', 'User logger: search', 'simple-history' ) => array(
+							'user_added_to_site',
+							'user_added_to_site_after_invitation',
+							'user_removed_from_site',
 						),
 						_x( 'User profile updates', 'User logger: search', 'simple-history' ) => array(
 							'user_updated_profile',
@@ -353,7 +421,208 @@ class User_Logger extends Logger {
 		// Admin page access denied.
 		add_action( 'admin_page_access_denied', array( $this, 'on_admin_page_access_denied' ), 10 );
 
+		$this->add_multisite_hooks();
 		$this->add_wp_cli_hooks();
+	}
+
+	/**
+	 * Adds hooks for invitations and site membership on multisite.
+	 *
+	 * On a multisite, "Add New User" on a site does not create a user. It
+	 * stores a pending signup and emails an activation link, so user_register
+	 * only fires once the link is clicked, often days later. Adding an
+	 * existing user works the same way, with an invitation to confirm.
+	 * Without these hooks nothing is logged when the admin adds the user.
+	 *
+	 * Events go to the log of the site they are about. Premium's network log
+	 * records the same changes network-wide.
+	 */
+	private function add_multisite_hooks() {
+		if ( ! is_multisite() ) {
+			return;
+		}
+
+		$this->log_site_id = get_current_blog_id();
+
+		add_action( 'after_signup_user', [ $this, 'on_after_signup_user' ], 10, 4 );
+		add_action( 'invite_user', [ $this, 'on_invite_user' ], 10, 3 );
+		add_action( 'add_user_to_blog', [ $this, 'on_add_user_to_blog' ], 10, 3 );
+		add_action( 'remove_user_from_blog', [ $this, 'on_remove_user_from_blog' ], 10, 2 );
+		add_action( 'wpmu_delete_user', [ $this, 'on_user_being_deleted' ], 10, 1 );
+		add_action( 'delete_user', [ $this, 'on_user_being_deleted' ], 10, 1 );
+	}
+
+	/**
+	 * Log a new user that an admin added to the site, while the account
+	 * waits for activation.
+	 *
+	 * after_signup_user also fires for public signups on wp-signup.php when
+	 * the network allows registration. Those are not logged here: anyone
+	 * could fill the log with them. Only signups started by a logged-in user
+	 * who can create users, for this site, are logged. Public signups show
+	 * up as "Created user" when they are activated.
+	 *
+	 * @param string $user       The user's requested login name.
+	 * @param string $user_email The user's email address.
+	 * @param string $key        The user's activation key.
+	 * @param array  $meta       Signup meta data. Admin signups have add_to_blog and new_role.
+	 */
+	public function on_after_signup_user( $user, $user_email, $key, $meta ) {
+		if ( ! Helpers::is_pending_signup_added_by_admin( $meta ) ) {
+			return;
+		}
+
+		if ( (int) $meta['add_to_blog'] !== $this->log_site_id ) {
+			return;
+		}
+
+		$this->info_message(
+			'user_invited_new_user',
+			[
+				'invited_user_login' => $user,
+				'invited_user_email' => $user_email,
+				'invited_user_role'  => isset( $meta['new_role'] ) ? sanitize_key( $meta['new_role'] ) : '',
+			]
+		);
+	}
+
+	/**
+	 * Log an existing network user that an admin invited to the site.
+	 *
+	 * Fired from user-new.php only, by a user who can promote users, so it
+	 * cannot be triggered by the public.
+	 *
+	 * @param int          $user_id     The invited user's ID.
+	 * @param array|string $role        The role the user gets on the site. user-new.php passes
+	 *                                  the role's details (name and capabilities), not its slug.
+	 * @param string       $newuser_key The key of the invitation.
+	 */
+	public function on_invite_user( $user_id, $role, $newuser_key ) {
+		$invited_user = get_userdata( $user_id );
+
+		if ( ! $invited_user ) {
+			return;
+		}
+
+		$role = Helpers::get_invitation_role( $role, $newuser_key );
+
+		$this->info_message(
+			'user_invited_existing_user',
+			[
+				'invited_user_id'    => $invited_user->ID,
+				'invited_user_login' => $invited_user->user_login,
+				'invited_user_email' => $invited_user->user_email,
+				'invited_user_role'  => $role,
+			]
+		);
+	}
+
+	/**
+	 * Log a user added to this site.
+	 *
+	 * Fires when an existing user is added (directly or after accepting an
+	 * invitation), when an activated signup joins its site, and when a site
+	 * is created with its admin. WordPress has switched to $blog_id at this
+	 * point.
+	 *
+	 * @param int    $user_id User ID.
+	 * @param string $role    Role on the site.
+	 * @param int    $blog_id ID of the site the user was added to.
+	 */
+	public function on_add_user_to_blog( $user_id, $role, $blog_id ) {
+		if ( (int) $blog_id !== $this->log_site_id ) {
+			return;
+		}
+
+		// A user created in this request is added to the site as part of
+		// being created, and "Created user" already says so. Log the add
+		// only when it tells something new: the role, if creation had none
+		// (activation from the email link, where the role is in the signup
+		// and not in the request).
+		if ( isset( $this->users_created_this_request[ $user_id ] ) ) {
+			$created_with_role = $this->users_created_this_request[ $user_id ];
+
+			if ( $created_with_role !== '' || $role === '' ) {
+				return;
+			}
+		}
+
+		$added_user = get_userdata( $user_id );
+
+		if ( ! $added_user ) {
+			return;
+		}
+
+		// Core's maybe_add_existing_user_to_blog() handles accepted
+		// invitations on a /newbloguser/<key>/ URL. Same check as core.
+		$request_uri         = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+		$accepted_invitation = str_contains( $request_uri, '/newbloguser/' );
+
+		$this->info_message(
+			$accepted_invitation ? 'user_added_to_site_after_invitation' : 'user_added_to_site',
+			[
+				'added_user_id'    => $added_user->ID,
+				'added_user_login' => $added_user->user_login,
+				'added_user_email' => $added_user->user_email,
+				'added_user_role'  => $role,
+			]
+		);
+	}
+
+	/**
+	 * Log a user removed from this site.
+	 *
+	 * @param int $user_id User ID.
+	 * @param int $blog_id ID of the site the user was removed from.
+	 */
+	public function on_remove_user_from_blog( $user_id, $blog_id ) {
+		// remove_user_from_blog() called without a site ID passes 0 to the
+		// hook and works on the current site, which it has switched to.
+		// Network Admin's site users screen does this.
+		$blog_id = (int) $blog_id ? (int) $blog_id : get_current_blog_id();
+
+		if ( $blog_id !== $this->log_site_id ) {
+			return;
+		}
+
+		// Deleting the site removes all its users first. That is part of
+		// the site deletion, not a removal anyone chose.
+		if ( Helpers::is_site_being_deleted() ) {
+			return;
+		}
+
+		// Deleting a user removes them from the site first, and creating one
+		// removes them from the main site before adding them to their own
+		// (add_new_user_to_blog()). Both are logged as the deletion or the
+		// creation, so these removals would only be noise.
+		if ( isset( $this->users_being_deleted[ $user_id ] ) || isset( $this->users_created_this_request[ $user_id ] ) ) {
+			return;
+		}
+
+		$removed_user = get_userdata( $user_id );
+
+		if ( ! $removed_user ) {
+			return;
+		}
+
+		$this->warning_message(
+			'user_removed_from_site',
+			[
+				'removed_user_id'    => $removed_user->ID,
+				'removed_user_login' => $removed_user->user_login,
+				'removed_user_email' => $removed_user->user_email,
+			]
+		);
+	}
+
+	/**
+	 * Remember users being deleted, so the removals from sites that
+	 * wpmu_delete_user() and wp_delete_user() do next are not logged.
+	 *
+	 * @param int $user_id User ID.
+	 */
+	public function on_user_being_deleted( $user_id ) {
+		$this->users_being_deleted[ (int) $user_id ] = true;
 	}
 
 	/**
@@ -1470,6 +1739,8 @@ class User_Logger extends Logger {
 			'send_user_notification'  => $send_user_notification,
 		);
 
+		$this->users_created_this_request[ $wp_user_added->ID ] = $context['created_user_role'];
+
 		// The REST users controller creates the user with role false and adds
 		// the requested roles afterwards. Log the event when they are in place.
 		if ( is_array( $userdata ) && array_key_exists( 'role', $userdata ) && $userdata['role'] === false ) {
@@ -1659,6 +1930,10 @@ class User_Logger extends Logger {
 			$user_id = isset( $context['edited_user_id'] ) ? (int) $context['edited_user_id'] : 0;
 		} elseif ( $message_key === 'user_created' ) {
 			$user_id = isset( $context['created_user_id'] ) ? (int) $context['created_user_id'] : 0;
+		} elseif ( $message_key === 'user_invited_existing_user' ) {
+			$user_id = isset( $context['invited_user_id'] ) ? (int) $context['invited_user_id'] : 0;
+		} elseif ( in_array( $message_key, [ 'user_added_to_site', 'user_added_to_site_after_invitation' ], true ) ) {
+			$user_id = isset( $context['added_user_id'] ) ? (int) $context['added_user_id'] : 0;
 		}
 
 		if ( $user_id && get_userdata( $user_id ) && current_user_can( 'edit_user', $user_id ) ) {
@@ -1670,12 +1945,35 @@ class User_Logger extends Logger {
 		}
 
 		// Overview link only for user-management events, not auth events like login/logout.
-		$user_management_message_keys = [ 'user_updated_profile', 'user_created', 'user_deleted' ];
+		$user_management_message_keys = [
+			'user_updated_profile',
+			'user_created',
+			'user_deleted',
+			'user_invited_existing_user',
+			'user_added_to_site',
+			'user_added_to_site_after_invitation',
+			'user_removed_from_site',
+		];
 
 		if ( in_array( $message_key, $user_management_message_keys, true ) && current_user_can( 'list_users' ) ) {
 			$action_links[] = [
 				'url'    => admin_url( 'users.php' ),
 				'label'  => __( 'All users', 'simple-history' ),
+				'action' => 'view',
+			];
+		}
+
+		// Pending users are listed nowhere in WordPress. Premium's network
+		// log has the invitations and site memberships of every site, so
+		// point super admins there. Without a network log this is the page
+		// that says what it would show.
+		$invitation_message_keys = [ 'user_invited_new_user', 'user_invited_existing_user' ];
+		$network_log_url         = Helpers::get_network_history_admin_url();
+
+		if ( in_array( $message_key, $invitation_message_keys, true ) && $network_log_url ) {
+			$action_links[] = [
+				'url'    => $network_log_url,
+				'label'  => __( 'Network log', 'simple-history' ),
 				'action' => 'view',
 			];
 		}

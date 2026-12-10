@@ -3079,6 +3079,92 @@ class Helpers {
 	}
 
 	/**
+	 * Get the role slug of an invitation to a site.
+	 *
+	 * The invite_user hook passes the role's details (name and capabilities),
+	 * not its slug. user-new.php stores the slug in the option
+	 * new_user_{$newuser_key} just before it fires the hook, so read it there.
+	 *
+	 * @param array|string $role        Role as passed to invite_user.
+	 * @param string       $newuser_key The key of the invitation.
+	 * @since 5.33.0
+	 * @return string Role slug, or empty string if it is not known.
+	 */
+	public static function get_invitation_role( $role, $newuser_key ) {
+		if ( is_string( $role ) ) {
+			return $role;
+		}
+
+		$invitation = get_option( 'new_user_' . $newuser_key );
+
+		if ( is_array( $invitation ) && isset( $invitation['role'] ) && is_string( $invitation['role'] ) ) {
+			return sanitize_key( $invitation['role'] );
+		}
+
+		return '';
+	}
+
+	/**
+	 * Whether a multisite signup was added by an admin on Users → Add New
+	 * and waits for the new user to activate it.
+	 *
+	 * after_signup_user also fires for public signups (wp-signup.php,
+	 * BuddyPress and others) when the network allows registration. Those
+	 * must not be logged, or anyone could fill the log. An admin signup is
+	 * made in wp-admin by a logged-in user who can create users, and its
+	 * meta says which site the user joins.
+	 *
+	 * Returns false for "Skip Confirmation Email": user-new.php then
+	 * activates the signup in the same request, which is logged as a
+	 * created user instead.
+	 *
+	 * @since 5.33.0
+	 * @param mixed $meta Signup meta, as passed to after_signup_user.
+	 * @return bool
+	 */
+	public static function is_pending_signup_added_by_admin( $meta ) {
+		if ( ! is_admin() || ! is_user_logged_in() || ! current_user_can( 'create_users' ) ) {
+			return false;
+		}
+
+		if ( ! is_array( $meta ) || empty( $meta['add_to_blog'] ) ) {
+			return false;
+		}
+
+		// Same check as user-new.php.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$skips_confirmation = isset( $_POST['noconfirmation'] ) && current_user_can( 'manage_network_users' );
+
+		return ! $skips_confirmation;
+	}
+
+	/**
+	 * Whether the site the current code runs in is being deleted.
+	 *
+	 * Deleting a site removes every user from it first: in
+	 * wp_uninitialize_site() when the tables are dropped, and in a loop in
+	 * wpmu_delete_blog() when they are kept. Neither wraps the loop in an
+	 * action of its own, so the second case is found in the call stack.
+	 *
+	 * @since 5.33.0
+	 * @return bool
+	 */
+	public static function is_site_being_deleted() {
+		if ( doing_action( 'wp_uninitialize_site' ) ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Only called when a user is removed from a site.
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ) as $frame ) {
+			if ( $frame['function'] === 'wpmu_delete_blog' && ! isset( $frame['class'] ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * True when something has registered network event tables with core,
 	 * i.e. a network log exists on this install.
 	 *
