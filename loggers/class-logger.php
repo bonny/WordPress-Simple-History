@@ -115,6 +115,15 @@ abstract class Logger {
 	public $last_insert_data;
 
 	/**
+	 * Contexts table the last row was written to. Differs from
+	 * $db_table_contexts when the event went to the network tables.
+	 *
+	 * @var string|null
+	 * @since 5.33.0
+	 */
+	public $last_insert_contexts_table;
+
+	/**
 	 * Simple History instance.
 	 *
 	 * @var Simple_History
@@ -1602,6 +1611,8 @@ abstract class Logger {
 					$this->last_insert_context = [];
 					$this->last_insert_data    = [];
 
+					$this->last_insert_contexts_table = null;
+
 					return $this;
 				}
 
@@ -1671,6 +1682,8 @@ abstract class Logger {
 		$this->last_insert_id      = $history_inserted_id;
 		$this->last_insert_context = $context;
 		$this->last_insert_data    = $data;
+
+		$this->last_insert_contexts_table = $contexts_table;
 
 		// Invalidate the cache the new row belongs to. A network write bumps
 		// the shared network incrementor instead, so the cached network

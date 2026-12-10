@@ -45,6 +45,7 @@ SKILLS=(
   premium-upsell-design
   lemonsqueezy-sales
   writing-blog-posts
+  writing-support-pages
   analytics-traffic
   freemium-conversion
   night-shift

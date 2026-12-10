@@ -72,6 +72,25 @@ class Plugin_Logger extends Logger {
 	protected $update_downloads = [];
 
 	/**
+	 * Successful plugin updates logged in this request, with plugin main file as key.
+	 * WordPress may roll an auto-update back later in the same request, after
+	 * the update event is logged. The rollback event uses this to mark the update
+	 * event as rolled back and to get the version that was installed before.
+	 *
+	 * [
+	 *   'plugin-slug/plugin-file.php' => [
+	 *     'event_id'       => int,
+	 *     'contexts_table' => string|null,
+	 *     'plugin_name'    => string,
+	 *     'prev_version'   => string,
+	 *   ]
+	 * ]
+	 *
+	 * @var array
+	 */
+	protected $logged_updates = [];
+
+	/**
 	 * Used to collect information about a plugin (using get_plugin_data()) before it is deleted.
 	 * Plugin info is stored with plugin file as the key.
 	 *
@@ -145,6 +164,12 @@ class Plugin_Logger extends Logger {
 					'simple-history'
 				),
 
+				'plugin_update_rollback_failed' => _x(
+					'Plugin "{plugin_name}" could not be rolled back to version {plugin_prev_version} after update to {plugin_version} failed',
+					'Plugin update failed and the previous version could not be restored',
+					'simple-history'
+				),
+
 				'plugin_deleted'                => _x(
 					'Deleted plugin "{plugin_name}"',
 					'Plugin files was deleted',
@@ -210,6 +235,8 @@ class Plugin_Logger extends Logger {
 						_x( 'Failed plugin updates', 'Plugin logger: search', 'simple-history' ) => array(
 							'plugin_update_failed',
 							'plugin_bulk_updated_failed',
+							'plugin_update_rolled_back',
+							'plugin_update_rollback_failed',
 						),
 						_x( 'Deleted plugins', 'Plugin logger: search', 'simple-history' ) => array(
 							'plugin_deleted',
@@ -1175,11 +1202,15 @@ class Plugin_Logger extends Logger {
 				'plugin_updated',
 				$context
 			);
+
+			$this->remember_logged_update( $arr_data['plugin'], $context );
 		} else {
 			$this->info_message(
 				'plugin_updated',
 				$context
 			);
+
+			$this->remember_logged_update( $arr_data['plugin'], $context );
 		}
 	}
 
@@ -1355,11 +1386,15 @@ class Plugin_Logger extends Logger {
 					'plugin_bulk_updated',
 					$context
 				);
+
+				$this->remember_logged_update( $plugin_main_file_path, $context );
 			} else {
 				$this->info_message(
 					'plugin_bulk_updated',
 					$context
 				);
+
+				$this->remember_logged_update( $plugin_main_file_path, $context );
 			}
 		}
 	}
@@ -1566,29 +1601,122 @@ class Plugin_Logger extends Logger {
 				continue;
 			}
 
-			$plugin_file = $update->item->plugin ?? '';
+			$plugin_file         = $update->item->plugin ?? '';
+			$rollback_successful = ( $error_code === 'plugin_update_fatal_error_rollback_successful' );
+			$logged_update       = $this->logged_updates[ $plugin_file ] ?? [];
+
+			// After a successful rollback the files on disk are the previous version again.
+			// After a failed one they can be the new version or partly removed, so prefer
+			// what was known before the update.
 			$plugin_data = [];
+
 			if ( $plugin_file && file_exists( WP_PLUGIN_DIR . '/' . $plugin_file ) ) {
 				$plugin_data = get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin_file, true, false );
 			}
 
-			$rollback_successful = ( $error_code === 'plugin_update_fatal_error_rollback_successful' );
+			$plugins_before_update = json_decode( (string) get_option( $this->get_slug() . '_plugin_info_before_update', '' ), true );
+			$plugin_before_update  = is_array( $plugins_before_update ) ? ( $plugins_before_update[ $plugin_file ] ?? [] ) : [];
+
+			$prev_version = $logged_update['prev_version'] ?? '';
+
+			if ( $prev_version === '' ) {
+				$prev_version = $plugin_before_update['Version'] ?? '';
+			}
+
+			if ( $prev_version === '' && $rollback_successful ) {
+				$prev_version = $plugin_data['Version'] ?? '';
+			}
+
+			$plugin_name = $logged_update['plugin_name'] ?? '';
+
+			if ( $plugin_name === '' && $rollback_successful ) {
+				$plugin_name = $plugin_data['Name'] ?? '';
+			}
+
+			if ( $plugin_name === '' ) {
+				$plugin_name = $plugin_before_update['Name'] ?? '';
+			}
+
+			if ( $plugin_name === '' ) {
+				$plugin_name = $update->item->slug ?? $plugin_file;
+			}
 
 			$context = [
 				'plugin_slug'         => dirname( $plugin_file ),
-				'plugin_name'         => $plugin_data['Name'] ?? $plugin_file,
-				'plugin_prev_version' => $plugin_data['Version'] ?? '',
+				'plugin_name'         => $plugin_name,
+				'plugin_prev_version' => $prev_version,
 				'plugin_version'      => $update->item->new_version ?? '',
 				'rollback_successful' => $rollback_successful ? '1' : '0',
 				'error_message'       => $update->result->get_error_message(),
 			];
 
+			// The first error only says that the update "contained a fatal error". WordPress
+			// adds the actual reason under its own code: the PHP fatal error, or the loopback
+			// request failure when the site could not reach itself to run the check.
+			$error_reason = $update->result->get_error_message( 'plugin_update_fatal_error' );
+
+			if ( $error_reason !== '' ) {
+				$context['error_reason'] = $error_reason;
+			}
+
+			// Keep every error, for example why restoring the backup failed.
+			$context['error_messages'] = Helpers::json_encode( $update->result->errors );
+
+			if ( ! empty( $update->result->error_data ) ) {
+				$context['error_data'] = Helpers::json_encode( $update->result->error_data );
+			}
+
+			if ( ! empty( $logged_update['event_id'] ) ) {
+				$context['update_event_id'] = $logged_update['event_id'];
+			}
+
 			// A rollback restores the previous plugin files for every site
 			// in the network, so this is a network-level event on multisite.
 			$context = $this->mark_as_network_scoped( $context );
 
-			$this->warning_message( 'plugin_update_rolled_back', $context );
+			if ( $rollback_successful ) {
+				$this->warning_message( 'plugin_update_rolled_back', $context );
+			} else {
+				$this->error_message( 'plugin_update_rollback_failed', $context );
+			}
+
+			// The update event was logged before the health check, as a successful update.
+			// Mark it so its details say that the update did not stay.
+			if ( ! empty( $logged_update['event_id'] ) ) {
+				$this->append_context(
+					$logged_update['event_id'],
+					[
+						'rolled_back'       => $rollback_successful ? '1' : 'failed',
+						'rollback_event_id' => $this->last_insert_id,
+					],
+					$logged_update['contexts_table'] ?? null
+				);
+			}
+
+			unset( $this->logged_updates[ $plugin_file ] );
 		}
+	}
+
+	/**
+	 * Remember a logged successful plugin update, so that a rollback later in
+	 * the same request can find it. See $logged_updates.
+	 *
+	 * @param string $plugin_file Plugin main file path, like "akismet/akismet.php".
+	 * @param array  $context     Context the update event was logged with.
+	 */
+	private function remember_logged_update( $plugin_file, $context ) {
+		if ( empty( $this->last_insert_id ) ) {
+			return;
+		}
+
+		$this->logged_updates[ $plugin_file ] = [
+			'event_id'       => (int) $this->last_insert_id,
+			// On multisite the update is a network event, stored in the
+			// network tables, so the rollback marker must be written there too.
+			'contexts_table' => $this->last_insert_contexts_table,
+			'plugin_name'    => (string) ( $context['plugin_name'] ?? '' ),
+			'prev_version'   => (string) ( $context['plugin_prev_version'] ?? '' ),
+		];
 	}
 
 	/**
@@ -1685,6 +1813,9 @@ class Plugin_Logger extends Logger {
 			case 'plugin_update_failed':
 			case 'plugin_bulk_updated_failed':
 				return $this->get_plugin_update_failed_details_group( $context );
+			case 'plugin_update_rolled_back':
+			case 'plugin_update_rollback_failed':
+				return $this->get_plugin_rolled_back_details_group( $context );
 			case 'plugin_activated':
 			case 'plugin_deactivated':
 				return '';
@@ -1713,10 +1844,27 @@ class Plugin_Logger extends Logger {
 			'plugin_update_failed',
 			'plugin_bulk_updated_failed',
 			'plugin_disabled_because_error',
+			'plugin_update_rolled_back',
+			'plugin_update_rollback_failed',
 		);
 
 		if ( ! in_array( $message_key, $failure_message_keys, true ) ) {
 			return false;
+		}
+
+		// Rollbacks logged before the reason was stored have only the generic
+		// "contained a fatal error" message, so the details would show nothing new.
+		$rollback_message_keys = array(
+			'plugin_update_rolled_back',
+			'plugin_update_rollback_failed',
+		);
+
+		if ( in_array( $message_key, $rollback_message_keys, true ) ) {
+			if ( empty( $context['error_reason'] ) && ! $this->has_error_entries( $context['error_messages'] ?? null ) ) {
+				return false;
+			}
+
+			return __( 'Show error message', 'simple-history' );
 		}
 
 		// Only show the link when there's actually an error payload to read.
@@ -1966,6 +2114,27 @@ class Plugin_Logger extends Logger {
 	}
 
 	/**
+	 * Get Event_Details_Group for a rolled back plugin update.
+	 * Older rollback events have no error_reason, so they show no details.
+	 *
+	 * @param array $context Log context.
+	 * @return Event_Details_Group|string
+	 */
+	private function get_plugin_rolled_back_details_group( $context ) {
+		if ( empty( $context['error_reason'] ) ) {
+			return '';
+		}
+
+		$group = new Event_Details_Group();
+
+		$group->add_item(
+			new Event_Details_Item( 'error_reason', _x( 'Reason', 'plugin logger: rolled back update details', 'simple-history' ) )
+		);
+
+		return $group;
+	}
+
+	/**
 	 * Get Event_Details_Group for plugin update details.
 	 *
 	 * @param array $context Log context.
@@ -1997,6 +2166,20 @@ class Plugin_Logger extends Logger {
 		}
 
 		$info_group = new Event_Details_Group();
+
+		// Set on the update event when WordPress rolled the update back later in the same request.
+		$rolled_back = $context['rolled_back'] ?? '';
+
+		if ( $rolled_back !== '' ) {
+			$info_group->add_item(
+				( new Event_Details_Item( null, _x( 'Result', 'plugin logger: update result label', 'simple-history' ) ) )
+					->set_new_value(
+						$rolled_back === '1'
+							? _x( 'Rolled back to the previous version', 'plugin logger: update was rolled back', 'simple-history' )
+							: _x( 'Rollback failed', 'plugin logger: update rollback failed', 'simple-history' )
+					)
+			);
+		}
 
 		if ( isset( $context['plugin_was_active'] ) ) {
 			$info_group->add_item(
