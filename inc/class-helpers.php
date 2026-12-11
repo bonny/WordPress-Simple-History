@@ -3165,6 +3165,32 @@ class Helpers {
 	}
 
 	/**
+	 * Whether the user is about to be deleted from the network by the
+	 * current request.
+	 *
+	 * Network Admin → Users → Delete removes the user from each of their
+	 * sites before it calls wpmu_delete_user(), so the wpmu_delete_user
+	 * action has not fired yet when those removals happen. Core has checked
+	 * the nonce before this point.
+	 *
+	 * @since 5.33.0
+	 * @param int $user_id User ID.
+	 * @return bool
+	 */
+	public static function is_user_being_deleted_from_network_admin( $user_id ) {
+		if ( ! is_network_admin() ) {
+			return false;
+		}
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing -- Read only, core verified the nonce.
+		$action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : '';
+		$users  = isset( $_POST['user'] ) && is_array( $_POST['user'] ) ? array_map( 'intval', wp_unslash( $_POST['user'] ) ) : [];
+		// phpcs:enable
+
+		return $action === 'dodelete' && in_array( (int) $user_id, $users, true );
+	}
+
+	/**
 	 * True when something has registered network event tables with core,
 	 * i.e. a network log exists on this install.
 	 *

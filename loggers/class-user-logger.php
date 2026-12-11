@@ -83,6 +83,18 @@ class User_Logger extends Logger {
 	 */
 	private $users_being_deleted = [];
 
+	/**
+	 * Users that were already members of this site when add_user_to_blog()
+	 * was called for them, keyed by user ID.
+	 *
+	 * Calling add_user_to_blog() for a member changes their role, which is
+	 * how WP-CLI's `wp user set-role` works on a multisite. The role change
+	 * is logged on its own, and the user did not join the site.
+	 *
+	 * @var array<int,bool>
+	 */
+	private $existing_members_being_added = [];
+
 	/** @inheritDoc */
 	public function get_info() {
 
@@ -446,6 +458,7 @@ class User_Logger extends Logger {
 
 		add_action( 'after_signup_user', [ $this, 'on_after_signup_user' ], 10, 4 );
 		add_action( 'invite_user', [ $this, 'on_invite_user' ], 10, 3 );
+		add_filter( 'can_add_user_to_blog', [ $this, 'on_can_add_user_to_blog' ], PHP_INT_MAX, 4 );
 		add_action( 'add_user_to_blog', [ $this, 'on_add_user_to_blog' ], 10, 3 );
 		add_action( 'remove_user_from_blog', [ $this, 'on_remove_user_from_blog' ], 10, 2 );
 		add_action( 'wpmu_delete_user', [ $this, 'on_user_being_deleted' ], 10, 1 );
@@ -498,6 +511,12 @@ class User_Logger extends Logger {
 	 * @param string       $newuser_key The key of the invitation.
 	 */
 	public function on_invite_user( $user_id, $role, $newuser_key ) {
+		// The invitation is for the current site. Skip it if code has
+		// switched to another site, so it does not land in this site's log.
+		if ( get_current_blog_id() !== $this->log_site_id ) {
+			return;
+		}
+
 		$invited_user = get_userdata( $user_id );
 
 		if ( ! $invited_user ) {
@@ -518,6 +537,26 @@ class User_Logger extends Logger {
 	}
 
 	/**
+	 * Note whether the user is already a member of the site, just before
+	 * add_user_to_blog() sets their role. The filter value is not changed.
+	 *
+	 * @param true|\WP_Error $can_add Whether the user can be added.
+	 * @param int            $user_id User ID.
+	 * @param string         $role    Role the user gets on the site.
+	 * @param int            $blog_id Site ID.
+	 * @return true|\WP_Error
+	 */
+	public function on_can_add_user_to_blog( $can_add, $user_id, $role, $blog_id ) {
+		if ( (int) $blog_id === $this->log_site_id && is_user_member_of_blog( (int) $user_id, (int) $blog_id ) ) {
+			$this->existing_members_being_added[ (int) $user_id ] = true;
+		} else {
+			unset( $this->existing_members_being_added[ (int) $user_id ] );
+		}
+
+		return $can_add;
+	}
+
+	/**
 	 * Log a user added to this site.
 	 *
 	 * Fires when an existing user is added (directly or after accepting an
@@ -531,6 +570,13 @@ class User_Logger extends Logger {
 	 */
 	public function on_add_user_to_blog( $user_id, $role, $blog_id ) {
 		if ( (int) $blog_id !== $this->log_site_id ) {
+			return;
+		}
+
+		// The user was already a member, so this only changed their role.
+		if ( isset( $this->existing_members_being_added[ $user_id ] ) ) {
+			unset( $this->existing_members_being_added[ $user_id ] );
+
 			return;
 		}
 
@@ -595,7 +641,11 @@ class User_Logger extends Logger {
 		// removes them from the main site before adding them to their own
 		// (add_new_user_to_blog()). Both are logged as the deletion or the
 		// creation, so these removals would only be noise.
-		if ( isset( $this->users_being_deleted[ $user_id ] ) || isset( $this->users_created_this_request[ $user_id ] ) ) {
+		if (
+			isset( $this->users_being_deleted[ $user_id ] )
+			|| isset( $this->users_created_this_request[ $user_id ] )
+			|| Helpers::is_user_being_deleted_from_network_admin( $user_id )
+		) {
 			return;
 		}
 
