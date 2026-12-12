@@ -315,7 +315,7 @@ abstract class Logger {
 	/**
 	 * Returns the header initiator output for a row.
 	 * Example return value is similar to:
-	 * "You" or "par • par.thernstrom@gmail.com"
+	 * "You" or "jane • jane@example.com"
 	 *
 	 * @param object $row Log row.
 	 * @return string HTML
