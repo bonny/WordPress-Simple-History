@@ -505,8 +505,14 @@ class Options_Logger extends Logger {
 	 * @return bool
 	 */
 	protected function is_form_submitted_from_permalink_page() {
-		$referer = wp_get_referer();
-		return $referer && strpos( $referer, 'options-permalink.php' ) !== false;
+		// The permalink form posts to options-permalink.php itself, so check the
+		// current request. wp_get_referer() can't be used: it returns false when
+		// the referer is the current URL, which it always is for this form.
+		global $pagenow;
+
+		$request_method = sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ?? '' ) );
+
+		return is_admin() && $pagenow === 'options-permalink.php' && $request_method === 'POST';
 	}
 
 	/**

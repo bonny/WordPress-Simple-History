@@ -283,6 +283,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Fixed**
 
 -   Changes to the "Random base" permalink setting added in WordPress 7.2 are now logged.
+-   Changes made on Settings → Permalinks are logged again.
 -   Plugin auto-updates that WordPress rolls back now show why, such as a PHP fatal error or the site failing to reach itself, and the update event before them says the update was rolled back.
 
 ### 5.38.0 (December 2026)
