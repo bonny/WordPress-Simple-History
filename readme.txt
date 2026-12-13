@@ -278,11 +278,11 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 **Added**
 
+-   Changes to the new "Random base" permalink setting in WordPress 7.2 are logged.
 -   Experimental — A warning in the log when 1,000 or more emails are sent within an hour, with which plugin or function sent them. Change the number with the `simple_history/mail_volume/threshold` filter, or return 0 to turn it off. Nothing is blocked.
 
 **Fixed**
 
--   Changes to the "Random base" permalink setting added in WordPress 7.2 are now logged.
 -   Changes made on Settings → Permalinks are logged again.
 -   Uploading a plugin or theme zip no longer logs the zip file as a created and deleted attachment.
 -   Plugin auto-updates that WordPress rolls back now show why, such as a PHP fatal error or the site failing to reach itself, and the update event before them says the update was rolled back.
