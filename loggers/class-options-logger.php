@@ -472,7 +472,7 @@ class Options_Logger extends Logger {
 				'translation'               => __( 'Permalinks', 'simple-history' ),
 				'translation_settings_page' => __( 'Permalink Settings Page', 'simple-history' ),
 				'options'                   => [
-					'permalink_structure' => [ 'translation' => __( 'Custom Structure', 'simple-history' ) ],
+					'permalink_structure' => [ 'translation' => __( 'Permalink structure', 'simple-history' ) ],
 					'category_base'       => [ 'translation' => __( 'Category base', 'simple-history' ) ],
 					'tag_base'            => [ 'translation' => __( 'Tag base', 'simple-history' ) ],
 					'wp_random_base'      => [ 'translation' => __( 'Random base', 'simple-history' ) ],
