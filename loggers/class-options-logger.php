@@ -708,23 +708,86 @@ class Options_Logger extends Logger {
 		$group = new Event_Details_Group();
 		$item  = new Event_Details_Item( null, $this->get_inline_diff_label( $option ) );
 
-		$has_new = $new_value !== null && $new_value !== '';
-		$has_old = $old_value !== null && $old_value !== '';
-
-		if ( $has_new && $has_old ) {
-			$item->set_values(
-				$this->excerptify( $new_value ),
-				$this->excerptify( $old_value )
-			);
-		} elseif ( $has_new ) {
-			$item->set_new_value( $this->excerptify( $new_value ) );
-		} elseif ( $has_old ) {
-			$item->set_prev_value( $this->excerptify( $old_value ) );
-		}
+		$item->set_values(
+			$this->get_value_for_inline_diff( $option, $new_value ),
+			$this->get_value_for_inline_diff( $option, $old_value )
+		);
 
 		$group->add_item( $item );
 
 		return $group;
+	}
+
+	/**
+	 * Get an option value for the inline diff, describing an empty value
+	 * instead of showing nothing.
+	 *
+	 * @param string $option Option name.
+	 * @param mixed  $value  Old or new value.
+	 * @return string
+	 */
+	protected function get_value_for_inline_diff( $option, $value ) {
+		if ( $value !== null && $value !== '' ) {
+			return $this->excerptify( $value );
+		}
+
+		return $this->get_empty_value_description( $option );
+	}
+
+	/**
+	 * Describe what an empty value means for an option.
+	 *
+	 * An empty permalink base makes WordPress use its default base, and an
+	 * empty permalink structure means plain permalinks, so show that. Other
+	 * options show "(empty)".
+	 *
+	 * @param string $option Option name.
+	 * @return string
+	 */
+	protected function get_empty_value_description( $option ) {
+		$default_bases = [
+			'category_base'  => 'category',
+			'tag_base'       => 'tag',
+			'wp_random_base' => $this->get_default_random_base(),
+		];
+
+		if ( isset( $default_bases[ $option ] ) ) {
+			return sprintf(
+				/* translators: %s: Default permalink base that WordPress uses when the setting is empty, for example "category". */
+				_x( '%s (default)', 'permalink base setting left empty', 'simple-history' ),
+				$default_bases[ $option ]
+			);
+		}
+
+		if ( $option === 'permalink_structure' ) {
+			/* translators: Permalink structure when no custom structure is set. Same as the "Plain" option on Settings > Permalinks. */
+			return _x( 'Plain', 'permalink structure', 'simple-history' );
+		}
+
+		/* translators: Shown in the event details when a setting was empty before or after the change. */
+		return _x( '(empty)', 'empty setting value', 'simple-history' );
+	}
+
+	/**
+	 * Get the default random content base that WordPress 7.2+ uses when the
+	 * "Random base" permalink setting is empty.
+	 *
+	 * Uses WordPress's own translation of the base in the site language, the
+	 * same way WP_Rewrite::get_random_base() does.
+	 *
+	 * @return string
+	 */
+	protected function get_default_random_base() {
+		$switched_locale = switch_to_locale( get_locale() );
+
+		// phpcs:ignore WordPress.WP.I18n.TextDomainMismatch -- WordPress core's own string, so the base matches the site's URLs.
+		$random_base = _x( 'random', 'random content permalink base', 'default' );
+
+		if ( $switched_locale ) {
+			restore_previous_locale();
+		}
+
+		return $random_base !== '' ? $random_base : 'random';
 	}
 
 	/**

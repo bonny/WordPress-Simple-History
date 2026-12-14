@@ -274,6 +274,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Changed**
 
 -   Tested on WordPress 7.2.
+-   A setting that was cleared or set for the first time now shows what the empty value means in the event details, such as "category (default)" for a permalink base, "Plain" for the permalink structure, or "(empty)".
 -   Experimental — Failed email events now say which plugin or function sent the email, how it was sent (PHP mail, sendmail or SMTP server and port), the sender's domain and whether it matches the site's, the error code, and the recipients' domains. For WordPress's own emails they also name the email, like "Password reset". Email addresses, subjects and message text are still not stored. The summary of failures not logged one by one says which code sent them.
 
 **Added**
