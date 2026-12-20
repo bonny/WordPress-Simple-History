@@ -83,18 +83,18 @@ class FileChannelTest extends \Codeception\TestCase\WPTestCase {
 		// Test daily rotation
 		$this->channel->set_setting( 'rotation_frequency', 'daily' );
 		$path = $this->invoke_method( $this->channel, 'get_log_file_path', [] );
-		$this->assertStringContainsString( 'events-' . current_time( 'Y-m-d' ) . '.log', $path );
+		$this->assertMatchesRegularExpression( '/^events-' . current_time( 'Y-m-d' ) . '-[0-9a-f]{16}\.log$/', basename( $path ) );
 
 		// Test weekly rotation
 		$this->channel->set_setting( 'rotation_frequency', 'weekly' );
 		$path = $this->invoke_method( $this->channel, 'get_log_file_path', [] );
 		// Just check that it contains the weekly pattern with W prefix
-		$this->assertMatchesRegularExpression( '/events-\d{4}-W\d{2}\.log/', basename( $path ) );
+		$this->assertMatchesRegularExpression( '/^events-\d{4}-W\d{2}-[0-9a-f]{16}\.log$/', basename( $path ) );
 
 		// Test monthly rotation
 		$this->channel->set_setting( 'rotation_frequency', 'monthly' );
 		$path = $this->invoke_method( $this->channel, 'get_log_file_path', [] );
-		$this->assertStringContainsString( 'events-' . current_time( 'Y-m' ) . '.log', $path );
+		$this->assertMatchesRegularExpression( '/^events-' . current_time( 'Y-m' ) . '-[0-9a-f]{16}\.log$/', basename( $path ) );
 	}
 
 	/**
@@ -243,6 +243,41 @@ class FileChannelTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Cleanup removes both old files without suffix and new files with suffix.
+	 */
+	public function test_file_cleanup_matches_old_and_new_names() {
+		$this->channel->set_setting( 'keep_files', 1 );
+		$this->channel->set_setting( 'rotation_frequency', 'daily' );
+
+		$log_dir = $this->invoke_method( $this->channel, 'get_log_directory_path', [] );
+		wp_mkdir_p( $log_dir );
+
+		$hash  = '0123456789abcdef';
+		$files = [
+			'events-2025-01-01.log',
+			'events-2025-01-02-' . $hash . '.log',
+			'events-2025-01-03-' . $hash . '.log',
+			// Monthly file must not be touched by daily cleanup.
+			'events-2025-01.log',
+		];
+
+		foreach ( $files as $name ) {
+			file_put_contents( trailingslashit( $log_dir ) . $name, "x\n" );
+		}
+
+		$this->invoke_method( $this->channel, 'cleanup_old_files', [] );
+
+		$this->assertFileDoesNotExist( trailingslashit( $log_dir ) . $files[0] );
+		$this->assertFileDoesNotExist( trailingslashit( $log_dir ) . $files[1] );
+		$this->assertFileExists( trailingslashit( $log_dir ) . $files[2] );
+		$this->assertFileExists( trailingslashit( $log_dir ) . $files[3] );
+
+		foreach ( glob( trailingslashit( $log_dir ) . '*' ) as $file ) {
+			@unlink( $file );
+		}
+	}
+
+	/**
 	 * Test directory security (.htaccess creation).
 	 */
 	public function test_directory_security() {
@@ -262,6 +297,48 @@ class FileChannelTest extends \Codeception\TestCase\WPTestCase {
 		// Verify .htaccess content
 		$htaccess_content = file_get_contents( $htaccess_file );
 		$this->assertStringContainsString( 'deny', strtolower( $htaccess_content ) );
+	}
+
+	/**
+	 * The filename suffix is random hex, stored, and the same on every call.
+	 */
+	public function test_filename_suffix_is_stored_and_stable() {
+		delete_option( 'simple_history_file_channel_filename_suffix' );
+
+		$suffix = $this->invoke_method( $this->channel, 'get_filename_suffix', [] );
+
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{16}$/', $suffix );
+		$this->assertSame( $suffix, get_option( 'simple_history_file_channel_filename_suffix' ) );
+		$this->assertSame( $suffix, $this->invoke_method( $this->channel, 'get_filename_suffix', [] ) );
+
+		delete_option( 'simple_history_file_channel_filename_suffix' );
+	}
+
+	/**
+	 * The filename_suffix filter can remove the suffix, but other values are ignored.
+	 */
+	public function test_filename_suffix_filter() {
+		$stored = $this->invoke_method( $this->channel, 'get_filename_suffix', [] );
+
+		add_filter( 'simple_history/file_channel/filename_suffix', '__return_empty_string' );
+		$this->assertSame( 'events-' . current_time( 'Y-m-d' ) . '.log', $this->invoke_method( $this->channel, 'get_log_filename', [ 'daily' ] ) );
+		remove_filter( 'simple_history/file_channel/filename_suffix', '__return_empty_string' );
+
+		$custom = function () {
+			return 'aaaaaaaaaaaaaaaa';
+		};
+		add_filter( 'simple_history/file_channel/filename_suffix', $custom );
+		$this->assertSame( 'aaaaaaaaaaaaaaaa', $this->invoke_method( $this->channel, 'get_filename_suffix', [] ) );
+		remove_filter( 'simple_history/file_channel/filename_suffix', $custom );
+
+		$invalid = function () {
+			return '../evil';
+		};
+		add_filter( 'simple_history/file_channel/filename_suffix', $invalid );
+		$this->assertSame( $stored, $this->invoke_method( $this->channel, 'get_filename_suffix', [] ) );
+		remove_filter( 'simple_history/file_channel/filename_suffix', $invalid );
+
+		delete_option( 'simple_history_file_channel_filename_suffix' );
 	}
 
 	/**

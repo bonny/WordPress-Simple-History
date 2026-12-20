@@ -889,16 +889,20 @@ class File_Channel extends Channel {
 	 * Get the log filename based on rotation frequency.
 	 *
 	 * Example formats:
-	 * - Daily: events-2023-10-01.log
-	 * - Weekly: events-2023-W40.log
-	 * - Monthly: events-2023-10.log
+	 * - Daily: events-2023-10-01-<hash>.log
+	 * - Weekly: events-2023-W40-<hash>.log
+	 * - Monthly: events-2023-10-<hash>.log
+	 *
+	 * The hash is a stable secret suffix that makes file URLs hard to guess.
+	 * Files from older versions have no suffix.
 	 *
 	 * @param string $rotation Rotation frequency.
 	 * @return string|false Log filename or false on error.
 	 */
 	private function get_log_filename( $rotation ) {
 		$base_name = 'events';
-		$extension = '.log';
+		$suffix    = $this->get_filename_suffix();
+		$extension = ( $suffix === '' ? '' : '-' . $suffix ) . '.log';
 
 		switch ( $rotation ) {
 			case 'daily':
@@ -913,6 +917,46 @@ class File_Channel extends Channel {
 			default:
 				return false;
 		}
+	}
+
+	/**
+	 * Get the secret suffix added to log filenames.
+	 *
+	 * Random and stored in an option, like the folder token, so it stays the
+	 * same when the site's salts are changed.
+	 *
+	 * @return string 16 hex characters, or an empty string if filtered away.
+	 */
+	private function get_filename_suffix() {
+		$option_name = 'simple_history_file_channel_filename_suffix';
+		$suffix      = get_option( $option_name );
+
+		if ( ! is_string( $suffix ) || ! preg_match( '/^[0-9a-f]{16}$/', $suffix ) ) {
+			$suffix = bin2hex( random_bytes( 8 ) );
+			update_option( $option_name, $suffix, false );
+		}
+
+		/**
+		 * Filter the secret suffix added to log filenames.
+		 *
+		 * Return an empty string to use names without a suffix, like
+		 * events-2026-12-18.log, for example for a log reader that needs a
+		 * predictable name. Only do this when the log folder cannot be read
+		 * from the web. Any other value than an empty string or 16 lowercase
+		 * hex characters is ignored, so that cleanup of old files still
+		 * finds them.
+		 *
+		 * @since 5.39.0
+		 *
+		 * @param string $suffix 16 hex characters.
+		 */
+		$filtered = apply_filters( 'simple_history/file_channel/filename_suffix', $suffix );
+
+		if ( $filtered === '' || ( is_string( $filtered ) && preg_match( '/^[0-9a-f]{16}$/', $filtered ) ) ) {
+			return $filtered;
+		}
+
+		return $suffix;
 	}
 
 	/**
@@ -1019,11 +1063,23 @@ class File_Channel extends Channel {
 		}
 
 		// Get files that match the current rotation pattern only.
-		$pattern   = $this->get_cleanup_pattern( $rotation );
-		$log_files = glob( $log_dir . $pattern );
+		$log_files = glob( $log_dir . 'events-*.log*' );
 
 		// glob() returns false on error, not an empty array.
-		if ( ! is_array( $log_files ) || count( $log_files ) <= $keep_files ) {
+		if ( ! is_array( $log_files ) ) {
+			return;
+		}
+
+		// Match both old names without suffix and new names with suffix.
+		$regex     = $this->get_cleanup_pattern( $rotation );
+		$log_files = array_filter(
+			$log_files,
+			static function ( $file ) use ( $regex ) {
+				return preg_match( $regex, basename( $file ) ) === 1;
+			}
+		);
+
+		if ( count( $log_files ) <= $keep_files ) {
 			return;
 		}
 
@@ -1040,28 +1096,30 @@ class File_Channel extends Channel {
 	}
 
 	/**
-	 * Get the glob pattern for cleanup based on rotation frequency.
+	 * Get the regex for cleanup based on rotation frequency.
+	 *
+	 * Matches names with and without the secret suffix, for example
+	 * events-2025-01-23.log (old) and events-2025-01-23-0123456789abcdef.log.
 	 *
 	 * @param string $rotation The rotation frequency.
-	 * @return string The glob pattern to match log files.
+	 * @return string The regex to match log filenames.
 	 */
 	private function get_cleanup_pattern( $rotation ) {
+		$suffix = '(?:-[0-9a-f]{16})?\.log.*$/';
+
 		switch ( $rotation ) {
 			case 'daily':
-				// Matches files like events-2025-01-23.log.
-				return 'events-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].log*';
+				return '/^events-\d{4}-\d{2}-\d{2}' . $suffix;
 
 			case 'weekly':
-				// Matches files like events-2025-W04.log.
-				return 'events-[0-9][0-9][0-9][0-9]-W[0-9][0-9].log*';
+				return '/^events-\d{4}-W\d{2}' . $suffix;
 
 			case 'monthly':
-				// Matches files like events-2025-01.log.
-				return 'events-[0-9][0-9][0-9][0-9]-[0-9][0-9].log*';
+				return '/^events-\d{4}-\d{2}' . $suffix;
 
 			default:
 				// Fallback for any unexpected rotation values.
-				return 'events*.log*';
+				return '/^events.*\.log.*$/';
 		}
 	}
 
