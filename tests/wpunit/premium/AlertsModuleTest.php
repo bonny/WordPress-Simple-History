@@ -12,6 +12,13 @@ use Simple_History\AddOns\Pro\Modules\Alerts_Module;
  */
 class AlertsModuleTest extends PremiumTestCase {
 	/**
+	 * Alerts module instance used by the loop-guard tests.
+	 *
+	 * @var Alerts_Module|null
+	 */
+	private $alerts_module = null;
+
+	/**
 	 * Set up each test.
 	 */
 	public function setUp(): void {
@@ -667,6 +674,131 @@ class AlertsModuleTest extends PremiumTestCase {
 
 		// Cleanup.
 		delete_option( Alerts_Module::OPTION_DESTINATIONS );
+		delete_option( Alerts_Module::OPTION_TRACKING );
+	}
+
+	/**
+	 * Set up one email destination with the Content Changes preset enabled.
+	 */
+	private function enable_content_alerts_by_email(): void {
+		update_option(
+			Alerts_Module::OPTION_DESTINATIONS,
+			[
+				'dest_email' => [
+					'type'   => 'email',
+					'name'   => 'Test Email',
+					'config' => [ 'recipients' => 'test@example.com' ],
+				],
+			],
+			false
+		);
+
+		update_option(
+			Alerts_Module::OPTION_PRESET_SETTINGS,
+			[
+				'content' => [
+					'enabled'      => true,
+					'destinations' => [ 'dest_email' ],
+				],
+			],
+			false
+		);
+	}
+
+	/**
+	 * Run the alerts handler for a post_created event, as core's
+	 * simple_history/log/inserted action does after logging one.
+	 *
+	 * Calls the module directly: hooks added when premium is activated in one
+	 * test are removed again in tearDown, and modules are not loaded twice.
+	 */
+	private function log_post_created_event(): void {
+		if ( $this->alerts_module === null ) {
+			$this->alerts_module = new Alerts_Module( \Simple_History\Simple_History::get_instance(), null );
+		}
+
+		$this->alerts_module->process_logged_event(
+			[ '_message_key' => 'post_created' ],
+			[ 'logger' => 'SimplePostLogger' ],
+			null
+		);
+	}
+
+	/**
+	 * An event logged while an alert email is being sent must not trigger
+	 * another alert.
+	 *
+	 * Reproduces a theme whose wp_mail filter runs the_content, where a
+	 * callback saves a post. Without a guard each alert email logs a new
+	 * post_created event, which sends a new email, until the request times out.
+	 */
+	public function test_event_logged_while_sending_does_not_trigger_new_alert(): void {
+		$this->enable_content_alerts_by_email();
+
+		$mail_count = 0;
+
+		$wp_mail_filter = function ( $args ) use ( &$mail_count ) {
+			$mail_count++;
+
+			// Cap the depth so a regression fails the assertion instead of
+			// recursing until PHP runs out of stack.
+			if ( $mail_count < 5 ) {
+				$this->log_post_created_event();
+			}
+
+			return $args;
+		};
+
+		$pre_wp_mail_filter = function () {
+			return true;
+		};
+
+		add_filter( 'wp_mail', $wp_mail_filter );
+		add_filter( 'pre_wp_mail', $pre_wp_mail_filter );
+
+		$this->log_post_created_event();
+
+		remove_filter( 'wp_mail', $wp_mail_filter );
+		remove_filter( 'pre_wp_mail', $pre_wp_mail_filter );
+
+		$this->assertSame( 1, $mail_count, 'An event logged while sending an alert triggered another alert.' );
+
+		delete_option( Alerts_Module::OPTION_DESTINATIONS );
+		delete_option( Alerts_Module::OPTION_PRESET_SETTINGS );
+		delete_option( Alerts_Module::OPTION_TRACKING );
+	}
+
+	/**
+	 * The guard is released after sending, so later events still alert.
+	 */
+	public function test_events_logged_one_after_another_each_trigger_an_alert(): void {
+		$this->enable_content_alerts_by_email();
+
+		$mail_count = 0;
+
+		$wp_mail_filter = function ( $args ) use ( &$mail_count ) {
+			$mail_count++;
+
+			return $args;
+		};
+
+		$pre_wp_mail_filter = function () {
+			return true;
+		};
+
+		add_filter( 'wp_mail', $wp_mail_filter );
+		add_filter( 'pre_wp_mail', $pre_wp_mail_filter );
+
+		$this->log_post_created_event();
+		$this->log_post_created_event();
+
+		remove_filter( 'wp_mail', $wp_mail_filter );
+		remove_filter( 'pre_wp_mail', $pre_wp_mail_filter );
+
+		$this->assertSame( 2, $mail_count );
+
+		delete_option( Alerts_Module::OPTION_DESTINATIONS );
+		delete_option( Alerts_Module::OPTION_PRESET_SETTINGS );
 		delete_option( Alerts_Module::OPTION_TRACKING );
 	}
 }
