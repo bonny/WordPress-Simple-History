@@ -300,6 +300,36 @@ class FileChannelTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Missing security files are not added to an existing folder set with the
+	 * log_directory filter, which may be shared with other files.
+	 */
+	public function test_existing_custom_directory_gets_no_security_files() {
+		wp_mkdir_p( $this->test_log_dir );
+
+		$result = $this->invoke_method( $this->channel, 'ensure_directory_exists', [ $this->test_log_dir ] );
+
+		$this->assertTrue( $result );
+		$this->assertFileDoesNotExist( $this->test_log_dir . '/.htaccess' );
+		$this->assertFileDoesNotExist( $this->test_log_dir . '/index.php' );
+	}
+
+	/**
+	 * Missing security files are added to the plugin's own existing folder.
+	 */
+	public function test_existing_default_directory_gets_missing_security_files() {
+		$directory = untrailingslashit( $this->channel->get_log_directory_path() );
+		wp_mkdir_p( $directory );
+		@unlink( $directory . '/.htaccess' );
+		@unlink( $directory . '/index.php' );
+
+		$result = $this->invoke_method( $this->channel, 'ensure_directory_exists', [ $directory ] );
+
+		$this->assertTrue( $result );
+		$this->assertFileExists( $directory . '/.htaccess' );
+		$this->assertFileExists( $directory . '/index.php' );
+	}
+
+	/**
 	 * The filename suffix is random hex, stored, and the same on every call.
 	 */
 	public function test_filename_suffix_is_stored_and_stable() {

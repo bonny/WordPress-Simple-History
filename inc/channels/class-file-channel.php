@@ -816,12 +816,7 @@ class File_Channel extends Channel {
 	 * @return string Log directory path with trailing slash.
 	 */
 	public function get_log_directory_path() {
-		// Use a random token for directory name (stored in settings for stability).
-		$folder_token = $this->get_folder_token();
-
-		// Use uploads directory for VIP compatibility.
-		$upload_dir        = wp_get_upload_dir();
-		$default_directory = trailingslashit( $upload_dir['basedir'] ) . 'simple-history-logs-' . $folder_token;
+		$default_directory = $this->get_default_log_directory_path();
 
 		/**
 		 * Filter the log directory path.
@@ -845,6 +840,31 @@ class File_Channel extends Channel {
 		$log_directory = trailingslashit( $log_directory );
 
 		return $log_directory;
+	}
+
+	/**
+	 * Get the log directory path before the log_directory filter runs.
+	 *
+	 * @return string Path without a trailing slash.
+	 */
+	private function get_default_log_directory_path() {
+		// Use a random token for directory name (stored in settings for stability).
+		$folder_token = $this->get_folder_token();
+
+		// Use uploads directory for VIP compatibility.
+		$upload_dir = wp_get_upload_dir();
+
+		return trailingslashit( $upload_dir['basedir'] ) . 'simple-history-logs-' . $folder_token;
+	}
+
+	/**
+	 * Check if a directory is the plugin's own log folder, not one set with the filter.
+	 *
+	 * @param string $directory Directory path.
+	 * @return bool
+	 */
+	private function is_default_log_directory( $directory ) {
+		return trailingslashit( $directory ) === trailingslashit( $this->get_default_log_directory_path() );
 	}
 
 	/**
@@ -883,40 +903,6 @@ class File_Channel extends Channel {
 		$token = sanitize_file_name( $token );
 
 		return $token;
-	}
-
-	/**
-	 * Get the log filename based on rotation frequency.
-	 *
-	 * Example formats:
-	 * - Daily: events-2023-10-01-<hash>.log
-	 * - Weekly: events-2023-W40-<hash>.log
-	 * - Monthly: events-2023-10-<hash>.log
-	 *
-	 * The hash is a stable secret suffix that makes file URLs hard to guess.
-	 * Files from older versions have no suffix.
-	 *
-	 * @param string $rotation Rotation frequency.
-	 * @return string|false Log filename or false on error.
-	 */
-	private function get_log_filename( $rotation ) {
-		$base_name = 'events';
-		$suffix    = $this->get_filename_suffix();
-		$extension = ( $suffix === '' ? '' : '-' . $suffix ) . '.log';
-
-		switch ( $rotation ) {
-			case 'daily':
-				return $base_name . '-' . current_time( 'Y-m-d' ) . $extension;
-
-			case 'weekly':
-				return $base_name . '-' . current_time( 'Y' ) . '-W' . current_time( 'W' ) . $extension;
-
-			case 'monthly':
-				return $base_name . '-' . current_time( 'Y-m' ) . $extension;
-
-			default:
-				return false;
-		}
 	}
 
 	/**
@@ -960,9 +946,43 @@ class File_Channel extends Channel {
 	}
 
 	/**
+	 * Get the log filename based on rotation frequency.
+	 *
+	 * Example formats:
+	 * - Daily: events-2023-10-01-<hash>.log
+	 * - Weekly: events-2023-W40-<hash>.log
+	 * - Monthly: events-2023-10-<hash>.log
+	 *
+	 * The hash is a stable secret suffix that makes file URLs hard to guess.
+	 * Files from older versions have no suffix.
+	 *
+	 * @param string $rotation Rotation frequency.
+	 * @return string|false Log filename or false on error.
+	 */
+	private function get_log_filename( $rotation ) {
+		$base_name = 'events';
+		$suffix    = $this->get_filename_suffix();
+		$extension = ( $suffix === '' ? '' : '-' . $suffix ) . '.log';
+
+		switch ( $rotation ) {
+			case 'daily':
+				return $base_name . '-' . current_time( 'Y-m-d' ) . $extension;
+
+			case 'weekly':
+				return $base_name . '-' . current_time( 'Y' ) . '-W' . current_time( 'W' ) . $extension;
+
+			case 'monthly':
+				return $base_name . '-' . current_time( 'Y-m' ) . $extension;
+
+			default:
+				return false;
+		}
+	}
+
+	/**
 	 * Ensure a directory exists and is writable.
 	 *
-	 * Creates security files (.htaccess and index.php) when creating a new directory.
+	 * Creates security files (.htaccess and index.php) if they are missing.
 	 *
 	 * @param string $directory Directory path.
 	 * @return bool True if directory exists and is writable.
@@ -970,7 +990,19 @@ class File_Channel extends Channel {
 	private function ensure_directory_exists( $directory ) {
 		if ( is_dir( $directory ) ) {
 			// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_is_writable
-			return is_writable( $directory );
+			if ( ! is_writable( $directory ) ) {
+				return false;
+			}
+
+			// Add security files if they are missing, but only to our own
+			// folder. A folder set with the log_directory filter may be shared
+			// with other files, so leave it as it is.
+			if ( $this->is_default_log_directory( $directory ) ) {
+				$this->create_htaccess_file( $directory );
+				$this->create_index_file( $directory );
+			}
+
+			return true;
 		}
 
 		// Try to create the directory.
