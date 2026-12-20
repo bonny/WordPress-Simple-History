@@ -20,6 +20,12 @@ class File_Channel extends Channel {
 	 */
 	private const CLEANUP_DELAY_SECONDS = DAY_IN_SECONDS;
 
+	/** Name of the file used to check if the log folder is public. */
+	private const ACCESS_TEST_FILENAME = 'access-test.log';
+
+	/** Content of the access test file. */
+	private const ACCESS_TEST_CONTENT = "Simple History access test. If you can read this, log files in this folder are public.\n";
+
 	/**
 	 * The unique slug for this channel.
 	 *
@@ -419,7 +425,6 @@ class File_Channel extends Channel {
 	 */
 	public function settings_field_file_path() {
 		$log_directory = $this->get_log_directory_path();
-		$test_url      = $this->get_log_directory_url();
 
 		// Test folder writability and attempt creation if needed.
 		$folder_status   = $this->test_folder_writability( $log_directory );
@@ -497,44 +502,244 @@ class File_Channel extends Channel {
 				?>
 			</p>
 
-			<?php // Security note (inline, discrete). ?>
-			<p class="sh-FileChannel-securityNote">
-				<?php
-				if ( $test_url ) {
-					esc_html_e( 'Folder is public.', 'simple-history' );
-					?>
-					<a href="<?php echo esc_url( $test_url ); ?>" target="_blank" class="sh-ExternalLink">
-						<?php esc_html_e( 'Verify access is blocked', 'simple-history' ); ?>
-					</a>
-					<?php
-				} else {
-					esc_html_e( 'Folder is outside the public web directory.', 'simple-history' );
-				}
-				?>
-			</p>
+			<?php $this->render_access_check( $is_writable ); ?>
 		</div>
 		<?php
 	}
 
 	/**
-	 * Get the URL to the log directory for access testing.
+	 * Render the public access check result.
 	 *
-	 * @return string|false The URL to the log directory, or false if not determinable.
+	 * @param bool $is_writable Whether the log folder is writable.
+	 */
+	private function render_access_check( $is_writable ) {
+		$test_url = $this->get_access_test_file_url();
+
+		// Folder is outside the public web directory.
+		if ( ! $test_url ) {
+			?>
+			<p class="sh-FileChannel-securityNote">
+				<?php esc_html_e( 'Folder is outside the public web directory.', 'simple-history' ); ?>
+			</p>
+			<?php
+			return;
+		}
+
+		if ( ! $is_writable ) {
+			return;
+		}
+
+		$status = $this->get_access_check_status();
+
+		if ( $status === 'blocked' ) {
+			?>
+			<p class="sh-FileChannel-securityNote">
+				<?php esc_html_e( 'Log files are not publicly accessible.', 'simple-history' ); ?>
+			</p>
+			<?php
+			return;
+		}
+
+		if ( $status === 'public' ) {
+			?>
+			<div class="notice notice-warning inline sh-FileChannel-accessWarning">
+				<p>
+					<strong><?php esc_html_e( 'Warning: log files are public.', 'simple-history' ); ?></strong>
+					<?php esc_html_e( 'Anyone with the link to a log file can download it.', 'simple-history' ); ?>
+				</p>
+				<p>
+					<?php
+					echo wp_kses(
+						__( 'Move the folder outside the public web directory with the <code>simple_history/file_channel/log_directory</code> filter, or block the folder in your web server.', 'simple-history' ),
+						[ 'code' => [] ]
+					);
+					?>
+				</p>
+				<?php
+				$nginx_rule = $this->get_nginx_deny_rule();
+
+				if ( $nginx_rule ) {
+					?>
+					<p>
+						<?php esc_html_e( 'Example for Nginx, inside the server block:', 'simple-history' ); ?>
+					</p>
+					<pre><code><?php echo esc_html( $nginx_rule ); ?></code></pre>
+					<?php
+				}
+				?>
+				<p>
+					<a href="<?php echo esc_url( $test_url ); ?>" target="_blank" rel="noopener" class="sh-ExternalLink">
+						<?php esc_html_e( 'Open the test file', 'simple-history' ); ?>
+					</a>
+				</p>
+				<p>
+					<?php esc_html_e( 'After you have fixed it, save the settings to check again.', 'simple-history' ); ?>
+				</p>
+			</div>
+			<?php
+			return;
+		}
+
+		// Status is unknown.
+		?>
+		<p class="sh-FileChannel-securityNote">
+			<?php esc_html_e( 'Could not check if log files are publicly accessible.', 'simple-history' ); ?>
+			<a href="<?php echo esc_url( $test_url ); ?>" target="_blank" rel="noopener" class="sh-ExternalLink">
+				<?php esc_html_e( 'Check manually: this link should show an error page, not text', 'simple-history' ); ?>
+			</a>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Check if the test file in the log folder can be read over HTTP.
+	 *
+	 * The result is cached, so the request is only made when the cache is empty,
+	 * i.e. on the settings page. The cache key includes the folder path, so it
+	 * resets if the folder changes.
+	 *
+	 * @return string 'blocked', 'public' or 'unknown'.
+	 */
+	private function get_access_check_status() {
+		$transient_key = $this->get_access_check_transient_key();
+		$cached        = get_transient( $transient_key );
+
+		if ( in_array( $cached, [ 'blocked', 'public', 'unknown' ], true ) ) {
+			return $cached;
+		}
+
+		$url = $this->get_access_test_file_url();
+
+		if ( ! $url || ! $this->ensure_access_test_file_exists() ) {
+			return 'unknown';
+		}
+
+		$response = wp_safe_remote_get(
+			$url,
+			[
+				// Follow http to https and similar redirects to the final answer.
+				'redirection' => 3,
+				// phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout -- Short check on the settings page only, result is cached.
+				'timeout'     => 5,
+			]
+		);
+
+		$code = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+		$body = is_wp_error( $response ) ? '' : wp_remote_retrieve_body( $response );
+
+		if ( $code === 200 && strpos( $body, self::ACCESS_TEST_CONTENT ) !== false ) {
+			$status = 'public';
+		} elseif ( in_array( $code, [ 401, 403 ], true ) ) {
+			$status = 'blocked';
+		} else {
+			// No answer, a redirect, 404, 5xx, or a 200 without the test text
+			// (a login page or a soft 404). The file was not read, but that
+			// does not prove it is protected, so don't say it is.
+			$status = 'unknown';
+		}
+
+		set_transient( $transient_key, $status, $status === 'unknown' ? HOUR_IN_SECONDS : DAY_IN_SECONDS );
+
+		return $status;
+	}
+
+	/**
+	 * Get the transient key for the access check, specific to the log folder path.
+	 *
+	 * @return string
+	 */
+	private function get_access_check_transient_key() {
+		return 'sh_file_channel_access_' . md5( $this->get_log_directory_path() );
+	}
+
+	/**
+	 * Create the access test file in the log folder if it is missing.
+	 *
+	 * @return bool True if the file exists.
+	 */
+	private function ensure_access_test_file_exists() {
+		$path = trailingslashit( $this->get_log_directory_path() ) . self::ACCESS_TEST_FILENAME;
+
+		if ( file_exists( $path ) ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_file_put_contents -- Direct file operations required for log directory access test.
+		return file_put_contents( $path, self::ACCESS_TEST_CONTENT ) !== false;
+	}
+
+	/**
+	 * Get the URL to the log directory.
+	 *
+	 * Checks the uploads folder and wp-content before ABSPATH, because they
+	 * can be outside ABSPATH and still be public, for example when WordPress
+	 * is installed in a subfolder like /wp/ or on Bedrock.
+	 *
+	 * @return string|false The URL to the log directory, or false if the folder
+	 *                      is not inside a folder WordPress serves.
 	 */
 	private function get_log_directory_url() {
-		$log_directory = $this->get_log_directory_path();
+		$log_directory = wp_normalize_path( $this->get_log_directory_path() );
+		$upload_dir    = wp_get_upload_dir();
 
-		// Check if the log directory is inside ABSPATH (WordPress root).
-		// If so, it's potentially publicly accessible.
-		if ( strpos( $log_directory, ABSPATH ) !== 0 ) {
+		$bases = [
+			[ $upload_dir['basedir'], $upload_dir['baseurl'] ],
+			[ WP_CONTENT_DIR, content_url() ],
+			[ ABSPATH, site_url() ],
+		];
+
+		foreach ( $bases as [ $base_path, $base_url ] ) {
+			$base_path = trailingslashit( wp_normalize_path( $base_path ) );
+
+			if ( strpos( $log_directory, $base_path ) !== 0 ) {
+				continue;
+			}
+
+			$relative_path = substr( $log_directory, strlen( $base_path ) );
+
+			return trailingslashit( $base_url ) . $relative_path;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Get an Nginx rule that blocks the log folder, built from its real URL path.
+	 *
+	 * Uses a ^~ prefix location, because Nginx skips regex locations when a
+	 * longer prefix location matches, and many hosts have one for uploads.
+	 *
+	 * @return string|false The rule, or false if the folder has no URL.
+	 */
+	private function get_nginx_deny_rule() {
+		$directory_url = $this->get_log_directory_url();
+
+		if ( ! $directory_url ) {
 			return false;
 		}
 
-		// Get the relative path from ABSPATH.
-		$relative_path = substr( $log_directory, strlen( ABSPATH ) );
+		$path = wp_parse_url( $directory_url, PHP_URL_PATH );
 
-		// Build the URL.
-		return site_url( $relative_path );
+		if ( ! $path ) {
+			return false;
+		}
+
+		return 'location ^~ ' . trailingslashit( $path ) . ' { deny all; }';
+	}
+
+	/**
+	 * Get the URL to the access test file.
+	 *
+	 * @return string|false The URL, or false if the folder is not served by WordPress.
+	 */
+	private function get_access_test_file_url() {
+		$directory_url = $this->get_log_directory_url();
+
+		if ( ! $directory_url ) {
+			return false;
+		}
+
+		return trailingslashit( $directory_url ) . self::ACCESS_TEST_FILENAME;
 	}
 
 	/**
@@ -562,6 +767,9 @@ class File_Channel extends Channel {
 		// Sanitize keep files (integer between 1 and 365).
 		$keep_files              = isset( $input['keep_files'] ) ? absint( $input['keep_files'] ) : 30;
 		$sanitized['keep_files'] = min( 365, max( 1, $keep_files ) );
+
+		// Run the public access check again on the next settings page view.
+		delete_transient( $this->get_access_check_transient_key() );
 
 		return $sanitized;
 	}
@@ -608,12 +816,7 @@ class File_Channel extends Channel {
 	 * @return string Log directory path with trailing slash.
 	 */
 	public function get_log_directory_path() {
-		// Use a random token for directory name (stored in settings for stability).
-		$folder_token = $this->get_folder_token();
-
-		// Use uploads directory for VIP compatibility.
-		$upload_dir        = wp_get_upload_dir();
-		$default_directory = trailingslashit( $upload_dir['basedir'] ) . 'simple-history-logs-' . $folder_token;
+		$default_directory = $this->get_default_log_directory_path();
 
 		/**
 		 * Filter the log directory path.
@@ -637,6 +840,31 @@ class File_Channel extends Channel {
 		$log_directory = trailingslashit( $log_directory );
 
 		return $log_directory;
+	}
+
+	/**
+	 * Get the log directory path before the log_directory filter runs.
+	 *
+	 * @return string Path without a trailing slash.
+	 */
+	private function get_default_log_directory_path() {
+		// Use a random token for directory name (stored in settings for stability).
+		$folder_token = $this->get_folder_token();
+
+		// Use uploads directory for VIP compatibility.
+		$upload_dir = wp_get_upload_dir();
+
+		return trailingslashit( $upload_dir['basedir'] ) . 'simple-history-logs-' . $folder_token;
+	}
+
+	/**
+	 * Check if a directory is the plugin's own log folder, not one set with the filter.
+	 *
+	 * @param string $directory Directory path.
+	 * @return bool
+	 */
+	private function is_default_log_directory( $directory ) {
+		return trailingslashit( $directory ) === trailingslashit( $this->get_default_log_directory_path() );
 	}
 
 	/**
@@ -678,19 +906,63 @@ class File_Channel extends Channel {
 	}
 
 	/**
+	 * Get the secret suffix added to log filenames.
+	 *
+	 * Random and stored in an option, like the folder token, so it stays the
+	 * same when the site's salts are changed.
+	 *
+	 * @return string 16 hex characters, or an empty string if filtered away.
+	 */
+	private function get_filename_suffix() {
+		$option_name = 'simple_history_file_channel_filename_suffix';
+		$suffix      = get_option( $option_name );
+
+		if ( ! is_string( $suffix ) || ! preg_match( '/^[0-9a-f]{16}$/', $suffix ) ) {
+			$suffix = bin2hex( random_bytes( 8 ) );
+			update_option( $option_name, $suffix, false );
+		}
+
+		/**
+		 * Filter the secret suffix added to log filenames.
+		 *
+		 * Return an empty string to use names without a suffix, like
+		 * events-2026-12-18.log, for example for a log reader that needs a
+		 * predictable name. Only do this when the log folder cannot be read
+		 * from the web. Any other value than an empty string or 16 lowercase
+		 * hex characters is ignored, so that cleanup of old files still
+		 * finds them.
+		 *
+		 * @since 5.39.0
+		 *
+		 * @param string $suffix 16 hex characters.
+		 */
+		$filtered = apply_filters( 'simple_history/file_channel/filename_suffix', $suffix );
+
+		if ( $filtered === '' || ( is_string( $filtered ) && preg_match( '/^[0-9a-f]{16}$/', $filtered ) ) ) {
+			return $filtered;
+		}
+
+		return $suffix;
+	}
+
+	/**
 	 * Get the log filename based on rotation frequency.
 	 *
 	 * Example formats:
-	 * - Daily: events-2023-10-01.log
-	 * - Weekly: events-2023-W40.log
-	 * - Monthly: events-2023-10.log
+	 * - Daily: events-2023-10-01-<hash>.log
+	 * - Weekly: events-2023-W40-<hash>.log
+	 * - Monthly: events-2023-10-<hash>.log
+	 *
+	 * The hash is a stable secret suffix that makes file URLs hard to guess.
+	 * Files from older versions have no suffix.
 	 *
 	 * @param string $rotation Rotation frequency.
 	 * @return string|false Log filename or false on error.
 	 */
 	private function get_log_filename( $rotation ) {
 		$base_name = 'events';
-		$extension = '.log';
+		$suffix    = $this->get_filename_suffix();
+		$extension = ( $suffix === '' ? '' : '-' . $suffix ) . '.log';
 
 		switch ( $rotation ) {
 			case 'daily':
@@ -710,7 +982,7 @@ class File_Channel extends Channel {
 	/**
 	 * Ensure a directory exists and is writable.
 	 *
-	 * Creates security files (.htaccess and index.php) when creating a new directory.
+	 * Creates security files (.htaccess and index.php) if they are missing.
 	 *
 	 * @param string $directory Directory path.
 	 * @return bool True if directory exists and is writable.
@@ -718,7 +990,19 @@ class File_Channel extends Channel {
 	private function ensure_directory_exists( $directory ) {
 		if ( is_dir( $directory ) ) {
 			// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_is_writable
-			return is_writable( $directory );
+			if ( ! is_writable( $directory ) ) {
+				return false;
+			}
+
+			// Add security files if they are missing, but only to our own
+			// folder. A folder set with the log_directory filter may be shared
+			// with other files, so leave it as it is.
+			if ( $this->is_default_log_directory( $directory ) ) {
+				$this->create_htaccess_file( $directory );
+				$this->create_index_file( $directory );
+			}
+
+			return true;
 		}
 
 		// Try to create the directory.
@@ -811,11 +1095,23 @@ class File_Channel extends Channel {
 		}
 
 		// Get files that match the current rotation pattern only.
-		$pattern   = $this->get_cleanup_pattern( $rotation );
-		$log_files = glob( $log_dir . $pattern );
+		$log_files = glob( $log_dir . 'events-*.log*' );
 
 		// glob() returns false on error, not an empty array.
-		if ( ! is_array( $log_files ) || count( $log_files ) <= $keep_files ) {
+		if ( ! is_array( $log_files ) ) {
+			return;
+		}
+
+		// Match both old names without suffix and new names with suffix.
+		$regex     = $this->get_cleanup_pattern( $rotation );
+		$log_files = array_filter(
+			$log_files,
+			static function ( $file ) use ( $regex ) {
+				return preg_match( $regex, basename( $file ) ) === 1;
+			}
+		);
+
+		if ( count( $log_files ) <= $keep_files ) {
 			return;
 		}
 
@@ -832,28 +1128,30 @@ class File_Channel extends Channel {
 	}
 
 	/**
-	 * Get the glob pattern for cleanup based on rotation frequency.
+	 * Get the regex for cleanup based on rotation frequency.
+	 *
+	 * Matches names with and without the secret suffix, for example
+	 * events-2025-01-23.log (old) and events-2025-01-23-0123456789abcdef.log.
 	 *
 	 * @param string $rotation The rotation frequency.
-	 * @return string The glob pattern to match log files.
+	 * @return string The regex to match log filenames.
 	 */
 	private function get_cleanup_pattern( $rotation ) {
+		$suffix = '(?:-[0-9a-f]{16})?\.log.*$/';
+
 		switch ( $rotation ) {
 			case 'daily':
-				// Matches files like events-2025-01-23.log.
-				return 'events-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].log*';
+				return '/^events-\d{4}-\d{2}-\d{2}' . $suffix;
 
 			case 'weekly':
-				// Matches files like events-2025-W04.log.
-				return 'events-[0-9][0-9][0-9][0-9]-W[0-9][0-9].log*';
+				return '/^events-\d{4}-W\d{2}' . $suffix;
 
 			case 'monthly':
-				// Matches files like events-2025-01.log.
-				return 'events-[0-9][0-9][0-9][0-9]-[0-9][0-9].log*';
+				return '/^events-\d{4}-\d{2}' . $suffix;
 
 			default:
 				// Fallback for any unexpected rotation values.
-				return 'events*.log*';
+				return '/^events.*\.log.*$/';
 		}
 	}
 

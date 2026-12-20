@@ -122,8 +122,7 @@ class ChannelsManagerTest extends \Codeception\TestCase\WPTestCase {
 		$this->manager->process_logged_event( $context, $data, $logger );
 
 		// Verify the log file was created
-		$log_dir = $this->invoke_method( $file_channel, 'get_log_directory_path', [] );
-		$log_file = $log_dir . '/events-' . current_time( 'Y-m-d' ) . '.log';
+		$log_file = $this->invoke_method( $file_channel, 'get_log_file_path', [] );
 
 		$this->assertFileExists( $log_file );
 
@@ -135,7 +134,7 @@ class ChannelsManagerTest extends \Codeception\TestCase\WPTestCase {
 
 		// Clean up
 		@unlink( $log_file );
-		@rmdir( $log_dir );
+		@rmdir( dirname( $log_file ) );
 		delete_option( 'simple_history_channel_file' );
 	}
 
@@ -160,8 +159,7 @@ class ChannelsManagerTest extends \Codeception\TestCase\WPTestCase {
 		$this->manager->process_logged_event( $context, $data, $logger );
 
 		// Verify no log file was created
-		$log_dir = $this->invoke_method( $file_channel, 'get_log_directory_path', [] );
-		$log_file = $log_dir . '/events-' . current_time( 'Y-m-d' ) . '.log';
+		$log_file = $this->invoke_method( $file_channel, 'get_log_file_path', [] );
 
 		$this->assertFileDoesNotExist( $log_file );
 

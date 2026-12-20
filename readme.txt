@@ -274,6 +274,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Changed**
 
 -   Tested on WordPress 7.2.
+-   Log file names in the Local file channel now end with a random suffix, so they are hard to guess. Before: `events-2026-12-18.log`. After: `events-2026-12-18-0123456789abcdef.log`. Old files keep their names and are still cleaned up. A new file is started for the current day, week or month after updating. Log shippers that follow one exact file name need updating; patterns like `events-*.log` still match. To keep the old names, for example when the log folder is outside the web root, return an empty string from the new `simple_history/file_channel/filename_suffix` filter.
 -   A setting that was cleared or set for the first time now shows what the empty value means in the event details, such as "category (default)" for a permalink base, "Plain" for the permalink structure, or "(empty)".
 -   Experimental — Failed email events now say which plugin or function sent the email, how it was sent (PHP mail, sendmail or SMTP server and port), the sender's domain and whether it matches the site's, the error code, and the recipients' domains. For WordPress's own emails they also name the email, like "Password reset". Email addresses, subjects and message text are still not stored. The summary of failures not logged one by one says which code sent them.
 
@@ -284,6 +285,8 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 **Fixed**
 
+-   The Local file channel now checks if the log files can be downloaded from the web, instead of linking to the folder. Before, the link could show a blank page even when the files were public, for example on Nginx. If the files are public, a warning explains how to protect them.
+-   The Local file channel adds its `.htaccess` and `index.php` protection files to its existing log folder when they are missing. A folder set with the `simple_history/file_channel/log_directory` filter is left as it is.
 -   Changes made on Settings → Permalinks are logged again.
 -   Uploading a plugin or theme zip no longer logs the zip file as a created and deleted attachment.
 -   Plugin auto-updates that WordPress rolls back now show why, such as a PHP fatal error or the site failing to reach itself, and the update event before them says the update was rolled back.
