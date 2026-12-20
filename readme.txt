@@ -284,6 +284,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 **Fixed**
 
+-   The Local file channel now checks if the log files can be downloaded from the web, instead of linking to the folder. Before, the link could show a blank page even when the files were public, for example on Nginx. If the files are public, a warning explains how to protect them.
 -   Changes made on Settings → Permalinks are logged again.
 -   Uploading a plugin or theme zip no longer logs the zip file as a created and deleted attachment.
 -   Plugin auto-updates that WordPress rolls back now show why, such as a PHP fatal error or the site failing to reach itself, and the update event before them says the update was rolled back.

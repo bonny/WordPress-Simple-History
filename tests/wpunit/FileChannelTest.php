@@ -265,6 +265,101 @@ class FileChannelTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * The log folder URL is built from the uploads folder, so it is found even
+	 * when uploads are outside ABSPATH, like WordPress in a /wp/ subfolder.
+	 */
+	public function test_log_directory_url_when_uploads_are_outside_abspath() {
+		$fake_uploads = function ( $uploads ) {
+			$uploads['basedir'] = '/srv/public_html/wp-content/uploads';
+			$uploads['baseurl'] = 'https://example.org/wp-content/uploads';
+
+			return $uploads;
+		};
+
+		add_filter( 'upload_dir', $fake_uploads );
+		$url  = $this->invoke_method( $this->channel, 'get_log_directory_url', [] );
+		$rule = $this->invoke_method( $this->channel, 'get_nginx_deny_rule', [] );
+		remove_filter( 'upload_dir', $fake_uploads );
+
+		$token = get_option( 'simple_history_file_channel_folder_token' );
+
+		$this->assertSame( 'https://example.org/wp-content/uploads/simple-history-logs-' . $token . '/', $url );
+		$this->assertSame( 'location ^~ /wp-content/uploads/simple-history-logs-' . $token . '/ { deny all; }', $rule );
+	}
+
+	/**
+	 * A folder outside every served folder has no URL and no Nginx rule.
+	 */
+	public function test_log_directory_url_outside_web_root() {
+		$outside = function () {
+			return '/var/log/simple-history';
+		};
+
+		add_filter( 'simple_history/file_channel/log_directory', $outside );
+		$url  = $this->invoke_method( $this->channel, 'get_log_directory_url', [] );
+		$rule = $this->invoke_method( $this->channel, 'get_nginx_deny_rule', [] );
+		remove_filter( 'simple_history/file_channel/log_directory', $outside );
+
+		$this->assertFalse( $url );
+		$this->assertFalse( $rule );
+	}
+
+	/**
+	 * The access check only says "blocked" when the server refuses the file,
+	 * and only "public" when it returns the test file's content.
+	 *
+	 * @dataProvider access_check_responses
+	 *
+	 * @param int    $code     HTTP status code.
+	 * @param bool   $marker   Whether the body contains the test file text.
+	 * @param string $expected Expected status.
+	 */
+	public function test_access_check_status( $code, $marker, $expected ) {
+		wp_mkdir_p( $this->channel->get_log_directory_path() );
+		delete_transient( $this->invoke_method( $this->channel, 'get_access_check_transient_key', [] ) );
+
+		$test_content = ( new \ReflectionClass( File_Channel::class ) )->getConstant( 'ACCESS_TEST_CONTENT' );
+		$body         = $marker ? $test_content : '<html>Some other page</html>';
+
+		$fake_response = function () use ( $code, $body ) {
+			return [
+				'headers'  => [],
+				'body'     => $body,
+				'response' => [
+					'code'    => $code,
+					'message' => '',
+				],
+				'cookies'  => [],
+			];
+		};
+
+		add_filter( 'pre_http_request', $fake_response );
+		$status = $this->invoke_method( $this->channel, 'get_access_check_status', [] );
+		remove_filter( 'pre_http_request', $fake_response );
+
+		delete_transient( $this->invoke_method( $this->channel, 'get_access_check_transient_key', [] ) );
+
+		$this->assertSame( $expected, $status );
+	}
+
+	/**
+	 * Responses for test_access_check_status.
+	 *
+	 * @return array
+	 */
+	public function access_check_responses() {
+		return [
+			'200 with test text'    => [ 200, true, 'public' ],
+			'200 without test text' => [ 200, false, 'unknown' ],
+			'401'                   => [ 401, false, 'blocked' ],
+			'403'                   => [ 403, false, 'blocked' ],
+			'301 redirect'          => [ 301, false, 'unknown' ],
+			'404'                   => [ 404, false, 'unknown' ],
+			'500'                   => [ 500, false, 'unknown' ],
+		];
+	}
+
+	/**
 	 * Test log directory path output.
 	 */
 	public function test_log_directory_path() {
