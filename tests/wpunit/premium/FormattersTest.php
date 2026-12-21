@@ -445,6 +445,45 @@ class FormattersTest extends PremiumTestCase {
 		$this->assertStringNotContainsString( "\r", $output );
 	}
 
+	public function test_local_syslog_message_includes_event_id_user_and_ip(): void {
+		$event       = $this->get_sample_event_data();
+		$event['id'] = 123;
+
+		$event['context']['_user_login']         = "John \"Doe\"\nforged";
+		$event['context']['_server_remote_addr'] = '203.0.113.5';
+
+		$method = new \ReflectionMethod( Local_Syslog_Channel::class, 'format_message' );
+		$method->setAccessible( true );
+		$output = $method->invoke( new Local_Syslog_Channel(), $event, 'Logged in' );
+
+		$this->assertSame(
+			'[SimpleUserLogger] INFO initiator=wp_user event_id=123 user_id=42 user_login="John \"Doe\"\nforged" server_remote_addr=203.0.113.5 message_key=user_logged_in: Logged in',
+			$output
+		);
+		$this->assertStringNotContainsString( "\n", $output );
+
+		// No event ID, user or IP: the line has no empty pairs.
+		$output = $method->invoke( new Local_Syslog_Channel(), [ 'context' => [] ], 'Test' );
+
+		$this->assertSame( '[Unknown] INFO initiator=unknown message_key=-: Test', $output );
+	}
+
+	public function test_splunk_and_datadog_include_event_id(): void {
+		$event       = $this->get_sample_event_data();
+		$event['id'] = 123;
+
+		$splunk  = ( new Splunk_Formatter() )->format_as_array( $event, 'Logged in' );
+		$datadog = ( new Datadog_Formatter() )->format_as_array( $event, 'Logged in' );
+
+		$this->assertSame( 123, $splunk['event']['event_id'] );
+		$this->assertSame( 123, $datadog['event_id'] );
+
+		// No event ID: no key.
+		$splunk = ( new Splunk_Formatter() )->format_as_array( $this->get_sample_event_data(), 'Logged in' );
+
+		$this->assertArrayNotHasKey( 'event_id', $splunk['event'] );
+	}
+
 	public function test_webhook_details_placeholders(): void {
 		$method = new \ReflectionMethod( Webhook_Channel::class, 'process_template' );
 		$method->setAccessible( true );
