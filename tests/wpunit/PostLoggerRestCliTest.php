@@ -202,6 +202,95 @@ class PostLoggerRestCliTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * oembed_cache posts are WordPress's internal cache for embeds and must
+	 * not be logged, from WP-CLI or from wp-admin.
+	 *
+	 * WordPress creates one when the_content runs outside a post, for example
+	 * when a theme runs it on outgoing emails. Logging them filled the log with
+	 * empty "Created oembed_cache" events, and with the Content Changes alert
+	 * on, each alert email created a new one, which sent a new alert email.
+	 */
+	public function test_does_not_log_oembed_cache_post_via_wp_cli() {
+		add_filter( 'simple_history/is_wp_cli', '__return_true' );
+
+		$this->assert_oembed_cache_post_is_not_logged();
+	}
+
+	/**
+	 * See test_does_not_log_oembed_cache_post_via_wp_cli().
+	 */
+	public function test_does_not_log_oembed_cache_post_in_admin() {
+		set_current_screen( 'post' );
+
+		$this->assert_oembed_cache_post_is_not_logged();
+	}
+
+	/**
+	 * The real path: the_content runs on text that is not a post, like a theme
+	 * formatting an outgoing email. WordPress's auto-embed caches the link as
+	 * an oembed_cache post, and that must not be logged.
+	 */
+	public function test_the_content_outside_a_post_does_not_log_the_embed_cache() {
+		set_current_screen( 'post' );
+
+		// No current post, so WP_Embed caches in an oembed_cache post.
+		$GLOBALS['post'] = null;
+
+		// Fake the embed lookup so no HTTP request is made.
+		$fake_embed = function () {
+			return '<iframe title="Fake embed"></iframe>';
+		};
+		add_filter( 'pre_oembed_result', $fake_embed );
+
+		$url          = 'https://example.org/wp-admin/admin.php?page=simple_history_admin_menu_page#simple-history/event/123';
+		$count_before = $this->get_event_count();
+
+		apply_filters( 'the_content', "A post was created.\n\n" . $url . "\n" );
+
+		remove_filter( 'pre_oembed_result', $fake_embed );
+
+		$cache_posts = get_posts(
+			array(
+				'post_type'   => 'oembed_cache',
+				'post_status' => 'any',
+				'numberposts' => -1,
+			)
+		);
+
+		$this->assertNotEmpty( $cache_posts, 'the_content outside a post should create an oembed_cache post, or this test proves nothing' );
+
+		$this->assertEquals(
+			$count_before,
+			$this->get_event_count(),
+			'The oembed_cache post created by the_content must not produce a log row'
+		);
+	}
+
+	/**
+	 * Create an oembed_cache post like WP_Embed does and check nothing is logged.
+	 */
+	private function assert_oembed_cache_post_is_not_logged() {
+		$count_before = $this->get_event_count();
+
+		$post_id = wp_insert_post(
+			array(
+				'post_type'    => 'oembed_cache',
+				'post_name'    => md5( 'https://example.org/some-link' ),
+				'post_status'  => 'publish',
+				'post_content' => '{{unknown}}',
+			)
+		);
+
+		$this->assertGreaterThan( 0, $post_id );
+
+		$this->assertEquals(
+			$count_before,
+			$this->get_event_count(),
+			'Creating an oembed_cache post must not produce a log row'
+		);
+	}
+
+	/**
 	 * WP-CLI: the logged event must include a content diff (prev vs new).
 	 *
 	 * Currently FAILS — save_prev_post_data() is never called for WP-CLI, so
