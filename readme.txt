@@ -274,23 +274,23 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Changed**
 
 -   Tested on WordPress 7.2.
--   Posts of type `oembed_cache` are no longer logged. WordPress creates them to cache embeds when `the_content` runs outside a post, for example when a theme formats outgoing emails with it. They showed up as empty "Created oembed_cache" events, and together with the Premium "Content Changes" email alert they could cause a loop where each alert email created a new event and a new email.
--   Log file names in the Local file channel now end with a random suffix, so they are even harder to guess. Before: `events-2026-12-18.log`. After: `events-2026-12-18-0123456789abcdef.log`. Old files keep their names and are still cleaned up. A new file is started for the current day, week or month after updating. Log shippers that follow one exact file name need updating; patterns like `events-*.log` still match. To keep the old names, for example when the log folder is outside the web root, return an empty string from the new `simple_history/file_channel/filename_suffix` filter.
--   A setting that was cleared or set for the first time now shows what the empty value means in the event details, such as "category (default)" for a permalink base, "Plain" for the permalink structure, or "(empty)".
--   Experimental — Failed email events now say which plugin or function sent the email, how it was sent (PHP mail, sendmail or SMTP server and port), the sender's domain and whether it matches the site's, the error code, and the recipients' domains. For WordPress's own emails they also name the email, like "Password reset". Email addresses, subjects and message text are still not stored. The summary of failures not logged one by one says which code sent them.
+-   Posts of type `oembed_cache`, WordPress's hidden cache for embeds, are no longer logged. Together with Premium email alerts they could cause a loop of alert emails.
+-   Local file channel: log file names end with a random suffix, like `events-2026-12-18-0123456789abcdef.log`, so they can't be guessed. Use the `simple_history/file_channel/filename_suffix` filter to keep the old names.
+-   Event details show what an empty setting means, such as "Plain" for the permalink structure or "category (default)" for a permalink base.
+-   Experimental — Failed email events say which plugin or function sent the email, how it was sent and the error code. Email addresses, subjects and message text are still not stored.
 
 **Added**
 
--   Changes to the new "Random base" permalink setting in WordPress 7.2 are logged.
--   Experimental — A warning in the log when 1,000 or more emails are sent within an hour, with which plugin or function sent them. Change the number with the `simple_history/mail_volume/threshold` filter, or return 0 to turn it off. Nothing is blocked.
+-   Changes to the "Random base" permalink setting in WordPress 7.2 are logged.
+-   Experimental — A warning when 1,000 or more emails are sent within an hour, with what sent them. Change the limit with the `simple_history/mail_volume/threshold` filter.
 
 **Fixed**
 
--   The Local file channel now checks if the log files can be downloaded from the web, instead of linking to the folder. Before, the link could show a blank page even when the files were public, for example on Nginx. If the files are public, a warning explains how to protect them.
--   The Local file channel adds its `.htaccess` and `index.php` protection files to its existing log folder when they are missing. A folder set with the `simple_history/file_channel/log_directory` filter is left as it is.
+-   Local file channel: the settings page checks if your log files can be downloaded from the web, and warns you if they can.
+-   Local file channel: missing `.htaccess` and `index.php` files are added back to the log folder.
 -   Changes made on Settings → Permalinks are logged again.
--   Uploading a plugin or theme zip no longer logs the zip file as a created and deleted attachment.
--   Plugin auto-updates that WordPress rolls back now show why, such as a PHP fatal error or the site failing to reach itself, and the update event before them says the update was rolled back.
+-   Uploading a plugin or theme zip no longer logs the zip as a created and deleted attachment.
+-   Plugin auto-updates that WordPress rolls back now show why.
 
 ### 5.38.0 (December 2026)
 
