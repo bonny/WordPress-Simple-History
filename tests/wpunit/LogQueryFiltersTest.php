@@ -508,6 +508,46 @@ class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * A database that looks up the message key of one event at a time reads
+	 * all columns used from the context table for every context row of the
+	 * event. With `value` among them that is the full text of posts, and the
+	 * filter took seconds.
+	 */
+	public function test_messages_filter_does_not_read_values_of_other_context() {
+		$queries = [];
+		$collect = static function ( $sql ) use ( &$queries ) {
+			if ( strpos( $sql, "'post_updated'" ) !== false ) {
+				$queries[] = $sql;
+			}
+
+			return $sql;
+		};
+
+		add_filter( 'query', $collect );
+		$names = $this->query_names( [ 'messages' => 'SimplePostLogger:post_updated' ] );
+		remove_filter( 'query', $collect );
+
+		$this->assertSame( [ 'updated' ], $names );
+		$this->assertNotEmpty( $queries );
+
+		foreach ( $queries as $sql ) {
+			$this->assertStringContainsString( "message_keys.key = '_message_key'", $sql );
+			$this->assertStringContainsString( "message_values.value IN ('post_updated')", $sql );
+			$this->assertStringNotContainsString( 'message_keys.value', $sql );
+		}
+	}
+
+	/**
+	 * Only the message key counts, not other context with the same value.
+	 */
+	public function test_messages_filter_ignores_same_value_in_other_context() {
+		$this->ids['other'] = $this->insert_event( 'SimplePostLogger', 'post_trashed', time() - 60, [ 'note' => 'post_updated' ] );
+
+		$this->assertSame( [ 'updated' ], $this->query_names( [ 'messages' => 'SimplePostLogger:post_updated' ] ) );
+		$this->assertSame( [ 'other', 'cron', 'failed', 'login', 'created' ], $this->query_names( [ 'exclude_messages' => 'SimplePostLogger:post_updated' ] ) );
+	}
+
+	/**
 	 * @param int $number Number of rows.
 	 * @return array<string> Repeat counts of the newest rows in the grouped log.
 	 */
