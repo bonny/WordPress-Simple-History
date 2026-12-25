@@ -51,13 +51,11 @@ jobs:
         # inside the php-cli container, so that is the PHP actually running the
         # plugin. PHP_VERSION only has to make a WordPress tag that exists.
         #
-        # One axis is deliberately absent, blocked by the harness rather than by
-        # the plugin: MySQL. The WordPress test harness turns every table into a
-        # TEMPORARY table, and MySQL cannot open one twice in a single query, so
-        # anything joining the contexts table to itself dies with "Can't reopen
-        # table". Identical on 5.7 and 8.0, 46 tests either way, while MariaDB
-        # has no such restriction. A real site has permanent tables, so this says
-        # nothing about production, and proving that needs its own work.
+        # MySQL needs the clean-up in tests/_support/Helper/Wpunit.php _after().
+        # The WordPress test harness turns CREATE TABLE into CREATE TEMPORARY
+        # TABLE, and MySQL cannot open a temporary table twice in a single query,
+        # so a copy left behind by one test breaks later ones with "Can't reopen
+        # table". MariaDB has no such restriction.
         name: wpunit · ${{ matrix.label }}
         runs-on: ubuntu-latest
 
@@ -109,6 +107,21 @@ jobs:
                       php: '8.1'
                       cli: '74'
                       db: 'mariadb:10.5'
+
+                    # The grouped log query counts repeats with user variables,
+                    # which depends on how the server runs the query, so MariaDB
+                    # passing says little about MySQL.
+                    - label: WP 6.8 · PHP 8.1 · MySQL 8.0
+                      wordpress: '6.8'
+                      php: '8.1'
+                      cli: '81'
+                      db: 'mysql:8.0'
+
+                    - label: WP 6.8 · PHP 8.1 · MySQL 8.4
+                      wordpress: '6.8'
+                      php: '8.1'
+                      cli: '81'
+                      db: 'mysql:8.4'
 
                     # Log_Query takes a different path on SQLite, and the
                     # occasion-grouping tests skip themselves there.

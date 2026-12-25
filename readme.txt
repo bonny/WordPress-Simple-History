@@ -271,6 +271,10 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 ### Unreleased
 
+**Changed**
+
+-   The event log loads much faster on sites with large activity logs. On a test site with 5,400 events and 495,000 rows of event details, the default view went from 2.6 seconds to 0.3.
+
 **Fixed**
 
 -   Missing database tables, for example after a site was duplicated, are recreated when you open the log.

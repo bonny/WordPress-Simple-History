@@ -374,4 +374,144 @@ class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
 
 		$wpdb->suppress_errors( false );
 	}
+
+	/**
+	 * Run a grouped query and get its log rows and the SQL that grouped them.
+	 *
+	 * @return array{array<object>,string[]}
+	 */
+	private function get_grouped_rows_and_sql() {
+		$queries = [];
+		$collect = static function ( $sql ) use ( &$queries ) {
+			if ( strpos( $sql, 'INNER_SQL_QUERY_STATEMENT' ) !== false ) {
+				$queries[] = $sql;
+			}
+
+			return $sql;
+		};
+
+		add_filter( 'query', $collect );
+		$result = ( new Log_Query() )->query( [] );
+		remove_filter( 'query', $collect );
+
+		$this->assertIsArray( $result, 'The query failed.' );
+
+		return [ $result['log_rows'], $queries ];
+	}
+
+	/**
+	 * Looking up the message key of every event in the log took seconds on
+	 * sites with much context, and nothing used it.
+	 */
+	public function test_grouped_query_does_not_read_context_of_all_events() {
+		$this->skip_on_sqlite( 'events are not grouped there.' );
+
+		[ $rows, $queries ] = $this->get_grouped_rows_and_sql();
+
+		// A filter that leaves the clauses alone does not make the query slow.
+		add_filter( 'simple_history/log_query_inner_where_array', static fn( $where ) => $where );
+		wp_cache_flush();
+		$queries = array_merge( $queries, $this->get_grouped_rows_and_sql()[1] );
+
+		// One query for the rows and one for the total, each time.
+		$this->assertCount( 4, $queries );
+
+		foreach ( $queries as $sql ) {
+			$this->assertStringNotContainsString( 'simple_history_contexts', $sql );
+		}
+
+		// The rows still have their message key.
+		$this->assertSame(
+			[ 'user_login_failed', 'user_logged_in', 'post_updated', 'post_created' ],
+			array_slice( wp_list_pluck( $rows, 'context_message_key' ), 1 )
+		);
+	}
+
+	/**
+	 * Other plugins can filter on the message key, with or without the name of
+	 * the joined table.
+	 *
+	 * @testWith ["contexts.value = 'post_updated'"]
+	 *           ["`contexts`.`value` = 'post_updated'"]
+	 *           ["value = 'post_updated'"]
+	 *
+	 * @param string $clause Where clause.
+	 */
+	public function test_where_filter_can_use_the_message_key( $clause ) {
+		$this->skip_on_sqlite( 'events are not grouped there.' );
+
+		add_filter(
+			'simple_history/log_query_inner_where_array',
+			static function ( $where ) use ( $clause ) {
+				$where[] = $clause;
+
+				return $where;
+			}
+		);
+
+		$this->assertSame( [ 'updated' ], $this->query_names( [] ) );
+	}
+
+	/**
+	 * Repeats are counted among the events that are left when another plugin
+	 * has added a clause.
+	 */
+	public function test_where_filter_keeps_repeat_counts() {
+		$this->skip_on_sqlite( 'events are not grouped there.' );
+
+		$time = time() - 60;
+
+		foreach ( [ 'user_login_failed', 'user_login_failed', 'user_logged_in', 'user_login_failed' ] as $index => $key ) {
+			$this->insert_event( 'SimpleUserLogger', $key, $time + $index, [], [ 'occasionsID' => $key ] );
+		}
+
+		$this->assertEquals( [ 1, 1, 2 ], $this->get_repeat_counts( 3 ) );
+
+		add_filter(
+			'simple_history/log_query_inner_where_array',
+			static function ( $where ) {
+				$where[] = "contexts.value != 'user_logged_in'";
+
+				return $where;
+			}
+		);
+
+		$this->assertEquals( [ 3 ], $this->get_repeat_counts( 1 ) );
+	}
+
+	/**
+	 * An event with its message key stored twice is still one event.
+	 */
+	public function test_event_with_two_message_keys_is_counted_once() {
+		global $wpdb;
+
+		$this->skip_on_sqlite( 'events are not grouped there.' );
+
+		$wpdb->insert(
+			\Simple_History\Simple_History::get_instance()->get_contexts_table_name(),
+			[
+				'history_id' => $this->ids['cron'],
+				'key'        => '_message_key',
+				'value'      => 'first',
+			]
+		);
+		$wpdb->insert(
+			\Simple_History\Simple_History::get_instance()->get_contexts_table_name(),
+			[
+				'history_id' => $this->ids['cron'],
+				'key'        => '_message_key',
+				'value'      => 'second',
+			]
+		);
+
+		$this->assertEquals( [ 1 ], $this->get_repeat_counts( 1 ) );
+	}
+
+	/**
+	 * @param int $number Number of rows.
+	 * @return array<string> Repeat counts of the newest rows in the grouped log.
+	 */
+	private function get_repeat_counts( $number ) {
+		return wp_list_pluck( ( new Log_Query() )->query( [ 'posts_per_page' => $number ] )['log_rows'], 'subsequentOccasions' );
+	}
 }
