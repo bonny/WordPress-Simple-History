@@ -2481,7 +2481,7 @@ class Log_Query {
 		}
 
 		if ( ! empty( $args['exclude_messages'] ) ) {
-			$inner_where[] = 'NOT ' . $this->get_messages_clause( $args['exclude_messages'] );
+			$inner_where[] = $this->get_exclude_messages_clause( $args['exclude_messages'] );
 		}
 
 		if ( isset( $args['exclude_user'] ) ) {
@@ -2704,6 +2704,11 @@ class Log_Query {
 	/**
 	 * Get a where clause for events with any of the messages.
 	 *
+	 * The value is read through a second join, by primary key. The database
+	 * often checks one event at a time, and then reads every column used from
+	 * `message_keys` for all context rows of the event. If `value` was one of
+	 * them that would be the full text of posts, which can take seconds.
+	 *
 	 * @param array<string,array<string>> $messages Message keys grouped by logger slug.
 	 * @return string
 	 */
@@ -2715,11 +2720,38 @@ class Log_Query {
 
 		foreach ( $messages as $logger_slug => $message_keys ) {
 			$conditions[] = $wpdb->prepare( '(logger = %s AND id IN ', $logger_slug )
+				. "( SELECT message_keys.history_id FROM {$contexts_table_name} AS message_keys"
+				. " INNER JOIN {$contexts_table_name} AS message_values ON message_values.context_id = message_keys.context_id"
+				. " WHERE message_keys.key = '_message_key' AND "
+				. $this->get_in_clause( 'message_values.value', $message_keys ) . ' ))';
+		}
+
+		return '(' . implode( ' OR ', $conditions ) . ')';
+	}
+
+	/**
+	 * Get a where clause for events with none of the messages.
+	 *
+	 * Reads the value directly, unlike `get_messages_clause()`: the database
+	 * collects the ids of the excluded events once, and an extra join only
+	 * makes that slower.
+	 *
+	 * @param array<string,array<string>> $messages Message keys grouped by logger slug.
+	 * @return string
+	 */
+	private function get_exclude_messages_clause( $messages ) {
+		global $wpdb;
+
+		$contexts_table_name = Simple_History::get_instance()->get_contexts_table_name();
+		$conditions          = [];
+
+		foreach ( $messages as $logger_slug => $message_keys ) {
+			$conditions[] = $wpdb->prepare( '(logger = %s AND id IN ', $logger_slug )
 				. "( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.key = '_message_key' AND "
 				. $this->get_in_clause( 'c.value', $message_keys ) . ' ))';
 		}
 
-		return '(' . implode( ' OR ', $conditions ) . ')';
+		return 'NOT (' . implode( ' OR ', $conditions ) . ')';
 	}
 
 	/**
