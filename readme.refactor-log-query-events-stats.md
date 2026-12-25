@@ -18,7 +18,7 @@ Make the two classes smaller and easier to change, without changing hooks, publi
 
 -   Missing tables were not recreated when a query was the first thing to need them.
 -   The IP address in failed login details was always empty (wrong context key). It is filled in now, with one row and count per username and address, and stays empty for users who may not see IP addresses.
--   Stats periods moved with the time zone of the database server, in `Events_Stats` and in the sidebar stats in `Helpers`. Premium's email report has the same fix on the add-ons branch `fix-email-report-timezone`. Release them close together, or the numbers and the lists in the email can cover different periods.
+-   Stats periods moved with the time zone of the database server, in `Events_Stats` and in the sidebar stats in `Helpers`. Premium's email report has the same fix on the add-ons branch with the same name. Release them close together, or the numbers and the lists in the email can cover different periods.
 -   Successful login details were empty on SQLite (`#` comments in the SQL).
 -   Pinned events were not put first on SQLite.
 -   An empty `users` argument, or one without a valid id, gave a database error. Empty is now no filter, and no valid id matches nothing.
