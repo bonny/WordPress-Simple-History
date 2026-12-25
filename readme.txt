@@ -269,6 +269,16 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 > Experimental entries are gated behind the "Experimental features" checkbox under Simple History → Settings. Tick it to try them, then share feedback so we know what to ship for everyone.
 
+### Unreleased
+
+**Fixed**
+
+-   Missing database tables, for example after a site was duplicated, are recreated when you open the log.
+-   Stats and email reports count the right events when the database server is not set to UTC.
+-   Pinned events are shown first on sites that use SQLite.
+-   Successful logins are listed in the detailed stats on sites that use SQLite.
+-   Filtering on an empty or invalid list of users in the REST API no longer gives a database error.
+
 ### 5.39.0 (December 2026)
 
 A small release. Log files in the Local file channel are safer: the settings page checks if they can be downloaded from the web, and file names get a random suffix. Also fixes a loop of Premium alert emails and logging of Settings → Permalinks.

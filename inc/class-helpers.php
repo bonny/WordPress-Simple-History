@@ -2192,11 +2192,11 @@ class Helpers {
 			'
                 SELECT count(*)
                 FROM %1$s
-                WHERE date >= FROM_UNIXTIME(%2$d)
+                WHERE date >= "%2$s"
                 AND logger IN %3$s
             ',
 			$simple_history->get_events_table_name(),
-			Date_Helper::get_last_n_days_start_timestamp( $period_days ),
+			gmdate( 'Y-m-d H:i:s', Date_Helper::get_last_n_days_start_timestamp( $period_days ) ),
 			$sqlStringLoggersUserCanRead
 		);
 
@@ -2304,13 +2304,13 @@ class Helpers {
 					FROM
 						%1$s
 					WHERE
-						date >= FROM_UNIXTIME(%2$d)
+						date >= "%2$s"
 						AND logger IN %3$s
 					GROUP BY yearDate
 					ORDER BY yearDate ASC
 				',
 				$simple_history->get_events_table_name(),
-				Date_Helper::get_last_n_days_start_timestamp( $period_days ),
+				gmdate( 'Y-m-d H:i:s', Date_Helper::get_last_n_days_start_timestamp( $period_days ) ),
 				$sqlStringLoggersUserCanRead,
 				$wp_offset_seconds
 			);
