@@ -121,6 +121,9 @@ class Log_Query {
 	 */
 	const METADATA_SEARCH_EXCLUDED_KEYS = [ '_annotation' ];
 
+	/** @var bool Whether another plugin changed the clauses in the last get_inner_where() call. */
+	private $is_inner_where_filtered = false;
+
 	/**
 	 * Get the exact context keys the current user may not search or filter on.
 	 *
@@ -545,10 +548,8 @@ class Log_Query {
 		 * Template uses number argument to sprintf to insert values.
 		 * Arguments:
 		 * 1 = table name for events.
-		 * 2 = table name for contexts.
-		 * 2 = where clause.
-		 *
-		 * TODO: Add where for messages. Check that both logger and key are correct.
+		 * 2 = join with the message key, or an empty string.
+		 * 3 = where clause.
 		 */
 		$inner_sql_statement_template = '
 
@@ -558,12 +559,10 @@ class Log_Query {
 				#message,
 				IF(@a=occasionsID,@counter:=@counter+1,@counter:=1) AS repeatCount,
 				IF(@counter=1,@groupby:=@groupby+1,@groupby) AS repeated,
-				@a:=occasionsId,
-				contexts.value as context_message_key
+				@a:=occasionsId
 			FROM %1$s AS h2
 
-			# Join column with message key so its searchable/filterable.
-			LEFT OUTER JOIN %2$s AS contexts ON (contexts.history_id = h2.id AND contexts.key = \'_message_key\')
+			%2$s
 
 			# Where statement.
 			%3$s
@@ -574,11 +573,22 @@ class Log_Query {
 		';
 
 		$inner_where_string = $this->get_where_string( $this->get_inner_where( $args ) );
+		$message_key_join   = '';
+
+		// The join reads context for every event in the log, which takes seconds
+		// on large logs. No clause here needs it, but clauses that other plugins
+		// add with simple_history/log_query_inner_where_array can use its columns.
+		if ( $this->is_inner_where_filtered ) {
+			$message_key_join = sprintf(
+				'LEFT OUTER JOIN %1$s AS contexts ON (contexts.history_id = h2.id AND contexts.key = \'_message_key\')',
+				$Simple_History->get_contexts_table_name()
+			);
+		}
 
 		$inner_sql_query_statement = sprintf(
 			$inner_sql_statement_template,
 			$Simple_History->get_events_table_name(), // 1
-			$Simple_History->get_contexts_table_name(), // 2
+			$message_key_join, // 2
 			$inner_where_string // 3
 		);
 
@@ -2500,9 +2510,11 @@ class Log_Query {
 		 * @param array $inner_where The inner where array.
 		 * @param array $args The arguments passed to the query.
 		 */
-		$inner_where = apply_filters( 'simple_history/log_query_inner_where_array', $inner_where, $args );
+		$filtered_inner_where = apply_filters( 'simple_history/log_query_inner_where_array', $inner_where, $args );
 
-		return $inner_where;
+		$this->is_inner_where_filtered = $filtered_inner_where !== $inner_where;
+
+		return $filtered_inner_where;
 	}
 
 	/**
