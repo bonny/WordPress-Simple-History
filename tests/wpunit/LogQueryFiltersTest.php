@@ -1,0 +1,377 @@
+<?php
+
+use Simple_History\Log_Query;
+
+/**
+ * Filters, argument formats and result metadata of Log_Query that no other
+ * test covers.
+ *
+ * Run with:
+ * docker compose run --rm php-cli vendor/bin/codecept run wpunit LogQueryFiltersTest
+ *
+ * @coversDefaultClass Simple_History\Log_Query
+ */
+class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
+	use \Helper\InsertsEvents;
+	use \Helper\SkipsOnSqlite;
+
+	/** @var array<string,int> Event ids by name. */
+	private $ids;
+
+	public function setUp(): void {
+		parent::setUp();
+
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'administrator' ] ) );
+		$this->delete_all_events();
+
+		$time = time() - HOUR_IN_SECONDS;
+
+		// Oldest first.
+		$this->ids = [
+			'created' => $this->insert_event( 'SimplePostLogger', 'post_created', $time, [ '_user_id' => '5' ] ),
+			'updated' => $this->insert_event( 'SimplePostLogger', 'post_updated', $time + 1, [ '_user_id' => '6' ], [ 'level' => 'debug' ] ),
+			'login'   => $this->insert_event( 'SimpleUserLogger', 'user_logged_in', $time + 2, [ '_user_id' => '5' ], [ 'level' => 'notice' ] ),
+			'failed'  => $this->insert_event(
+				'SimpleUserLogger',
+				'user_login_failed',
+				$time + 3,
+				[],
+				[
+					'level'     => 'warning',
+					'initiator' => 'web_user',
+				]
+			),
+			'cron'    => $this->insert_event( 'SimpleLogger', '', $time + 4, [], [ 'initiator' => 'wp' ] ),
+		];
+	}
+
+	/**
+	 * Names of the events a query returns, newest first.
+	 *
+	 * @param array<string,mixed> $args Query arguments.
+	 * @return string[]
+	 */
+	private function query_names( $args ) {
+		$result = ( new Log_Query() )->query( $args );
+
+		$this->assertIsArray( $result, 'The query failed.' );
+
+		$names = array_flip( $this->ids );
+
+		return array_map( static fn( $row ) => $names[ (int) $row->id ], $result['log_rows'] );
+	}
+
+	/**
+	 * @return array<string,array{array<string,mixed>,string[]}>
+	 */
+	public function provide_filters() {
+		$all = [ 'cron', 'failed', 'login', 'updated', 'created' ];
+
+		return [
+			'no filter'                       => [ [], $all ],
+
+			'loglevels string'                => [ [ 'loglevels' => 'debug, warning' ], [ 'failed', 'updated' ] ],
+			'loglevels array'                 => [ [ 'loglevels' => [ 'debug', ' warning ', '' ] ], [ 'failed', 'updated' ] ],
+			'loglevels empty'                 => [ [ 'loglevels' => '' ], $all ],
+			'exclude_loglevels'               => [ [ 'exclude_loglevels' => 'info, notice' ], [ 'failed', 'updated' ] ],
+
+			'loggers string'                  => [ [ 'loggers' => 'SimplePostLogger,SimpleLogger' ], [ 'cron', 'updated', 'created' ] ],
+			'loggers array'                   => [ [ 'loggers' => [ 'SimplePostLogger', 'SimpleLogger' ] ], [ 'cron', 'updated', 'created' ] ],
+			'loggers empty array'             => [ [ 'loggers' => [] ], $all ],
+			'loggers empty string'            => [ [ 'loggers' => '' ], [] ],
+			'exclude_loggers string'          => [ [ 'exclude_loggers' => 'SimplePostLogger, SimpleLogger' ], [ 'failed', 'login' ] ],
+			'exclude_loggers array'           => [ [ 'exclude_loggers' => [ 'SimplePostLogger', 'SimpleLogger' ] ], [ 'failed', 'login' ] ],
+			'exclude_loggers empty string'    => [ [ 'exclude_loggers' => '' ], $all ],
+
+			'messages string'                 => [ [ 'messages' => 'SimplePostLogger:post_created, SimpleUserLogger:user_logged_in' ], [ 'login', 'created' ] ],
+			'messages array with commas'      => [ [ 'messages' => [ 'SimplePostLogger:post_created,SimplePostLogger:post_updated', 'SimpleUserLogger:user_logged_in' ] ], [ 'login', 'updated', 'created' ] ],
+			'messages wrong logger'           => [ [ 'messages' => 'SimpleUserLogger:post_created' ], [] ],
+			'exclude_messages string'         => [ [ 'exclude_messages' => 'SimplePostLogger:post_created, SimpleUserLogger:user_logged_in' ], [ 'cron', 'failed', 'updated' ] ],
+			'exclude_messages same logger'    => [ [ 'exclude_messages' => [ 'SimplePostLogger:post_created,SimplePostLogger:post_updated' ] ], [ 'cron', 'failed', 'login' ] ],
+			'exclude_messages wrong logger'   => [ [ 'exclude_messages' => 'SimpleUserLogger:post_created' ], $all ],
+
+			'user'                            => [ [ 'user' => '5' ], [ 'login', 'created' ] ],
+			'users string'                    => [ [ 'users' => '5, 6' ], [ 'login', 'updated', 'created' ] ],
+			'users array'                     => [ [ 'users' => [ 6, '', 'x' ] ], [ 'updated' ] ],
+			'exclude_user'                    => [ [ 'exclude_user' => 5 ], [ 'cron', 'failed', 'updated' ] ],
+			'exclude_users string'            => [ [ 'exclude_users' => '5,6' ], [ 'cron', 'failed' ] ],
+			'exclude_users array'             => [ [ 'exclude_users' => [ 6 ] ], [ 'cron', 'failed', 'login', 'created' ] ],
+			'exclude_users empty'             => [ [ 'exclude_users' => [] ], $all ],
+
+			'initiator string'                => [ [ 'initiator' => 'web_user' ], [ 'failed' ] ],
+			'initiator array'                 => [ [ 'initiator' => [ 'web_user', '', 'wp' ] ], [ 'cron', 'failed' ] ],
+			'initiator empty array'           => [ [ 'initiator' => [] ], $all ],
+			'exclude_initiator string'        => [ [ 'exclude_initiator' => 'wp_user' ], [ 'cron', 'failed' ] ],
+			'exclude_initiator array'         => [ [ 'exclude_initiator' => [ 'wp_user', 'wp' ] ], [ 'failed' ] ],
+
+			'include and exclude, exclude wins' => [
+				[
+					'loggers'          => 'SimplePostLogger',
+					'exclude_messages' => 'SimplePostLogger:post_updated',
+				],
+				[ 'created' ],
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider provide_filters
+	 *
+	 * @param array<string,mixed> $args     Query arguments.
+	 * @param string[]            $expected Names of the events to expect.
+	 */
+	public function test_filter( $args, $expected ) {
+		$this->assertSame( $expected, $this->query_names( $args ) );
+		$this->assertSame( $expected, $this->query_names( $args + [ 'ungrouped' => true ] ), 'Ungrouped' );
+	}
+
+	/**
+	 * The empty list became "IN ()", which is a syntax error.
+	 */
+	public function test_empty_users_is_no_filter() {
+		$this->assertCount( 5, $this->query_names( [ 'users' => [] ] ) );
+		$this->assertCount( 5, $this->query_names( [ 'users' => '' ] ) );
+	}
+
+	/**
+	 * A filter without a usable user id must not read as "every user".
+	 */
+	public function test_users_without_a_usable_id_matches_nothing() {
+		$this->assertSame( [], $this->query_names( [ 'users' => 'anna' ] ) );
+		$this->assertSame( [], $this->query_names( [ 'users' => [ 0 ] ] ) );
+	}
+
+	/**
+	 * @return array<string,array{string,mixed}>
+	 */
+	public function provide_invalid_args() {
+		$object = new stdClass();
+
+		return [
+			'occasionsCountMaxReturn' => [ 'occasionsCountMaxReturn', 'x' ],
+			'occasionsCount'          => [ 'occasionsCount', 'x' ],
+			'posts_per_page'          => [ 'posts_per_page', 0 ],
+			'paged'                   => [ 'paged', 'x' ],
+			'post__in'                => [ 'post__in', '1' ],
+			'max_id_first_page'       => [ 'max_id_first_page', 'x' ],
+			'since_id'                => [ 'since_id', 'x' ],
+			'since_date'              => [ 'since_date', '2024-01-15' ],
+			'since_date type'         => [ 'since_date', 1 ],
+			'search'                  => [ 'search', [] ],
+			'loglevels'               => [ 'loglevels', $object ],
+			'loggers'                 => [ 'loggers', 1 ],
+			'messages'                => [ 'messages', 1 ],
+			'user'                    => [ 'user', 'x' ],
+			'users'                   => [ 'users', 1 ],
+			'initiator'               => [ 'initiator', 'nobody' ],
+			'initiator array'         => [ 'initiator', [ 'wp', 'nobody' ] ],
+			'initiator type'          => [ 'initiator', 1 ],
+			'exclude_search'          => [ 'exclude_search', [] ],
+			'exclude_loglevels'       => [ 'exclude_loglevels', 1 ],
+			'exclude_loggers'         => [ 'exclude_loggers', 1 ],
+			'exclude_messages'        => [ 'exclude_messages', 1 ],
+			'exclude_user'            => [ 'exclude_user', 'x' ],
+			'exclude_users'           => [ 'exclude_users', 1 ],
+			'exclude_initiator'       => [ 'exclude_initiator', 'nobody' ],
+			'exclude_initiator array' => [ 'exclude_initiator', [ 'nobody' ] ],
+			'exclude_initiator type'  => [ 'exclude_initiator', 1 ],
+			'type'                    => [ 'type', 'nonsense' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provide_invalid_args
+	 *
+	 * @param string $name  Argument.
+	 * @param mixed  $value Invalid value.
+	 */
+	public function test_invalid_argument_throws( $name, $value ) {
+		$this->expectException( \InvalidArgumentException::class );
+		$this->expectExceptionMessage( $name === 'type' ? 'Invalid query type' : 'Invalid ' . $name );
+
+		( new Log_Query() )->query( [ $name => $value ] );
+	}
+
+	/**
+	 * @dataProvider provide_grouping
+	 *
+	 * @param bool $ungrouped Value of the ungrouped argument.
+	 */
+	public function test_paging_metadata( $ungrouped ) {
+		$result = ( new Log_Query() )->query(
+			[
+				'posts_per_page' => 2,
+				'paged'          => 2,
+				'ungrouped'      => $ungrouped,
+			]
+		);
+
+		$rows = $result['log_rows'];
+		unset( $result['log_rows'] );
+
+		$this->assertEquals(
+			[
+				'total_row_count' => 5,
+				'pages_count'     => 3,
+				'page_current'    => 2,
+				'page_rows_from'  => 3,
+				'page_rows_to'    => 4,
+				'max_id'          => $this->ids['login'],
+				'min_id'          => $this->ids['updated'],
+				'max_date'        => $rows[0]->date,
+				'log_rows_count'  => 2,
+			],
+			$result
+		);
+		$this->assertSame( [ 0, 1 ], array_keys( $rows ) );
+		$this->assertSame( 'user_logged_in', $rows[0]->context_message_key );
+		$this->assertSame( '5', $rows[0]->context['_user_id'] );
+		$this->assertEquals( 1, $rows[0]->subsequentOccasions );
+	}
+
+	/**
+	 * @dataProvider provide_grouping
+	 *
+	 * @param bool $ungrouped Value of the ungrouped argument.
+	 */
+	public function test_metadata_of_an_empty_result( $ungrouped ) {
+		$result = ( new Log_Query() )->query(
+			[
+				'user'      => 12345,
+				'ungrouped' => $ungrouped,
+			]
+		);
+
+		$this->assertSame( [], $result['log_rows'] );
+		$this->assertSame( 0, $result['total_row_count'] );
+		$this->assertEquals( 0, $result['pages_count'] );
+		$this->assertSame( 0, $result['max_id'] );
+		$this->assertSame( 0, $result['min_id'] );
+		$this->assertNull( $result['max_date'] );
+	}
+
+	/**
+	 * @dataProvider provide_grouping
+	 *
+	 * @param bool $ungrouped Value of the ungrouped argument.
+	 */
+	public function test_skip_count_query_and_cache( $ungrouped ) {
+		$args = [
+			'skip_count_query' => true,
+			'ungrouped'        => $ungrouped,
+		];
+
+		$first  = ( new Log_Query() )->query( $args );
+		$second = ( new Log_Query() )->query( $args );
+
+		$this->assertNull( $first['total_row_count'] );
+		$this->assertNull( $first['pages_count'] );
+		$this->assertArrayNotHasKey( 'cached_result', $first );
+		$this->assertTrue( $second['cached_result'] );
+
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'administrator' ] ) );
+
+		$this->assertArrayNotHasKey( 'cached_result', ( new Log_Query() )->query( $args ), 'The cache is per user.' );
+	}
+
+	/**
+	 * @return array<string,bool[]>
+	 */
+	public function provide_grouping() {
+		return [
+			'grouped'   => [ false ],
+			'ungrouped' => [ true ],
+		];
+	}
+
+	public function test_only_sticky() {
+		$this->ids['pinned'] = $this->insert_event( 'SimpleLogger', '', time() - DAY_IN_SECONDS, [ '_sticky' => '{}' ] );
+
+		$this->assertSame( [ 'pinned' ], $this->query_names( [ 'only_sticky' => true ] ) );
+	}
+
+	/**
+	 * Pinned events come first, on top of the regular page, on both engines.
+	 */
+	public function test_include_sticky_puts_pinned_events_first() {
+		$this->ids['pinned'] = $this->insert_event( 'SimpleLogger', '', time() - DAY_IN_SECONDS, [ '_sticky' => '{}' ] );
+
+		$result = ( new Log_Query() )->query(
+			[
+				'include_sticky' => true,
+				'posts_per_page' => 2,
+			]
+		);
+
+		$this->assertEquals(
+			[ $this->ids['pinned'], $this->ids['cron'], $this->ids['failed'] ],
+			wp_list_pluck( $result['log_rows'], 'id' )
+		);
+		$this->assertTrue( $result['log_rows'][0]->sticky_appended );
+		$this->assertObjectNotHasProperty( 'sticky_appended', $result['log_rows'][1] );
+
+		// Pinned events do not change the paging.
+		$this->assertSame( 6, $result['total_row_count'] );
+		$this->assertSame( 2, $result['log_rows_count'] );
+		$this->assertSame( $this->ids['cron'], $result['max_id'] );
+	}
+
+	/**
+	 * The new events check asks for ungrouped events and must not get pinned ones.
+	 */
+	public function test_include_sticky_is_ignored_for_ungrouped_queries() {
+		$this->ids['pinned'] = $this->insert_event( 'SimpleLogger', '', time() - DAY_IN_SECONDS, [ '_sticky' => '{}' ] );
+
+		$this->assertSame(
+			[ 'cron', 'failed' ],
+			$this->query_names(
+				[
+					'include_sticky' => true,
+					'ungrouped'      => true,
+					'posts_per_page' => 2,
+				]
+			)
+		);
+	}
+
+	public function test_surrounding_events() {
+		$result = ( new Log_Query() )->query(
+			[
+				'surrounding_event_id' => $this->ids['login'],
+				'surrounding_count'    => 1,
+			]
+		);
+
+		$this->assertEquals(
+			[ $this->ids['failed'], $this->ids['login'], $this->ids['updated'] ],
+			wp_list_pluck( $result['log_rows'], 'id' )
+		);
+		$this->assertSame( $this->ids['login'], $result['center_event_id'] );
+		$this->assertSame( 1, $result['events_before'] );
+		$this->assertSame( 1, $result['events_after'] );
+		$this->assertSame( 3, $result['total_row_count'] );
+
+		$this->assertWPError( ( new Log_Query() )->query( [ 'surrounding_event_id' => 'x' ] ) );
+		$this->assertWPError( ( new Log_Query() )->query( [ 'surrounding_event_id' => $this->ids['cron'] + 1000 ] ) );
+	}
+
+	/**
+	 * The database's own error text must not reach the client.
+	 */
+	public function test_database_error_is_not_exposed() {
+		global $wpdb;
+
+		add_filter( 'simple_history/log_query_inner_where_array', static fn() => [ 'no_such_column = 1' ] );
+		$wpdb->suppress_errors( true );
+
+		foreach ( [ false, true ] as $ungrouped ) {
+			$result = ( new Log_Query() )->query( [ 'ungrouped' => $ungrouped ] );
+
+			$this->assertWPError( $result );
+			$this->assertSame( 'simple_history_db_error', $result->get_error_code() );
+			$this->assertStringNotContainsString( 'no_such_column', wp_json_encode( [ $result->get_error_messages(), $result->get_error_data() ] ) );
+		}
+
+		$wpdb->suppress_errors( false );
+	}
+}
