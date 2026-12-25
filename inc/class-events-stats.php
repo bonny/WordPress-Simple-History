@@ -68,8 +68,8 @@ class Events_Stats {
 	 * Get events together with some of their context values, one column per value.
 	 *
 	 * Returns the newest events first. With the `count_as` option it instead
-	 * returns one row per value of the first column, with the number of events
-	 * and the highest number first.
+	 * returns one row per value of the `group_by` columns, with the number of
+	 * events and the highest number first.
 	 *
 	 * Example:
 	 * get_context_details( 'SimpleUserLogger', 'user_deleted', [ 'user_login' => 'deleted_user_login' ], $date_from, $date_to, 50 );
@@ -89,6 +89,7 @@ class Events_Stats {
 	 *
 	 *     @type string   $date_as  Name of the date column. Default "date".
 	 *     @type string   $count_as Name of the count column. Groups the events when set.
+	 *     @type string[] $group_by Columns to group by when counting. Default the first column.
 	 *     @type string[] $optional Columns an event does not have to have a value for.
 	 * }
 	 * @return array<object> Rows with the date, the columns, and the count if any.
@@ -99,12 +100,14 @@ class Events_Stats {
 		$contexts_table = $this->get_contexts_table_name();
 		$message_keys   = (array) $message_keys;
 		$count_as       = $options['count_as'] ?? '';
+		$group_by       = $options['group_by'] ?? [ array_key_first( $columns ) ];
 		$optional       = $options['optional'] ?? [];
 
 		$select      = [ 'h.date AS %i' ];
 		$select_args = [ $options['date_as'] ?? 'date' ];
 		$joins       = [];
 		$join_args   = [];
+		$groups      = [];
 
 		foreach ( array_keys( $columns ) as $index => $column ) {
 			$context_keys  = (array) $columns[ $column ];
@@ -124,6 +127,12 @@ class Events_Stats {
 			);
 
 			$join_args = array_merge( $join_args, [ $contexts_table ], $context_keys );
+
+			if ( ! in_array( $column, $group_by, true ) ) {
+				continue;
+			}
+
+			$groups[] = "c{$index}.value";
 		}
 
 		$order_by = 'ORDER BY h.date DESC';
@@ -131,7 +140,7 @@ class Events_Stats {
 		if ( $count_as !== '' ) {
 			$select[]      = 'COUNT(*) AS %i';
 			$select_args[] = $count_as;
-			$order_by      = 'GROUP BY c0.value ORDER BY COUNT(*) DESC';
+			$order_by      = 'GROUP BY ' . implode( ', ', $groups ) . ' ORDER BY COUNT(*) DESC';
 		}
 
 		$sql = 'SELECT ' . implode( ', ', $select ) . '
@@ -1134,6 +1143,9 @@ class Events_Stats {
 	/**
 	 * Get detailed failed login statistics.
 	 *
+	 * One row per username. With IP addresses it is one row per username and
+	 * address, so the same username can be in several rows.
+	 *
 	 * @param int  $date_from Start date timestamp.
 	 * @param int  $date_to End date timestamp.
 	 * @param int  $limit Number of entries to return.
@@ -1157,6 +1169,7 @@ class Events_Stats {
 			$limit,
 			[
 				'count_as' => 'failed_count',
+				'group_by' => [ 'attempted_username', 'ip_address' ],
 				'optional' => [ 'ip_address' ],
 			]
 		);

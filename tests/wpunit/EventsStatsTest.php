@@ -28,8 +28,13 @@ class EventsStatsTest extends \Codeception\TestCase\WPTestCase {
 	/** @var int End of the queried period. */
 	private $to;
 
+	/** @var string|null IP address before the test. */
+	private $remote_addr;
+
 	public function setUp(): void {
 		parent::setUp();
+
+		$this->remote_addr = $_SERVER['REMOTE_ADDR'] ?? null;
 
 		wp_set_current_user( $this->factory->user->create( [ 'role' => 'administrator' ] ) );
 		update_option( 'timezone_string', 'UTC' );
@@ -45,6 +50,12 @@ class EventsStatsTest extends \Codeception\TestCase\WPTestCase {
 
 	public function tearDown(): void {
 		global $wpdb;
+
+		if ( $this->remote_addr === null ) {
+			unset( $_SERVER['REMOTE_ADDR'] );
+		} else {
+			$_SERVER['REMOTE_ADDR'] = $this->remote_addr;
+		}
 
 		if ( Log_Query::get_db_engine() === 'mysql' ) {
 			$wpdb->query( 'SET time_zone = @@global.time_zone' );
@@ -303,6 +314,30 @@ class EventsStatsTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * The sidebar numbers and chart, which come from Helpers.
+	 */
+	public function test_sidebar_stats_do_not_depend_on_the_database_time_zone() {
+		$this->skip_on_sqlite( 'it has no session time zone.' );
+
+		global $wpdb;
+
+		$start = \Simple_History\Date_Helper::get_last_n_days_start_timestamp( 7 );
+
+		$this->insert_event( 'SimplePostLogger', 'post_created', $start );
+		$this->insert_event( 'SimplePostLogger', 'post_created', $start - 1 );
+
+		foreach ( [ '+05:00', '-08:00' ] as $time_zone ) {
+			$wpdb->query( $wpdb->prepare( 'SET time_zone = %s', $time_zone ) );
+			wp_cache_flush();
+
+			$per_day = \Simple_History\Helpers::get_num_events_per_day_last_n_days( 7 );
+
+			$this->assertSame( 1, \Simple_History\Helpers::get_num_events_last_n_days( 7 ), $time_zone );
+			$this->assertEquals( 1, array_sum( wp_list_pluck( $per_day, 'count' ) ), $time_zone );
+		}
+	}
+
+	/**
 	 * @dataProvider provide_plugin_actions
 	 *
 	 * @param string $action      Action type.
@@ -449,6 +484,40 @@ class EventsStatsTest extends \Codeception\TestCase\WPTestCase {
 		$logins = $this->stats->get_failed_logins_details( time() - HOUR_IN_SECONDS, time() + HOUR_IN_SECONDS, 10, true );
 
 		$this->assertSame( '203.0.113.7', $logins[0]->ip_address );
+	}
+
+	/**
+	 * One address next to the attempts from all of them would point out the
+	 * wrong one, so each address has its own row and count.
+	 */
+	public function test_failed_logins_details_count_each_ip_address() {
+		add_filter( 'simple_history/privacy/anonymize_ip_address', '__return_false' );
+
+		foreach ( [ '203.0.113.7', '203.0.113.7', '203.0.113.8' ] as $ip_address ) {
+			$_SERVER['REMOTE_ADDR'] = $ip_address;
+			$this->log_failed_login( 'eve' );
+		}
+
+		$from = time() - HOUR_IN_SECONDS;
+		$to   = time() + HOUR_IN_SECONDS;
+
+		$this->assertEquals(
+			[
+				'203.0.113.7' => 2,
+				'203.0.113.8' => 1,
+			],
+			wp_list_pluck( $this->stats->get_failed_logins_details( $from, $to, 10, true ), 'failed_count', 'ip_address' )
+		);
+
+		// One row for each username when the addresses are left out or hidden.
+		$this->assertCount( 1, $this->stats->get_failed_logins_details( $from, $to, 10, false ) );
+
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'editor' ] ) );
+
+		$hidden = $this->stats->get_failed_logins_details( $from, $to, 10, true );
+
+		$this->assertCount( 1, $hidden );
+		$this->assertEquals( 3, $hidden[0]->failed_count );
 	}
 
 	public function test_failed_logins_details_hide_the_ip_address_from_users_who_may_not_see_it() {
