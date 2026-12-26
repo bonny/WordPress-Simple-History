@@ -286,6 +286,8 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 -   Filtering on an empty or invalid list of users in the REST API no longer gives a database error.
 -   Failed logins in the detailed stats are counted per username and IP address, instead of showing one address for all attempts.
 -   Filtering the log no longer gives a database error on hosts that limit the size of database queries.
+-   Similar events are grouped and counted correctly when the log is filtered and events have been imported or backdated.
+-   Stats and the event log work again on databases that run in `ANSI_QUOTES` mode.
 
 ### 5.39.0 (December 2026)
 

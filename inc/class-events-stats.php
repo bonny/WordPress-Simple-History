@@ -153,7 +153,7 @@ class Events_Stats {
 					SELECT 1
 					FROM %i c_msg
 					WHERE c_msg.history_id = h.id
-						AND c_msg.key = "_message_key"
+						AND c_msg.key = \'_message_key\'
 						AND c_msg.value IN (' . $this->get_placeholders( $message_keys ) . ')
 				)
 			' . $order_by . '
@@ -221,7 +221,7 @@ class Events_Stats {
 					FROM %i h
 					JOIN %i c ON h.id = c.history_id
 					WHERE h.logger = %s
-					AND c.key = "_message_key"
+					AND c.key = \'_message_key\'
 					AND c.value IN (' . $value_placeholders . ')
 					AND h.date >= %s
 					AND h.date <= %s',
@@ -329,7 +329,7 @@ class Events_Stats {
 				JOIN 
 					%i h ON h.id = c.history_id
 				WHERE 
-					c.key = "_user_id"
+					c.key = \'_user_id\'
 					AND h.date >= %s
 					AND h.date <= %s',
 				$contexts_table,
@@ -372,7 +372,7 @@ class Events_Stats {
 				LEFT JOIN
 					' . $wpdb->users . ' u ON u.ID = CAST(c.value AS UNSIGNED)
 				WHERE
-					c.key = "_user_id"
+					c.key = \'_user_id\'
 					AND h.date >= %s
 					AND h.date <= %s
 				ORDER BY
@@ -426,7 +426,7 @@ class Events_Stats {
 				JOIN
 					%i u ON u.ID = CAST(c.value AS UNSIGNED)
 				WHERE
-					c.key = "_user_id"
+					c.key = \'_user_id\'
 					AND CAST(c.value AS UNSIGNED) > 0
 					AND h.date >= %s
 					AND h.date <= %s

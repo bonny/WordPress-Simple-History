@@ -607,6 +607,124 @@ class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * A log without its context table is an error, so query() can recreate the
+	 * table, and not a list of events with placeholders for names.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $ungrouped Ungrouped query.
+	 */
+	public function test_missing_contexts_table_is_an_error( $ungrouped ) {
+		global $wpdb;
+
+		$table  = \Simple_History\Simple_History::get_instance()->get_contexts_table_name();
+		$rename = static fn( $sql ) => str_replace( $table, $table . '_missing', $sql );
+
+		// The step before query() recreates the table.
+		$query_by_type = new \ReflectionMethod( Log_Query::class, 'query_by_type' );
+		$query_by_type->setAccessible( true );
+
+		$wpdb->suppress_errors( true );
+		add_filter( 'query', $rename );
+		$result = $query_by_type->invoke( new Log_Query(), [ 'ungrouped' => $ungrouped ] );
+		remove_filter( 'query', $rename );
+		$wpdb->suppress_errors( false );
+
+		$this->assertWPError( $result );
+
+		// The error was not cached.
+		$this->assertCount( 5, $this->query_names( [ 'ungrouped' => $ungrouped ] ) );
+	}
+
+	/**
+	 * Repeats are counted by date, whatever order the database finds the
+	 * events in. Imported events can have a date that does not follow their id.
+	 *
+	 * The database decides per filter which table to start from, so each kind
+	 * of filter is tested.
+	 *
+	 * @testWith [[], 80]
+	 *           [{"context_filters": {"mime": "image/rare"}}, 4]
+	 *           [{"messages": "SimplePostLogger:post_trashed"}, 4]
+	 *           [{"exclude_messages": "SimplePostLogger:post_trashed"}, 76]
+	 *           [{"messages": "SimplePostLogger:post_trashed,SimplePostLogger:post_created"}, 80]
+	 *           [{"users": "7"}, 4]
+	 *           [{"exclude_users": "7"}, 76]
+	 *           [{"user_roles": "editor"}, 4]
+	 *           [{"loggers": "SimplePostLogger"}, 80]
+	 *           [{"loglevels": "debug"}, 4]
+	 *           [{"exclude_search": "image/rare"}, 80]
+	 *
+	 * @param array<string,mixed> $args   Query arguments.
+	 * @param int                 $repeats Events in each of the five groups.
+	 */
+	public function test_repeats_are_counted_by_date_when_ids_are_in_another_order( $args, $repeats ) {
+		$this->skip_on_sqlite( 'events are not grouped there.' );
+		$this->delete_all_events();
+
+		$start = time() - DAY_IN_SECONDS;
+
+		// Enough events for the database to start from the context table when
+		// the filter only matches a few.
+		for ( $i = 0; $i < 400; $i++ ) {
+			$is_rare = $i % 20 === 0;
+
+			// The ids go 0, 1, 2 and so on, the dates 0, 7, 14 with wrap-around.
+			$position = ( $i * 7 ) % 400;
+
+			$this->insert_event(
+				'SimplePostLogger',
+				$is_rare ? 'post_trashed' : 'post_created',
+				$start + $position,
+				$is_rare ? [
+					'_user_id'   => '7',
+					'_user_role' => 'editor',
+					'mime'       => 'image/rare',
+				] : [ '_user_id' => '5' ],
+				[
+					'level'       => $is_rare ? 'debug' : 'info',
+					'occasionsID' => 'group-' . intdiv( $position, 80 ),
+				]
+			);
+		}
+
+		$result = ( new Log_Query() )->query( $args );
+
+		$this->assertEquals( 5, $result['total_row_count'] );
+		$this->assertSame( [ 'group-4', 'group-3', 'group-2', 'group-1', 'group-0' ], wp_list_pluck( $result['log_rows'], 'occasionsID' ) );
+		$this->assertEquals( array_fill( 0, 5, $repeats ), wp_list_pluck( $result['log_rows'], 'subsequentOccasions' ) );
+
+		$page = ( new Log_Query() )->query(
+			$args + [
+				'posts_per_page' => 2,
+				'paged'          => 2,
+			]
+		);
+
+		$this->assertEquals( 5, $page['total_row_count'] );
+		$this->assertSame( [ 'group-2', 'group-1' ], wp_list_pluck( $page['log_rows'], 'occasionsID' ) );
+	}
+
+	/**
+	 * The test above only fails when the database picks a bad order, which
+	 * depends on its version and the size of the log. The sorting must be in a
+	 * subquery with a limit, or the database is free to count before it sorts.
+	 */
+	public function test_events_are_sorted_before_repeats_are_counted() {
+		$this->skip_on_sqlite( 'events are not grouped there.' );
+
+		$queries = $this->get_grouped_rows_and_sql()[1];
+
+		// One query for the rows and one for the total.
+		$this->assertCount( 2, $queries );
+
+		foreach ( $queries as $sql ) {
+			$this->assertMatchesRegularExpression( '/@counter.+FROM \(\s+SELECT id, occasionsID\s.+ORDER BY date DESC, id DESC\s.+LIMIT 18446744073709551615\s+\) AS ordered_events/s', $sql );
+		}
+	}
+
+	/**
 	 * A search reads the text of all context, so the rows and the total must
 	 * come from the same query.
 	 *
