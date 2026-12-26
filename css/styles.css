@@ -3734,10 +3734,11 @@ a.sh-SettingsTabs-link:hover {
 
 .sh-LicencesPage-plugin {
 	background: var(--sh-color-white);
-	border-radius: 8px;
+	border-radius: var(--sh-card-radius);
 	margin-bottom: 1.5rem;
 	padding: 1.5rem;
-	border: 1px solid var(--sh-color-gray);
+	border: var(--sh-card-border);
+	box-shadow: var(--sh-card-shadow);
 }
 
 .form-table .sh-LicencesPage-plugin-name {
@@ -3988,10 +3989,9 @@ a.sh-SettingsTabs-link:hover {
 	margin-bottom: 20px;
 	padding: var(--sh-spacing-medium);
 	background: var(--sh-color-white);
-	/* Same edge as the event log panel next to it (.SimpleHistoryReactRoot.is-page). */
-	border: 1px solid #e0e0e0;
-	border-radius: 8px;
-	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+	border: var(--sh-card-border);
+	border-radius: var(--sh-card-radius);
+	box-shadow: var(--sh-card-shadow);
 	font-size: var(--sh-font-size-normal);
 	line-height: 1.5;
 	color: #3c434a;
@@ -5305,10 +5305,10 @@ a.sh-EventsStatsBar--link:hover {
 
 .SimpleHistoryReactRoot.is-page {
 	background: white;
-	border-radius: 8px;
+	border-radius: var(--sh-card-radius);
 	overflow: hidden;
-	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
-	border: 1px solid #e0e0e0;
+	box-shadow: var(--sh-card-shadow);
+	border: var(--sh-card-border);
 }
 
 .SimpleHistoryReactRoot-loading {

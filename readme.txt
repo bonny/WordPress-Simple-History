@@ -278,7 +278,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Changed**
 
 -   Experimental features are marked with a small "Experimental" tag where they appear, and the list under Settings → General shows them all.
--   The boxes in the event log sidebar share one look: the same title size, spacing and edges, at most one button each, and a plain "Dismiss" link at the bottom. Boxes that need your attention, like failed emails or a missing license key, have a yellow edge. The sidebar is marked up as a landmark with proper headings for screen readers. The "Review this plugin" and "Need help?" boxes are now one box.
+-   The boxes in the event log sidebar share one look: the same title size, spacing and edges, at most one button each, and a plain "Dismiss" link at the bottom. Boxes that need your attention, like failed emails or a missing license key, have a yellow edge. The sidebar is marked up as a landmark with proper headings for screen readers. The "Review this plugin" and "Need help?" boxes are now one box. The event log, its sidebar and the History Insights page now use the same box edges: rounder corners, a light border and a faint shadow.
 
 **Fixed**
 
