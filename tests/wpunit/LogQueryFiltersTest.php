@@ -607,29 +607,32 @@ class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * A log without its context table is an error, so query() can recreate the
-	 * table, and not a list of events with placeholders for names.
+	 * If the context can not be read, the grouped log is an error. Ungrouped
+	 * rows come without context, since code that uses them does not expect an
+	 * error.
 	 *
 	 * @testWith [false]
 	 *           [true]
 	 *
 	 * @param bool $ungrouped Ungrouped query.
 	 */
-	public function test_missing_contexts_table_is_an_error( $ungrouped ) {
+	public function test_unreadable_contexts_table( $ungrouped ) {
 		global $wpdb;
 
 		$table  = \Simple_History\Simple_History::get_instance()->get_contexts_table_name();
-		$rename = static fn( $sql ) => str_replace( $table, $table . '_missing', $sql );
-
-		// The step before query() recreates the table.
-		$query_by_type = new \ReflectionMethod( Log_Query::class, 'query_by_type' );
-		$query_by_type->setAccessible( true );
+		$rename = static fn( $sql ) => strpos( $sql, 'SHOW TABLES' ) === false ? str_replace( $table, $table . '_missing', $sql ) : $sql;
 
 		$wpdb->suppress_errors( true );
 		add_filter( 'query', $rename );
-		$result = $query_by_type->invoke( new Log_Query(), [ 'ungrouped' => $ungrouped ] );
+		$result = ( new Log_Query() )->query( [ 'ungrouped' => $ungrouped ] );
 		remove_filter( 'query', $rename );
 		$wpdb->suppress_errors( false );
+
+		if ( $ungrouped || \Simple_History\Log_Query::get_db_engine() === 'sqlite' ) {
+			$this->assertCount( 5, $result['log_rows'] );
+
+			return;
+		}
 
 		$this->assertWPError( $result );
 

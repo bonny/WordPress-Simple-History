@@ -702,7 +702,8 @@ class Log_Query {
 			$max_ids_and_count_sql_statement // 2
 		);
 
-		$result_log_rows = $this->get_log_rows( $sql_query_log_rows );
+		$found_rows      = null;
+		$result_log_rows = $this->get_log_rows( $sql_query_log_rows, $found_rows, true );
 
 		if ( is_wp_error( $result_log_rows ) ) {
 			return $result_log_rows;
@@ -825,9 +826,10 @@ class Log_Query {
 	 *
 	 * @param string   $sql        SQL query.
 	 * @param int|null $found_rows Set to the number of rows without the limit, if the query has SQL_CALC_FOUND_ROWS.
+	 * @param bool     $require_contexts Return an error if the context can not be read, instead of rows without context.
 	 * @return array<object>|\WP_Error Log rows or WP_Error on database error.
 	 */
-	private function get_log_rows( $sql, &$found_rows = null ) {
+	private function get_log_rows( $sql, &$found_rows = null, $require_contexts = false ) {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
@@ -846,7 +848,15 @@ class Log_Query {
 
 		// The context has a table of its own, that can be missing too.
 		if ( ! empty( $wpdb->last_error ) ) {
-			return $this->get_db_error();
+			$db_error = $this->get_db_error();
+
+			// With a new and empty table, rows without context are correct.
+			$recreated = Services\Setup_Database::is_table_missing_error( $this->last_db_error ) &&
+				Services\Setup_Database::recreate_tables_if_missing();
+
+			if ( $require_contexts && ! $recreated ) {
+				return $db_error;
+			}
 		}
 
 		// Remove id from keys, because they are cumbersome when working with JSON.
