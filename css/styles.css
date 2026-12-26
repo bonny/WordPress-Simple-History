@@ -2,23 +2,6 @@
  * Use SuitCSS based classnames.
  */
 
-@import "./variables.css";
-
-/*
-Defined here, not in variables.css: that file is @imported without a ?ver,
-so a browser can keep an old copy after an update, and these would be
-missing. styles.css itself is enqueued with the plugin version.
-*/
-:root {
-	/*
-	Cards: the event log panel, the sidebar boxes, the History Insights
-	boxes. One edge for all of them, close to WordPress's own Card.
-	*/
-	--sh-card-border: 1px solid #e0e0e0;
-	--sh-card-radius: 8px;
-	--sh-card-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
-}
-
 /* clearfix */
 .SimpleHistory__cf:before,
 .SimpleHistory__cf:after {
