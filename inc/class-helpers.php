@@ -2192,7 +2192,7 @@ class Helpers {
 			'
                 SELECT count(*)
                 FROM %1$s
-                WHERE date >= "%2$s"
+                WHERE date >= \'%2$s\'
                 AND logger IN %3$s
             ',
 			$simple_history->get_events_table_name(),
@@ -2299,12 +2299,12 @@ class Helpers {
 			$sql = sprintf(
 				'
 					SELECT
-						date_format(DATE_ADD(date, INTERVAL %4$d SECOND), "%%Y-%%m-%%d") AS yearDate,
+						date_format(DATE_ADD(date, INTERVAL %4$d SECOND), \'%%Y-%%m-%%d\') AS yearDate,
 						count(date) AS count
 					FROM
 						%1$s
 					WHERE
-						date >= "%2$s"
+						date >= \'%2$s\'
 						AND logger IN %3$s
 					GROUP BY yearDate
 					ORDER BY yearDate ASC
@@ -2319,7 +2319,7 @@ class Helpers {
 			$sql = sprintf(
 				'
 					SELECT
-						strftime("%%Y-%%m-%%d", datetime(date, "%4$s seconds")) AS yearDate,
+						strftime(\'%%Y-%%m-%%d\', datetime(date, \'%4$s seconds\')) AS yearDate,
 						count(date) AS count
 					FROM
 						%1$s
@@ -2593,7 +2593,7 @@ class Helpers {
 		if ( $result_months === false ) {
 			$sql_dates = sprintf(
 				'
-				SELECT DISTINCT ( date_format(DATE, "%%Y-%%m") ) AS yearMonth
+				SELECT DISTINCT ( date_format(DATE, \'%%Y-%%m\') ) AS yearMonth
 				FROM %s
 				WHERE logger IN %s
 				ORDER BY yearMonth DESC

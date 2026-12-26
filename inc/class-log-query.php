@@ -553,6 +553,10 @@ class Log_Query {
 		/**
 		 *  @var string SQL statement that will be used for inner join.
 		 *
+		 * The events are sorted in a subquery of their own, because the variables
+		 * count repeats in the order the rows are read. In a single query the
+		 * database can count first and sort afterwards.
+		 *
 		 * Template uses number argument to sprintf to insert values.
 		 * Arguments:
 		 * 1 = table name for events.
@@ -567,15 +571,21 @@ class Log_Query {
 				#message,
 				IF(@a=occasionsID,@counter:=@counter+1,@counter:=1) AS repeatCount,
 				IF(@counter=1,@groupby:=@groupby+1,@groupby) AS repeated,
-				@a:=occasionsId
-			FROM %1$s AS h2
+				@a:=occasionsID
+			FROM (
+				SELECT id, occasionsID
+				FROM %1$s AS h2
 
-			%2$s
+				%2$s
 
-			# Where statement.
-			%3$s
+				# Where statement.
+				%3$s
 
-			ORDER BY date DESC, id DESC
+				ORDER BY date DESC, id DESC
+
+				# All rows. Without a limit the database can ignore the order.
+				LIMIT 18446744073709551615
+			) AS ordered_events
 			## END INNER_SQL_QUERY_STATEMENT
 
 		';
@@ -692,7 +702,8 @@ class Log_Query {
 			$max_ids_and_count_sql_statement // 2
 		);
 
-		$result_log_rows = $this->get_log_rows( $sql_query_log_rows );
+		$found_rows      = null;
+		$result_log_rows = $this->get_log_rows( $sql_query_log_rows, $found_rows, true );
 
 		if ( is_wp_error( $result_log_rows ) ) {
 			return $result_log_rows;
@@ -815,9 +826,10 @@ class Log_Query {
 	 *
 	 * @param string   $sql        SQL query.
 	 * @param int|null $found_rows Set to the number of rows without the limit, if the query has SQL_CALC_FOUND_ROWS.
+	 * @param bool     $require_contexts Return an error if the context can not be read, instead of rows without context.
 	 * @return array<object>|\WP_Error Log rows or WP_Error on database error.
 	 */
-	private function get_log_rows( $sql, &$found_rows = null ) {
+	private function get_log_rows( $sql, &$found_rows = null, $require_contexts = false ) {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
@@ -832,8 +844,23 @@ class Log_Query {
 			$found_rows = $this->get_row_count( 'SELECT FOUND_ROWS()' );
 		}
 
+		$log_rows = $this->add_contexts_to_log_rows( $log_rows );
+
+		// The context has a table of its own, that can be missing too.
+		if ( ! empty( $wpdb->last_error ) ) {
+			$db_error = $this->get_db_error();
+
+			// With a new and empty table, rows without context are correct.
+			$recreated = Services\Setup_Database::is_table_missing_error( $this->last_db_error ) &&
+				Services\Setup_Database::recreate_tables_if_missing();
+
+			if ( $require_contexts && ! $recreated ) {
+				return $db_error;
+			}
+		}
+
 		// Remove id from keys, because they are cumbersome when working with JSON.
-		return array_values( $this->add_contexts_to_log_rows( $log_rows ) );
+		return array_values( $log_rows );
 	}
 
 	/**
@@ -991,7 +1018,7 @@ class Log_Query {
 				c1.value AS context_message_key,
 				1 as subsequentOccasions
 			FROM %3$s AS h
-			LEFT OUTER JOIN %4$s AS c1 ON (c1.history_id = h.id AND c1.key = "_message_key")
+			LEFT OUTER JOIN %4$s AS c1 ON (c1.history_id = h.id AND c1.key = \'_message_key\')
 			%1$s
 			
 			ORDER BY date DESC, id DESC
@@ -2690,7 +2717,7 @@ class Log_Query {
 				$date_month_end     = $date_month_end_obj->getTimestamp();
 
 				$sql_month_clauses[] = sprintf(
-					'( date >= "%1$s" AND date <= "%2$s" )',
+					'( date >= \'%1$s\' AND date <= \'%2$s\' )',
 					gmdate( 'Y-m-d H:i:s', $date_month_beginning ), // 1
 					gmdate( 'Y-m-d H:i:s', $date_month_end ) // 2
 				);

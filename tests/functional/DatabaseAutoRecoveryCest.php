@@ -126,6 +126,43 @@ class DatabaseAutoRecoveryCest {
 	}
 
 	/**
+	 * Test that only a missing contexts table is recreated too, and that the
+	 * events and the settings of the site are still there afterwards.
+	 *
+	 * @param FunctionalTester $I The tester instance.
+	 */
+	public function test_missing_contexts_table_keeps_events_and_settings( FunctionalTester $I ) {
+		$I->haveOptionInDatabase( 'simple_history_retention_days', '90' );
+		$I->haveOptionInDatabase( 'simple_history_show_in_admin_bar', '0' );
+		$I->haveOptionInDatabase( 'simple_history_install_date_gmt', '2020-01-02 03:04:05' );
+		$I->haveInDatabase(
+			'wp_simple_history',
+			[
+				'date'        => gmdate( 'Y-m-d H:i:s', time() - 45 * 86400 ),
+				'logger'      => 'SimpleLogger',
+				'level'       => 'info',
+				'message'     => 'An old event',
+				'occasionsID' => 'old',
+				'initiator'   => 'other',
+			]
+		);
+
+		$I->dropTable( 'wp_simple_history_contexts' );
+
+		$I->cli( '--allow-root simple-history list --count=5' );
+		$I->seeResultCodeIs( 0 );
+
+		$I->seeInDatabase( 'information_schema.tables', [
+			'TABLE_SCHEMA' => 'wp_test_site',
+			'TABLE_NAME'   => 'wp_simple_history_contexts',
+		] );
+		$I->seeInDatabase( 'wp_simple_history', [ 'message' => 'An old event' ] );
+		$I->seeOptionInDatabase( 'simple_history_retention_days', '90' );
+		$I->seeOptionInDatabase( 'simple_history_show_in_admin_bar', '0' );
+		$I->seeOptionInDatabase( 'simple_history_install_date_gmt', '2020-01-02 03:04:05' );
+	}
+
+	/**
 	 * Test that logging works after tables are recreated.
 	 *
 	 * This ensures the full flow works: tables missing → recreated → events logged.
