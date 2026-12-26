@@ -4,7 +4,7 @@ Contributors: eskapism, wpsimplehistory
 Donate link: https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_donate_link
 Tags: history, audit log, event log, user tracking, activity
 Tested up to: 7.2
-Stable tag: 5.39.0
+Stable tag: 5.39.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -279,24 +279,35 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 -   Experimental features are marked with a small "Experimental" tag where they appear, and the list under Settings → General shows them all.
 -   The boxes in the event log sidebar share one look: the same title size, spacing and edges, at most one button each, and a plain "Dismiss" link at the bottom. Boxes that need your attention, like failed emails or a missing license key, have a yellow edge. The sidebar is marked up as a landmark with proper headings for screen readers. The "Review this plugin" and "Need help?" boxes are now one box.
--   The event log loads much faster on sites with large activity logs. On a test log with 98,500 events, getting the default view from the database went from 1.8 seconds to 0.3.
--   Filtering on message type or context is much faster on sites where events hold a lot of text, for example together with a date range.
+
+**Fixed**
+
+-   The date filters in the event log follow your own time zone, like the dates shown next to each event. "Today", "Yesterday", "Last 7 days", months and custom ranges now mean days on your computer's clock, not the site's. Before, a custom range showed the day before each chosen date if your computer was set to a time zone west of UTC, such as in the Americas.
+
+### 5.39.1 (December 2026)
+
+The event log loads much faster on sites with large activity logs, and many filters and searches are faster too. Also fixes stats on database servers that are not set to UTC.
+[Speed numbers and details in the release post](https://simple-history.com/2026/simple-history-5-39-1-released/)
+
+**Changed**
+
+-   Faster event log on sites with large logs: the default view's database query now takes 0.3 seconds with 98,500 events, down from 1.9.
+-   Faster filtering on message type or context, for example together with a date range, on sites where events hold a lot of text.
 -   Searching in event metadata takes about half the time on sites where events hold a lot of text.
 -   Faster History Insights page on sites where events hold a lot of text.
 
 **Fixed**
 
--   The date filters in the event log follow your own time zone, like the dates shown next to each event. "Today", "Yesterday", "Last 7 days", months and custom ranges now mean days on your computer's clock, not the site's. Before, a custom range showed the day before each chosen date if your computer was set to a time zone west of UTC, such as in the Americas.
--   Missing database tables, for example after a site was duplicated, are recreated when you open the log.
--   Stats and email reports count the right events when the database server is not set to UTC.
--   Pinned events are shown first on sites that use SQLite.
--   Successful logins are listed in the detailed stats on sites that use SQLite.
--   Filtering on an empty or invalid list of users in the REST API no longer gives a database error.
--   Failed logins in the detailed stats are counted per username and IP address, instead of showing one address for all attempts.
--   Filtering the log no longer gives a database error on hosts that limit the size of database queries.
--   Similar events are grouped and counted correctly when the log is filtered and events have been imported or backdated.
--   Stats and the event log work again on databases that run in `ANSI_QUOTES` mode.
--   Settings, such as how many days events are kept, are no longer reset when a missing database table is recreated.
+-   Missing database tables, for example after a site was duplicated, not being recreated when you open the log.
+-   Settings, such as how many days events are kept, being reset when a missing database table is recreated.
+-   Stats and email reports counting the wrong events when the database server is not set to UTC.
+-   Failed logins in the detailed stats showing one IP address for all attempts with the same username.
+-   Similar events being grouped and counted wrongly when you filter a log with imported or backdated events.
+-   Pinned events not being shown first on sites that use SQLite.
+-   Successful logins missing from the detailed stats on sites that use SQLite.
+-   Database error when filtering the log on hosts that limit the size of database queries.
+-   Database error in the REST API when filtering on an empty or invalid list of users.
+-   Stats and the event log not working on databases that run in `ANSI_QUOTES` mode.
 
 ### 5.39.0 (December 2026)
 
