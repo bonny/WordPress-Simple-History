@@ -61,10 +61,30 @@ setup( 'authenticate as admin', async ( { page } ) => {
 	}
 
 	await page.goto( '/wp-login.php' );
+
+	// WordPress empties the password field and focuses the form shortly after
+	// the page has loaded. Wait for that, or it removes what is typed below
+	// and the form is never sent.
+	await page.waitForFunction( () =>
+		// eslint-disable-next-line @wordpress/no-global-active-element
+		document.activeElement?.matches( '#user_login, #user_pass' )
+	);
+
 	await page.fill( '#user_login', adminUser );
 	await page.fill( '#user_pass', adminPassword );
 	await page.click( '#wp-submit' );
-	await page.waitForURL( /wp-admin|wp-login/ );
+
+	// Wait for the page after the login. The form is on wp-login.php too, so
+	// waiting for that address would not wait at all. A wrong password never
+	// gets here and is reported by the cookie check below.
+	await page
+		.waitForURL(
+			( url ) =>
+				url.pathname.includes( '/wp-admin/' ) ||
+				url.searchParams.get( 'action' ) === 'confirm_admin_email',
+			{ timeout: 15000 }
+		)
+		.catch( () => {} );
 
 	// WordPress may show a "confirm admin email" interstitial — skip it.
 	if ( page.url().includes( 'action=confirm_admin_email' ) ) {
@@ -82,7 +102,7 @@ setup( 'authenticate as admin', async ( { page } ) => {
 	// The dev password is no longer the word `claude` (Chrome's breach check
 	// raised a bubble on every login), so this fires when
 	// WP_ADMIN_PASSWORD is not exported. See CLAUDE.local.md.
-	const state = await page.context().storageState( { path: storagePath } );
+	const state = await page.context().storageState();
 
 	const isLoggedIn = state.cookies.some( ( cookie ) =>
 		cookie.name.startsWith( 'wordpress_logged_in_' )
@@ -94,4 +114,7 @@ setup( 'authenticate as admin', async ( { page } ) => {
 				'Set WP_ADMIN_PASSWORD to the password in CLAUDE.local.md and try again.'
 		);
 	}
+
+	// Save only a working login, since the file is reused by later runs.
+	fs.writeFileSync( storagePath, JSON.stringify( state, null, 2 ) );
 } );
