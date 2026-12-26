@@ -271,8 +271,14 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 ### Unreleased
 
+**Added**
+
+-   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?", and the filters are set for you. It uses the AI provider connected under Settings → Connectors (WordPress 7.0 and later), and is shown only to administrators. Only your question and the names of the log's filters are sent to the provider, never any events.
+
 **Changed**
 
+-   Experimental features are marked with a small "Experimental" tag where they appear, and the list under Settings → General shows them all.
+-   The boxes in the event log sidebar share one look: the same title size, spacing and edges, at most one button each, and a plain "Dismiss" link at the bottom. Boxes that need your attention, like failed emails or a missing license key, have a yellow edge. The sidebar is marked up as a landmark with proper headings for screen readers. The "Review this plugin" and "Need help?" boxes are now one box.
 -   The event log loads much faster on sites with large activity logs. On a test log with 98,500 events, getting the default view from the database went from 1.8 seconds to 0.3.
 -   Filtering on message type or context is much faster on sites where events hold a lot of text, for example together with a date range.
 -   Searching in event metadata takes about half the time on sites where events hold a lot of text.
@@ -280,6 +286,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 **Fixed**
 
+-   The date filters in the event log follow your own time zone, like the dates shown next to each event. "Today", "Yesterday", "Last 7 days", months and custom ranges now mean days on your computer's clock, not the site's. Before, a custom range showed the day before each chosen date if your computer was set to a time zone west of UTC, such as in the Americas.
 -   Missing database tables, for example after a site was duplicated, are recreated when you open the log.
 -   Stats and email reports count the right events when the database server is not set to UTC.
 -   Pinned events are shown first on sites that use SQLite.

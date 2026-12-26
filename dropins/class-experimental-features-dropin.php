@@ -56,7 +56,7 @@ class Experimental_Features_Dropin extends Dropin {
 		$detective_mode_enabled = Helpers::experimental_features_is_enabled();
 
 		?>
-		<label>
+		<label id="simple-history-experimental-features">
 			<input <?php checked( $detective_mode_enabled ); ?> type="checkbox" value="1" name="simple_history_experimental_features_enabled" />
 			<?php esc_html_e( 'Enable experimental features', 'simple-history' ); ?>
 		</label>
@@ -73,12 +73,23 @@ class Experimental_Features_Dropin extends Dropin {
 			?>
 		</p>
 
-		<details style="margin-top: 0.5em;">
+		<p class="description">
+			<?php
+			printf(
+				/* translators: %s: the "Experimental" tag. */
+				esc_html__( 'Experimental features are marked %s where they appear.', 'simple-history' ),
+				Helpers::get_experimental_tag_html( false ) // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
+			);
+			?>
+		</p>
+
+		<details style="margin-top: 0.5em;" <?php echo $detective_mode_enabled ? 'open' : ''; ?>>
 			<summary class="description" style="cursor: pointer;">
 				<?php esc_html_e( 'View current experimental features', 'simple-history' ); ?>
 			</summary>
 			<ul class="description" style="margin-top: 0.5em; list-style: disc; padding-left: 1.5em;">
-				<li><?php esc_html_e( 'Failed email logging, and a warning when unusually many emails are sent in an hour', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'Ask in your own words: type a question on the event log page and the filters are set for you, using the AI provider connected under Settings → Connectors (WordPress 7.0 and later)', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'Failed email logging, a box in the event log sidebar when emails fail to send, and a warning when unusually many emails are sent in an hour', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'Failed application password logins are logged', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'WP-CLI events show the SSH connection they came from', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'History column and "View history" link in the post and page lists', 'simple-history' ); ?></li>

@@ -73,6 +73,13 @@ class Scripts_And_Templates extends Service {
 		);
 
 		wp_enqueue_style(
+			'simple_history_experimental_tag',
+			SIMPLE_HISTORY_DIR_URL . 'css/experimental-tag.css',
+			false,
+			SIMPLE_HISTORY_VERSION
+		);
+
+		wp_enqueue_style(
 			'simple_history_icons',
 			SIMPLE_HISTORY_DIR_URL . 'css/icons.css',
 			false,

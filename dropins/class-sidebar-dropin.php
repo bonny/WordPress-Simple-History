@@ -28,48 +28,34 @@ class Sidebar_Dropin extends Dropin {
 			return;
 		}
 
-		// Box about review.
-		$headline = _x( 'Review this plugin if you like it', 'Sidebar box', 'simple-history' );
-
-		$body1 = sprintf(
-			// translators: 1 is a link to the review page.
-			_x( 'If you like Simple History then please <a href="%1$s">give it a nice review over at wordpress.org</a>.', 'Sidebar box', 'simple-history' ),
-			'https://wordpress.org/support/view/plugin-reviews/simple-history'
-		);
-
-		$body2 = _x( 'A good review will help new users find this plugin. And it will make the plugin author very happy :)', 'Sidebar box', 'simple-history' );
-
-		$boxReview = '
-			<div class="postbox sh-PremiumFeaturesPostbox">
-				<h3 class="hndle">' . $headline . '</h3>
-				<div class="inside">
-					<p>' . $body1 . '</p>
-					<p>' . $body2 . '</p>
-				</div>
-			</div>
-		';
-
-		// Box about support.
-		$boxSupport = sprintf(
+		// One box for help and reviews: where to ask, and how to give back.
+		$box_help = sprintf(
 			'
-			<div class="postbox sh-PremiumFeaturesPostbox">
-				<h3 class="hndle">%1$s</h3>
+			<div class="postbox sh-SidebarCard">
+				<div class="sh-SidebarCard-header"><h2 class="sh-SidebarCard-title">%1$s</h2></div>
 				<div class="inside">
 					<p>%2$s</p>
+					<p>%3$s</p>
 				</div>
 			</div>
 			',
-			_x( 'Need help?', 'Sidebar box', 'simple-history' ), // 1
+			esc_html_x( 'Help and feedback', 'Sidebar box', 'simple-history' ),
 			sprintf(
 				// translators: 1 is a link to the support forum.
-				_x( '<a href="%1$s">Visit the support forum</a> if you need help or have questions.', 'Sidebar box', 'simple-history' ),
-				'https://wordpress.org/support/plugin/simple-history'
-			) // 2
+				_x( 'Questions or problems? <a href="%1$s">Ask in the support forum</a>.', 'Sidebar box', 'simple-history' ),
+				'https://wordpress.org/support/plugin/simple-history/'
+			),
+			sprintf(
+				// translators: 1 is a link to the review page.
+				_x( 'If Simple History is useful to you, <a href="%1$s">a review on WordPress.org</a> helps others find it.', 'Sidebar box', 'simple-history' ),
+				'https://wordpress.org/support/plugin/simple-history/reviews/'
+			)
 		);
 
+		// The review box, key "boxReview", is now part of this one. It keeps the
+		// old "boxSupport" key, so code that removes it by key still works.
 		$arrBoxes = array(
-			'boxReview'  => $boxReview,
-			'boxSupport' => $boxSupport,
+			'boxSupport' => $box_help,
 		);
 
 		/**
@@ -89,8 +75,8 @@ class Sidebar_Dropin extends Dropin {
 	 * Plugins and dropins simple use the filters to output contents to the sidebar
 	 * Example HTML code to generate meta box:
 	 *
-	 *  <div class="postbox">
-	 *      <h3 class="hndle">Title</h3>
+	 *  <div class="postbox sh-SidebarCard">
+	 *      <div class="sh-SidebarCard-header"><h2 class="sh-SidebarCard-title">Title</h2></div>
 	 *      <div class="inside">
 	 *          <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p>
 	 *      </div>
@@ -98,7 +84,7 @@ class Sidebar_Dropin extends Dropin {
 	 */
 	public function output_sidebar_html() {
 		?>
-		<div class="SimpleHistory__pageSidebar">
+		<aside class="SimpleHistory__pageSidebar" aria-label="<?php esc_attr_e( 'Event log sidebar', 'simple-history' ); ?>">
 
 			<div class="metabox-holder">
 				<?php
@@ -111,7 +97,7 @@ class Sidebar_Dropin extends Dropin {
 				?>
 			</div>
 
-		</div>
+		</aside>
 		<?php
 	}
 }

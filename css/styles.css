@@ -3959,6 +3959,162 @@ a.sh-SettingsTabs-link:hover {
 	font-size: 13px;
 } */
 
+/**
+ * Sidebar cards: every box in the event log sidebar.
+ *
+ *   <div class="postbox sh-SidebarCard [sh-SidebarCard--attention|--promo]">
+ *     <div class="sh-SidebarCard-header">
+ *       <h2 class="sh-SidebarCard-title">[icon] Title</h2> [Experimental tag]
+ *     </div>
+ *     <p>Body</p>
+ *     <p class="sh-SidebarCard-actions">[one action] [dismiss]</p>
+ *   </div>
+ *
+ * One base card and two variants:
+ * - attention: something on the site needs doing (failed emails, a missing
+ *   license key). WordPress's own warning notice edge, a 4px left border;
+ *   the title and icon carry the meaning, the colour only adds to it.
+ * - promo: Premium and add-ons. Cream is the Premium signal, see the
+ *   premium-upsell-design skill. Text-link call to action, never a blue
+ *   button.
+ *
+ * At most one action per card: `button button-primary` for a task to finish
+ * (attention cards), `button` for a free feature, `.sh-SidebarCard-link` for
+ * Premium. Dismiss is always the text button `.sh-SidebarCard-dismiss`, last
+ * in the actions row, so what dismissing means ("until the next failure")
+ * can be read.
+ */
+.postbox.sh-SidebarCard {
+	margin-bottom: 20px;
+	padding: var(--sh-spacing-medium);
+	background: var(--sh-color-white);
+	border: 1px solid var(--sh-color-gray);
+	border-radius: var(--sh-border-radius);
+	box-shadow: none;
+	font-size: var(--sh-font-size-normal);
+	line-height: 1.5;
+	color: #3c434a;
+	text-wrap: pretty;
+}
+
+.sh-SidebarCard .inside {
+	margin: 0;
+	padding: 0;
+}
+
+.sh-SidebarCard p {
+	margin: 0 0 var(--sh-spacing-small);
+	font-size: inherit;
+}
+
+.sh-SidebarCard > :last-child,
+.sh-SidebarCard .inside > :last-child {
+	margin-bottom: 0;
+}
+
+.sh-SidebarCard-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 var(--sh-spacing-small);
+}
+
+/* Through .postbox and the header to outrank WordPress's `.postbox .inside h2`. */
+.postbox .sh-SidebarCard-header .sh-SidebarCard-title {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.4;
+	color: #1d2327;
+}
+
+.sh-SidebarCard-icon {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	fill: currentColor;
+	color: var(--sh-color-gray-3);
+}
+
+.sh-SidebarCard-meta {
+	font-size: var(--sh-font-size-small);
+	color: var(--sh-color-gray-3);
+}
+
+.sh-SidebarCard p.sh-SidebarCard-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--sh-spacing-small) var(--sh-spacing-medium);
+	margin-top: 12px;
+}
+
+.sh-SidebarCard-link {
+	font-weight: 600;
+}
+
+/* A text button. Works on <button> and on <a> (the failed emails card
+   dismisses through a link, because it also sits inside a settings form). */
+.sh-SidebarCard-dismiss,
+.sh-SidebarCard-dismiss.button-link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 24px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--sh-color-gray-3);
+	font: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+.sh-SidebarCard-dismiss:hover,
+.sh-SidebarCard-dismiss:focus {
+	color: var(--sh-color-gray-3);
+}
+
+.sh-SidebarCard-dismiss:focus-visible {
+	outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+	outline-offset: 2px;
+}
+
+.postbox.sh-SidebarCard--attention {
+	border-left: 4px solid #dba617;
+}
+
+/* #996800 on white is 4.9:1. */
+.sh-SidebarCard--attention .sh-SidebarCard-icon {
+	color: #996800;
+}
+
+.postbox.sh-SidebarCard--promo {
+	background: var(--sh-color-cream);
+	border-color: var(--sh-color-premium-cream-edge);
+}
+
+.sh-SidebarCard .sh-PremiumFeaturesPostbox-featuresList {
+	margin: var(--sh-spacing-small) 0;
+}
+
+.sh-SidebarCard .sh-PremiumFeaturesPostbox-featuresList-item {
+	font-size: var(--sh-font-size-normal);
+}
+
+/* Tip: the text runs on from the title, the link is quiet by design (see
+   .sh-DashboardWidget-tipLink). */
+.sh-SidebarTip-link {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
 /* Filters, moved from old filter-dropin.css */
 /* Compact search row: date dropdown, search input, button, links all inline. */
 .SimpleHistory-filters__searchRow {
@@ -3969,6 +4125,70 @@ a.sh-SettingsTabs-link:hover {
 	border-bottom: 1px solid var(--sh-color-separator);
 	flex-wrap: wrap;
 	background-color: #f9f9f9;
+}
+
+/* Experimental "Ask in your own words" (AskLogPanel). Sits under the
+   search row with the same background, so it reads as part of the filters. */
+.SimpleHistory-askLog {
+	padding: 4px 12px 8px;
+	border-bottom: 1px solid var(--sh-color-separator);
+	background-color: #f9f9f9;
+}
+
+.SimpleHistory-askLog__panel {
+	max-width: 720px;
+	padding-top: 8px;
+}
+
+.SimpleHistory-askLog__form {
+	display: flex;
+	align-items: flex-end;
+	gap: 6px;
+}
+
+.SimpleHistory-askLog__field {
+	flex: 1;
+}
+
+.SimpleHistory-askLog__examples {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	margin-top: 6px;
+	color: #50575e;
+}
+
+.SimpleHistory-askLog__note {
+	margin: 8px 0 0;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.SimpleHistory-askLog__error {
+	margin: 8px 0 0;
+	color: #b32d2e;
+}
+
+.SimpleHistory-askLog__result {
+	margin-top: 8px;
+	padding: 8px 12px;
+	border-left: 4px solid var(--wp-admin-theme-color, #2271b1);
+	background-color: #fff;
+}
+
+.SimpleHistory-askLog__explanation {
+	margin: 0;
+	font-weight: 600;
+}
+
+.SimpleHistory-askLog__notApplied p {
+	margin: 8px 0 2px;
+}
+
+.SimpleHistory-askLog__notApplied ul {
+	margin: 0 0 0 1.5em;
+	list-style: disc;
 }
 
 /* Stands in for the search row in the table view, which renders its own
@@ -5205,54 +5425,6 @@ Styles for plugin update details. Markup looks like this:
 	}
 }
 
-/* Email Promo Card - Promotional card in sidebar for weekly email summary feature */
-.sh-EmailPromoCard {
-	border: none;
-}
-
-.sh-EmailPromoCard-badge {
-	padding: 0;
-}
-
-.sh-EmailPromoCard-badgeImageLink {
-	display: block;
-	width: 100px;
-	float: right;
-	margin-block: var(--sh-spacing-medium);
-	margin-inline-start: var(--sh-spacing-medium);
-	transform: scale(1) rotate(5deg);
-	transition: transform 0.2s ease-in-out;
-
-	&:hover {
-		transform: scale(1.05) rotate(10deg);
-	}
-}
-
-.sh-EmailPromoCard-badgeImage {
-	width: 100%;
-}
-
-.sh-EmailPromoCard-text {
-	line-height: 1.3;
-}
-
-.sh-EmailPromoCard-text--intro {
-	font-size: var(--sh-font-size-medium);
-	font-weight: 600;
-}
-
-.sh-EmailPromoCard-cta {
-	margin-block-start: var(--sh-spacing-large);
-	margin-block-end: var(--sh-spacing-medium);
-}
-
-/* Increase specificity to override .button-link styles */
-.sh-EmailPromoCard .sh-EmailPromoCard-dismiss {
-	display: block;
-	width: 100%;
-	text-align: center;
-}
-
 /**
  * Channel Status - Generic status display for channel settings.
  *
@@ -6191,34 +6363,6 @@ Styles for plugin update details. Markup looks like this:
 	margin-bottom: 1rem;
 }
 
-/* Sidebar tip */
-.sh-SidebarTip {
-	padding: 0.75rem 1rem;
-}
-
-.sh-SidebarTip-text {
-	margin: 0;
-	font-size: var(--sh-font-size-medium);
-	line-height: 1.5;
-	color: var(--sh-color-black-2);
-}
-
-.sh-SidebarTip-icon {
-	margin-right: 0.25rem;
-}
-
-.sh-SidebarTip-label {
-	font-weight: 600;
-	color: var(--sh-color-black);
-}
-
-/* Quiet by design — see .sh-DashboardWidget-tipLink. */
-.sh-SidebarTip-link {
-	color: inherit;
-	text-decoration: underline;
-	text-underline-offset: 2px;
-}
-
 /* UserCard popover — shown on avatar/name click */
 .sh-UserCard__trigger.components-button.is-link {
 	text-decoration: none;
@@ -6574,62 +6718,6 @@ body.sh-has-premium .sh-UserCard--wp-user.sh-UserCard--loading {
 	opacity: 0.9;
 }
 
-/* License Reminder — sidebar postbox shown when an add-on is missing a license key. */
-.sh-LicenseReminder.postbox {
-	border-top: 3px solid var(--sh-color-yellow);
-}
-
-.sh-LicenseReminder .inside {
-	padding: var(--sh-spacing-medium) var(--sh-spacing-large);
-}
-
-.sh-LicenseReminder-title {
-	display: flex;
-	align-items: center;
-	gap: var(--sh-spacing-xsmall);
-	margin: 0 0 var(--sh-spacing-xsmall) 0;
-	font-size: 14px;
-	font-weight: 600;
-	color: #1d2327;
-}
-
-.sh-LicenseReminder-icon.dashicons {
-	flex-shrink: 0;
-	font-size: 18px;
-	width: 18px;
-	height: 18px;
-	color: var(--sh-color-black-2);
-}
-
-.sh-LicenseReminder-text {
-	margin: 0 0 var(--sh-spacing-medium) 0;
-	font-size: 13px;
-	color: #3c434a;
-}
-
-.sh-LicenseReminder-actions {
-	margin: 0 0 var(--sh-spacing-xsmall) 0;
-}
-
-.sh-LicenseReminder-dismissWrap {
-	margin: 0;
-}
-
-.sh-LicenseReminder-dismiss {
-	padding: 0;
-	background: transparent;
-	border: 0;
-	color: var(--sh-color-black-2);
-	font-size: 12px;
-	cursor: pointer;
-	text-decoration: underline;
-}
-
-.sh-LicenseReminder-dismiss:hover,
-.sh-LicenseReminder-dismiss:focus-visible {
-	color: #1d2327;
-}
-
 /* What's new box and billing messages, between the page title and the filters.
    Neutral on purpose: not cream (that means Premium upsell) and not a WordPress
    notice. Billing messages may reach someone who doesn't pay, so no warning colours. */
@@ -6702,24 +6790,8 @@ body.sh-has-premium .sh-UserCard--wp-user.sh-UserCard--loading {
 	outline-offset: 2px;
 }
 
-/* Lapsed-license card in the sidebar. Cream is the Premium signal. */
-.sh-LapsedCard.postbox {
-	position: relative;
-	padding: var(--sh-spacing-medium);
-	background: var(--sh-color-cream);
-	border: 1px solid var(--sh-color-premium-cream-edge);
-	border-radius: var(--sh-border-radius);
-}
-
-/* Through .postbox to outrank WordPress's `.postbox h3` padding. */
-.sh-LapsedCard.postbox .sh-LapsedCard-title {
-	margin: 0 24px var(--sh-spacing-xsmall) 0;
-	padding: 0;
-	font-size: 14px;
-	font-weight: 600;
-	line-height: 1.4;
-}
-
+/* Lapsed-license card in the sidebar: a promo sidebar card (.sh-SidebarCard--promo)
+   with a feature list. */
 .sh-LapsedCard-subhead {
 	margin: 0 0 var(--sh-spacing-small);
 	color: #3c434a;
@@ -6742,7 +6814,3 @@ body.sh-has-premium .sh-UserCard--wp-user.sh-UserCard--loading {
 	list-style: none;
 }
 
-.sh-LapsedCard-cta {
-	margin: 0;
-	font-weight: 600;
-}

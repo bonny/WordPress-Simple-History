@@ -8,14 +8,54 @@ const storagePath = process.env.PLAYWRIGHT_STORAGE_STATE
 	? path.resolve( process.env.PLAYWRIGHT_STORAGE_STATE )
 	: path.join( __dirname, '.auth/admin.json' );
 
+/**
+ * Whether the cached storage state holds a logged-in cookie that is good for
+ * at least another hour.
+ *
+ * @return {boolean} True if the cached session can be reused.
+ */
+function hasValidCachedSession() {
+	if ( ! fs.existsSync( storagePath ) ) {
+		return false;
+	}
+
+	let state;
+
+	try {
+		state = JSON.parse( fs.readFileSync( storagePath, 'utf8' ) );
+	} catch ( error ) {
+		return false;
+	}
+
+	const inAnHour = Date.now() / 1000 + 3600;
+
+	// The browser sees a session cookie (expires -1), so its own expiry says
+	// nothing. WordPress keeps the real one inside the value:
+	// user|expiration|token|hmac. A session lasts two days.
+	return ( state.cookies || [] ).some( ( cookie ) => {
+		if ( ! cookie.name.startsWith( 'wordpress_logged_in_' ) ) {
+			return false;
+		}
+
+		const expiration = Number(
+			decodeURIComponent( cookie.value ).split( '|' )[ 1 ]
+		);
+
+		return expiration > inAnHour;
+	} );
+}
+
 // Logs in once and saves the authenticated browser state so all tests can
 // reuse it without logging in again on each run.
 setup( 'authenticate as admin', async ( { page } ) => {
 	fs.mkdirSync( path.dirname( storagePath ), { recursive: true } );
 
-	// Skip login if storage state already exists — re-running creates noise
-	// in the activity log. Delete .auth/admin.json to force a fresh login.
-	if ( fs.existsSync( storagePath ) ) {
+	// Skip login if a cached session is still valid — re-running creates
+	// noise in the activity log. An expired one is replaced: WordPress then
+	// redirects every test to wp-login.php, which shows up as selector
+	// timeouts far from the real cause. Delete .auth/admin.json to force a
+	// fresh login anyway.
+	if ( hasValidCachedSession() ) {
 		setup.skip( true, 'Re-using cached admin session' );
 		return;
 	}

@@ -134,51 +134,40 @@ class Sidebar_Email_Promo_Dropin extends Dropin {
 		$cta_url    = $opt_in_url !== '' ? $opt_in_url : $settings_url;
 
 		?>
-		<div class="postbox sh-EmailPromoCard sh-PremiumFeaturesPostbox" id="simple-history-email-promo-card" style="--box-bg-color: var(--sh-color-cream);">
-			<div class="inside">
-				<div class="sh-EmailPromoCard-badge">
-					<span class="sh-Badge sh-Badge--new" style="background-color: transparent; color: var(--sh-color-blue);"><?php esc_html_e( 'New!', 'simple-history' ); ?></span>
-				</div>
-
-				<a href="<?php echo esc_url( $settings_url ); ?>" class="sh-EmailPromoCard-badgeImageLink">
-					<img class="sh-EmailPromoCard-badgeImage" src="<?php echo esc_url( SIMPLE_HISTORY_DIR_URL . 'assets/images/email-reports-badge.svg' ); ?>" alt="">
-				</a>
-
-				<p class="sh-EmailPromoCard-text sh-EmailPromoCard-text--intro">
-					<strong><?php esc_html_e( 'Know what\'s happening — without logging in.', 'simple-history' ); ?></strong>
-				</p>
-
-				<p class="sh-EmailPromoCard-text">
-					<?php esc_html_e( 'Get a weekly digest with login stats, content changes, and plugin activity.', 'simple-history' ); ?>
-				</p>
-
-				<?php
-				// Say where it goes, since the button turns the email on right away.
-				if ( $opt_in_url !== '' ) {
-					?>
-					<p class="sh-EmailPromoCard-text description">
-						<?php
-						printf(
-							/* translators: %s: email address of the current user. */
-							esc_html__( 'Sent to %s every Monday.', 'simple-history' ),
-							esc_html( wp_get_current_user()->user_email )
-						);
-						?>
-					</p>
-					<?php
-				}
-				?>
-
-				<div class="sh-EmailPromoCard-actions">
-					<a href="<?php echo esc_url( $cta_url ); ?>" class="sh-PremiumFeaturesPostbox-button sh-EmailPromoCard-cta" data-dismiss-on-click="true">
-						<?php esc_html_e( 'Get Weekly Digest', 'simple-history' ); ?>
-					</a>
-
-					<button type="button" class="sh-EmailPromoCard-dismiss button-link">
-						<?php esc_html_e( 'Maybe later', 'simple-history' ); ?>
-					</button>
-				</div>
+		<div class="postbox sh-SidebarCard sh-EmailPromoCard" id="simple-history-email-promo-card">
+			<div class="sh-SidebarCard-header">
+				<h2 class="sh-SidebarCard-title"><?php esc_html_e( 'Get a weekly email about your site', 'simple-history' ); ?></h2>
 			</div>
+
+			<p>
+				<?php esc_html_e( 'Login stats, content changes and plugin activity, without logging in.', 'simple-history' ); ?>
+			</p>
+
+			<?php
+			// Say where it goes, since the button turns the email on right away.
+			if ( $opt_in_url !== '' ) {
+				?>
+				<p class="sh-SidebarCard-meta">
+					<?php echo esc_html( Email_Report_Service::get_opt_in_description() ); ?>
+				</p>
+				<?php
+			}
+			?>
+
+			<p class="sh-SidebarCard-actions">
+				<a href="<?php echo esc_url( $cta_url ); ?>" class="button sh-EmailPromoCard-cta" data-dismiss-on-click="true">
+					<?php
+					echo esc_html(
+						$opt_in_url !== ''
+							? __( 'Email me every Monday', 'simple-history' )
+							: __( 'Set up the weekly email', 'simple-history' )
+					);
+					?>
+				</a>
+				<button type="button" class="sh-SidebarCard-dismiss sh-EmailPromoCard-dismiss">
+					<?php esc_html_e( 'No thanks', 'simple-history' ); ?>
+				</button>
+			</p>
 		</div>
 		<?php
 	}
