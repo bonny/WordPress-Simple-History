@@ -246,7 +246,7 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 
 				<p class="sh-SidebarCard-actions">
 					<a href="<?php echo esc_url( $debug_and_monitor_url ); ?>" target="_blank" class="sh-SidebarCard-link">
-						<?php esc_html_e( 'See every email and request your site makes →', 'simple-history' ); ?>
+						<?php esc_html_e( 'See the emails and requests your site sends →', 'simple-history' ); ?>
 					</a>
 				</p>
 
@@ -358,7 +358,7 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 
 				<p class="sh-SidebarCard-actions">
 					<a href="<?php echo esc_url( $woocommerce_logger_url ); ?>" target="_blank" class="sh-SidebarCard-link">
-						<?php esc_html_e( 'Log every change in your shop →', 'simple-history' ); ?>
+						<?php esc_html_e( 'See what changes in your shop →', 'simple-history' ); ?>
 					</a>
 				</p>
 			</div>
