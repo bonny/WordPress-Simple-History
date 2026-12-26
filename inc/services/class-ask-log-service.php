@@ -1,0 +1,882 @@
+<?php
+
+namespace Simple_History\Services;
+
+use Simple_History\Helpers;
+use Simple_History\Log_Initiators;
+use Simple_History\Log_Levels;
+use Simple_History\Log_Query;
+use WP_Error;
+use WP_REST_Request;
+use WP_REST_Server;
+
+/**
+ * Ask the log a question in plain language (experimental).
+ *
+ * The user types a question on the event log page, for example "who
+ * deactivated a plugin last week?". The question goes to the AI provider the
+ * site owner connected in WordPress (Settings → Connectors), together with a
+ * description of the log's filters. The provider answers with filter values
+ * only, and the log page applies them like any other filter.
+ *
+ * No log data is sent: not events, not the user list, not the site URL. What
+ * leaves the site is the question as typed and the names of the available
+ * filters (log levels, initiators, roles and message types, which say which
+ * plugins are installed). A user named in the question is matched to a user on
+ * this site after the answer comes back, never by sending users to the AI.
+ *
+ * Everything the AI returns is checked against the same lists before it is
+ * used, so a made-up message type or role is dropped and reported as not
+ * applied instead of reaching the query.
+ *
+ * Needs the WordPress AI client (WordPress 7.0+) and a connected provider.
+ * Without them the endpoint is not registered and the page shows nothing.
+ */
+class Ask_Log_Service extends Service {
+	/**
+	 * Longest question accepted, in characters.
+	 *
+	 * Long enough for any real question, short enough that the box cannot be
+	 * used to paste a document into the site owner's AI account.
+	 */
+	const MAX_QUESTION_LENGTH = 300;
+
+	/**
+	 * Most users a name in the question may match.
+	 */
+	const MAX_MATCHED_USERS = 3;
+
+	/**
+	 * The date presets the log page's date dropdown offers.
+	 *
+	 * Anything else is sent as a custom range.
+	 */
+	const DATE_PRESETS = [
+		'allDates',
+		'lastdays:1',
+		'yesterday',
+		'lastdays:7',
+		'lastdays:14',
+		'lastdays:30',
+		'lastdays:60',
+		'customRange',
+	];
+
+	/** @inheritdoc */
+	public function loaded() {
+		if ( ! Helpers::experimental_features_is_enabled() ) {
+			return;
+		}
+
+		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
+		add_filter( 'simple_history/search_options_data', [ $this, 'add_search_options_data' ] );
+	}
+
+	/**
+	 * Whether this site can answer questions at all.
+	 *
+	 * Checks for the AI client (WordPress 7.0+), that AI is not switched off
+	 * for the site, and that a connected provider can generate text. The last
+	 * check asks the provider registry, not the provider itself, so it costs
+	 * no request.
+	 *
+	 * @return bool
+	 */
+	public static function site_supports_questions() {
+		$supported = false;
+
+		if ( function_exists( 'wp_supports_ai' ) && function_exists( 'wp_ai_client_prompt' ) && wp_supports_ai() ) {
+			try {
+				$builder   = self::new_prompt_builder( 'test' );
+				$supported = is_object( $builder )
+					&& method_exists( $builder, 'is_supported_for_text_generation' )
+					&& (bool) $builder->is_supported_for_text_generation();
+			} catch ( \Throwable $e ) {
+				$supported = false;
+			}
+		}
+
+		/**
+		 * Filters whether the "Ask the log" box is available on this site.
+		 *
+		 * @since 5.40.0
+		 *
+		 * @param bool $supported Whether a connected AI provider can generate text.
+		 */
+		return (bool) apply_filters( 'simple_history/ask_log/site_supports_questions', $supported );
+	}
+
+	/**
+	 * Whether the current user may ask questions.
+	 *
+	 * Administrators only: every question is paid for by the site owner's AI
+	 * account, and resolving a name to a user needs `list_users`.
+	 *
+	 * @return bool
+	 */
+	public static function current_user_can_ask() {
+		return Helpers::current_user_can_view_history()
+			&& current_user_can( 'manage_options' )
+			&& current_user_can( 'list_users' );
+	}
+
+	/**
+	 * Tell the log page whether to show the box.
+	 *
+	 * @param array $data Search options data.
+	 * @return array
+	 */
+	public function add_search_options_data( $data ) {
+		$available = self::current_user_can_ask() && self::site_supports_questions();
+
+		$data['ask_log'] = [
+			'available' => $available,
+			'examples'  => $available ? $this->get_example_questions() : [],
+		];
+
+		return $data;
+	}
+
+	/**
+	 * Example questions that have answers in this site's log.
+	 *
+	 * An example that leads to an empty list teaches the user that the box
+	 * does not work. So each candidate carries the filters it should come
+	 * back as, its events are counted, and only candidates with at least one
+	 * event are offered, at most three. Counted as the current user, so
+	 * loggers they cannot read count as empty.
+	 *
+	 * The dates in each question match the range counted ("in the last 7
+	 * days", not "this week"), so the AI's reading of it finds the same
+	 * events. Cached per user for 30 minutes: counting runs nine queries.
+	 *
+	 * @return string[]
+	 */
+	public function get_example_questions() {
+		$cache_key = 'simple_history_ask_log_examples_' . get_current_user_id();
+		$cached    = get_transient( $cache_key );
+
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$today     = current_datetime();
+		$yesterday = $today->modify( '-1 day' )->format( 'Y-m-d' );
+		$days_ago  = static fn( $days ) => $today->modify( '-' . ( $days - 1 ) . ' days' )->format( 'Y-m-d' );
+
+		$candidates = [
+			[
+				__( 'Who logged in today?', 'simple-history' ),
+				[ 'SimpleUserLogger:user_logged_in' ],
+				$today->format( 'Y-m-d' ),
+				$today->format( 'Y-m-d' ),
+			],
+			[
+				__( 'Failed logins yesterday', 'simple-history' ),
+				[ 'SimpleUserLogger:user_login_failed', 'SimpleUserLogger:user_unknown_login_failed' ],
+				$yesterday,
+				$yesterday,
+			],
+			[
+				__( 'Which plugins were updated in the last 7 days?', 'simple-history' ),
+				[ 'SimplePluginLogger:plugin_updated', 'SimplePluginLogger:plugin_bulk_updated' ],
+				$days_ago( 7 ),
+				$today->format( 'Y-m-d' ),
+			],
+			[
+				__( 'Settings changed in the last 7 days', 'simple-history' ),
+				[ 'SimpleOptionsLogger:option_updated' ],
+				$days_ago( 7 ),
+				$today->format( 'Y-m-d' ),
+			],
+			[
+				__( 'Pages and posts edited yesterday', 'simple-history' ),
+				[ 'SimplePostLogger:post_updated' ],
+				$yesterday,
+				$yesterday,
+			],
+			[
+				__( 'Posts deleted or trashed in the last 30 days', 'simple-history' ),
+				[ 'SimplePostLogger:post_deleted', 'SimplePostLogger:post_trashed' ],
+				$days_ago( 30 ),
+				$today->format( 'Y-m-d' ),
+			],
+			[
+				__( 'Who deactivated a plugin in the last 30 days?', 'simple-history' ),
+				[ 'SimplePluginLogger:plugin_deactivated' ],
+				$days_ago( 30 ),
+				$today->format( 'Y-m-d' ),
+			],
+			[
+				__( 'New users in the last 30 days', 'simple-history' ),
+				[ 'SimpleUserLogger:user_created' ],
+				$days_ago( 30 ),
+				$today->format( 'Y-m-d' ),
+			],
+			[
+				__( 'WordPress updates in the last 60 days', 'simple-history' ),
+				[ 'SimpleCoreUpdatesLogger:core_updated' ],
+				$days_ago( 60 ),
+				$today->format( 'Y-m-d' ),
+			],
+		];
+
+		$examples = [];
+
+		foreach ( $candidates as [ $question, $messages, $date_from, $date_to ] ) {
+			if ( count( $examples ) >= 3 ) {
+				break;
+			}
+
+			try {
+				$result = ( new Log_Query() )->query(
+					[
+						'posts_per_page' => 1,
+						'messages'       => [ implode( ',', $messages ) ],
+						'date_from'      => $date_from,
+						'date_to'        => $date_to,
+					]
+				);
+			} catch ( \Throwable $e ) {
+				continue;
+			}
+
+			if ( ! is_array( $result ) || empty( $result['total_row_count'] ) ) {
+				continue;
+			}
+
+			$examples[] = $question;
+		}
+
+		set_transient( $cache_key, $examples, 30 * MINUTE_IN_SECONDS );
+
+		return $examples;
+	}
+
+	/**
+	 * Register POST /simple-history/v1/ask-log.
+	 */
+	public function register_routes() {
+		register_rest_route(
+			'simple-history/v1',
+			'/ask-log',
+			[
+				[
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => [ $this, 'rest_ask' ],
+					'permission_callback' => [ $this, 'rest_permission_check' ],
+					'args'                => [
+						'question' => [
+							'type'              => 'string',
+							'required'          => true,
+							'minLength'         => 2,
+							'maxLength'         => self::MAX_QUESTION_LENGTH,
+							'validate_callback' => 'rest_validate_request_arg',
+							'sanitize_callback' => 'sanitize_text_field',
+						],
+					],
+				],
+			]
+		);
+	}
+
+	/**
+	 * Permission check for the ask-log route.
+	 *
+	 * @return true|WP_Error
+	 */
+	public function rest_permission_check() {
+		if ( ! self::current_user_can_ask() ) {
+			return new WP_Error(
+				'rest_forbidden',
+				__( 'Sorry, you are not allowed to ask questions about the log.', 'simple-history' ),
+				[ 'status' => rest_authorization_required_code() ]
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Turn a question into filters.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return \WP_REST_Response|WP_Error
+	 */
+	public function rest_ask( WP_REST_Request $request ) {
+		if ( ! self::site_supports_questions() ) {
+			return new WP_Error(
+				'simple_history_ask_log_unavailable',
+				__( 'No AI provider that can answer questions is connected. Connect one under Settings → Connectors.', 'simple-history' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		$question = trim( (string) $request->get_param( 'question' ) );
+		$catalog  = $this->get_filter_catalog();
+
+		$ai_response = $this->get_ai_response( $question, $this->get_system_instruction( $catalog ), $this->get_response_schema( $catalog ) );
+
+		if ( is_wp_error( $ai_response ) ) {
+			return new WP_Error(
+				'simple_history_ask_log_provider_error',
+				sprintf(
+					/* translators: %s: error message from the AI provider. */
+					__( 'The AI provider did not answer: %s', 'simple-history' ),
+					$ai_response->get_error_message()
+				),
+				[ 'status' => 502 ]
+			);
+		}
+
+		$answer = json_decode( self::strip_code_fence( $ai_response['text'] ), true );
+
+		if ( ! is_array( $answer ) ) {
+			return new WP_Error(
+				'simple_history_ask_log_bad_answer',
+				__( 'The AI provider answered with something that is not a list of filters. Try asking again.', 'simple-history' ),
+				[ 'status' => 502 ]
+			);
+		}
+
+		$result             = $this->answer_to_filters( $answer, $catalog );
+		$result['provider'] = $ai_response['provider'];
+
+		return rest_ensure_response( $result );
+	}
+
+	/**
+	 * Get the model's answer as text.
+	 *
+	 * @param string $question           The question as typed.
+	 * @param string $system_instruction Description of the filters.
+	 * @param array  $schema             JSON schema of the answer.
+	 * @return array{text: string, provider: string}|WP_Error
+	 */
+	protected function get_ai_response( $question, $system_instruction, $schema ) {
+		/**
+		 * Short-circuits the AI request, for tests and local development.
+		 *
+		 * Return a JSON string shaped like the response schema to use it as
+		 * the model's answer. Nothing is sent to any provider then.
+		 *
+		 * @since 5.40.0
+		 *
+		 * @param string|null $response           Default null: ask the provider.
+		 * @param string      $question           The question as typed.
+		 * @param string      $system_instruction The system instruction that would be sent.
+		 * @param array       $schema             The response schema that would be sent.
+		 */
+		$pre = apply_filters( 'simple_history/ask_log/pre_ai_response', null, $question, $system_instruction, $schema );
+
+		if ( is_string( $pre ) ) {
+			return [
+				'text'     => $pre,
+				'provider' => '',
+			];
+		}
+
+		try {
+			$builder = self::new_prompt_builder( $question );
+			$builder = $builder
+				->using_system_instruction( $system_instruction )
+				->using_temperature( 0.0 )
+				->using_max_tokens( 800 )
+				->as_json_response( $schema );
+
+			$result = $builder->generate_text_result();
+		} catch ( \Throwable $e ) {
+			return new WP_Error( 'simple_history_ask_log_exception', $e->getMessage() );
+		}
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		$provider = '';
+
+		try {
+			$provider = (string) $result->getProviderMetadata()->getName();
+		} catch ( \Throwable $e ) {
+			$provider = '';
+		}
+
+		return [
+			'text'     => (string) $result->toText(),
+			'provider' => $provider,
+		];
+	}
+
+	/**
+	 * Create a prompt builder through the core AI client.
+	 *
+	 * Callers check function_exists( 'wp_ai_client_prompt' ) first.
+	 *
+	 * @param string $prompt Prompt text.
+	 * @return \WP_AI_Client_Prompt_Builder
+	 */
+	protected static function new_prompt_builder( $prompt ) {
+		return wp_ai_client_prompt( $prompt );
+	}
+
+	/**
+	 * The filters the AI may choose from.
+	 *
+	 * Built from what the current user can see: message types only from
+	 * loggers the user can read, as on the log page.
+	 *
+	 * @return array{
+	 *     levels: string[],
+	 *     initiators: array<string, string>,
+	 *     roles: array<string, string>,
+	 *     message_types: array<int, array{label: string, value: string, search_options: string[]}>
+	 * }
+	 */
+	public function get_filter_catalog() {
+		$roles = [];
+
+		foreach ( wp_roles()->get_names() as $role_slug => $role_name ) {
+			$roles[ (string) $role_slug ] = translate_user_role( $role_name );
+		}
+
+		$initiators = [];
+
+		foreach ( Log_Initiators::get_valid_initiators() as $initiator ) {
+			$initiators[ $initiator ] = Log_Initiators::get_initiator_label( $initiator );
+		}
+
+		return [
+			'levels'        => Log_Levels::get_valid_log_levels(),
+			'initiators'    => $initiators,
+			'roles'         => $roles,
+			'message_types' => $this->get_message_type_options(),
+		];
+	}
+
+	/**
+	 * Message type options, in the same shape as the log page's dropdown.
+	 *
+	 * Each logger gives a group ("Plugins") and its single messages
+	 * ("Activated plugins"). `value` is what the dropdown shows, with the
+	 * " - " prefix the page uses for single messages, so a filter applied
+	 * from an answer looks the same as one picked by hand.
+	 *
+	 * @return array<int, array{label: string, value: string, search_options: string[]}>
+	 */
+	protected function get_message_type_options() {
+		$options = [];
+
+		foreach ( $this->simple_history->get_loggers_that_user_can_read() as $logger ) {
+			$logger_info = $logger['instance']->get_info();
+			$logger_slug = $logger['instance']->get_slug();
+			$search      = $logger_info['labels']['search'] ?? null;
+
+			if ( ! is_array( $search ) || empty( $search['label'] ) ) {
+				continue;
+			}
+
+			$all_messages = [];
+
+			foreach ( $search['options'] ?? [] as $option_messages ) {
+				foreach ( (array) $option_messages as $message_key ) {
+					$all_messages[] = $logger_slug . ':' . $message_key;
+				}
+			}
+
+			if ( empty( $all_messages ) ) {
+				continue;
+			}
+
+			$options[] = [
+				'label'          => (string) $search['label'],
+				'value'          => (string) $search['label'],
+				'search_options' => $all_messages,
+			];
+
+			foreach ( $search['options'] ?? [] as $option_label => $option_messages ) {
+				$search_options = [];
+
+				foreach ( (array) $option_messages as $message_key ) {
+					$search_options[] = $logger_slug . ':' . $message_key;
+				}
+
+				$options[] = [
+					'label'          => $search['label'] . ' › ' . $option_label,
+					'value'          => ' - ' . $option_label,
+					'search_options' => $search_options,
+				];
+			}
+		}
+
+		return $options;
+	}
+
+	/**
+	 * The system instruction: what the filters are and how to answer.
+	 *
+	 * @param array $catalog Filter catalog from get_filter_catalog().
+	 * @return string
+	 */
+	public function get_system_instruction( $catalog ) {
+		$message_type_lines = [];
+
+		foreach ( $catalog['message_types'] as $index => $message_type ) {
+			$message_type_lines[] = $index . ': ' . $message_type['label'];
+		}
+
+		$initiator_lines = [];
+
+		foreach ( $catalog['initiators'] as $key => $label ) {
+			$initiator_lines[] = $key . ': ' . $label;
+		}
+
+		$role_lines = [];
+
+		foreach ( $catalog['roles'] as $slug => $label ) {
+			$role_lines[] = $slug . ': ' . $label;
+		}
+
+		$today = current_datetime();
+
+		$lines = [
+			'You turn a question about a WordPress activity log into filters for that log.',
+			'You never see the log itself. Answer only with JSON that matches the schema.',
+			'',
+			'Today is ' . $today->format( 'Y-m-d (l)' ) . ' in the site\'s time zone.',
+			'',
+			'How to fill the fields:',
+			'- date_preset: one of ' . implode( ', ', self::DATE_PRESETS ) . '. "lastdays:1" means today. Use "customRange" with date_from and date_to (YYYY-MM-DD, inclusive) for anything else, such as a month, a weekend or "last week". Use "allDates" when the question asks about all time. Leave empty when the question names no time.',
+			'- message_type_ids: numbers from the message type list below. Prefer one specific message over a whole group when the question is specific.',
+			'- search_text: words that must appear in the event message, such as a post title, plugin name or setting name. Only when no message type covers it, or to narrow one down. Keep it short.',
+			'- user_names: names, usernames or email addresses of people the question is about, exactly as written in the question. The site matches them to users itself.',
+			'- current_user: true when the question is about the person asking ("me", "I", "my").',
+			'- levels: log levels, only when the question is about severity, warnings or errors.',
+			'- initiators: who or what caused the event, only when the question says so (for example WP-CLI, WordPress itself, a visitor who is not logged in).',
+			'- roles: user roles, only when the question names a role.',
+			'- explanation: one short sentence, in the language of the question, saying how you read it. Plain text.',
+			'- not_applied: short phrases, in the language of the question, for parts of the question these filters cannot express (counting, comparing, "why", "unusual", countries). Empty list when everything fits.',
+			'Leave a field empty rather than guess.',
+			'',
+			'Message types:',
+			implode( "\n", $message_type_lines ),
+			'',
+			'Initiators:',
+			implode( "\n", $initiator_lines ),
+			'',
+			'Roles:',
+			implode( "\n", $role_lines ),
+			'',
+			'Log levels: ' . implode( ', ', $catalog['levels'] ),
+		];
+
+		return implode( "\n", $lines );
+	}
+
+	/**
+	 * JSON schema for the model's answer.
+	 *
+	 * @param array $catalog Filter catalog from get_filter_catalog().
+	 * @return array
+	 */
+	public function get_response_schema( $catalog ) {
+		$string_list = static function ( $allowed = null ) {
+			$items = [ 'type' => 'string' ];
+
+			if ( is_array( $allowed ) && ! empty( $allowed ) ) {
+				$items['enum'] = array_values( $allowed );
+			}
+
+			return [
+				'type'  => 'array',
+				'items' => $items,
+			];
+		};
+
+		return [
+			'type'                 => 'object',
+			'properties'           => [
+				'date_preset'      => [
+					'type' => 'string',
+					'enum' => array_merge( [ '' ], self::DATE_PRESETS ),
+				],
+				'date_from'        => [ 'type' => 'string' ],
+				'date_to'          => [ 'type' => 'string' ],
+				'message_type_ids' => [
+					'type'  => 'array',
+					'items' => [ 'type' => 'integer' ],
+				],
+				'search_text'      => [ 'type' => 'string' ],
+				'user_names'       => $string_list(),
+				'current_user'     => [ 'type' => 'boolean' ],
+				'levels'           => $string_list( $catalog['levels'] ),
+				'initiators'       => $string_list( array_keys( $catalog['initiators'] ) ),
+				'roles'            => $string_list( array_keys( $catalog['roles'] ) ),
+				'explanation'      => [ 'type' => 'string' ],
+				'not_applied'      => $string_list(),
+			],
+			'required'             => [
+				'date_preset',
+				'date_from',
+				'date_to',
+				'message_type_ids',
+				'search_text',
+				'user_names',
+				'current_user',
+				'levels',
+				'initiators',
+				'roles',
+				'explanation',
+				'not_applied',
+			],
+			'additionalProperties' => false,
+		];
+	}
+
+	/**
+	 * Check the model's answer and turn it into log page filters.
+	 *
+	 * Every value is checked against the catalog. What does not fit is left
+	 * out and, where the user would miss it, named in `not_applied`.
+	 *
+	 * @param array $answer  Decoded model answer.
+	 * @param array $catalog Filter catalog from get_filter_catalog().
+	 * @return array{filters: array, explanation: string, not_applied: string[]}
+	 */
+	public function answer_to_filters( $answer, $catalog ) {
+		$not_applied = [];
+
+		foreach ( (array) ( $answer['not_applied'] ?? [] ) as $phrase ) {
+			if ( ! is_string( $phrase ) || trim( $phrase ) === '' ) {
+				continue;
+			}
+
+			$not_applied[] = self::clean_text( $phrase, 120 );
+		}
+
+		$filters = [
+			'date'      => '',
+			'from'      => '',
+			'to'        => '',
+			'q'         => '',
+			'levels'    => [],
+			'messages'  => [],
+			'users'     => [],
+			'initiator' => [],
+			'roles'     => [],
+		];
+
+		// Dates.
+		$preset = is_string( $answer['date_preset'] ?? null ) ? $answer['date_preset'] : '';
+
+		if ( in_array( $preset, self::DATE_PRESETS, true ) ) {
+			if ( $preset === 'customRange' ) {
+				$from = self::valid_date( $answer['date_from'] ?? '' );
+				$to   = self::valid_date( $answer['date_to'] ?? '' );
+
+				if ( $from && ! $to ) {
+					$to = current_datetime()->format( 'Y-m-d' );
+				}
+
+				if ( $from && $to ) {
+					if ( $from > $to ) {
+						[ $from, $to ] = [ $to, $from ];
+					}
+
+					$filters['date'] = 'customRange';
+					$filters['from'] = $from;
+					$filters['to']   = $to;
+				}
+			} else {
+				$filters['date'] = $preset;
+			}
+		}
+
+		// Message types, by their number in the list.
+		foreach ( (array) ( $answer['message_type_ids'] ?? [] ) as $id ) {
+			if ( ! is_numeric( $id ) ) {
+				continue;
+			}
+
+			$option = $catalog['message_types'][ (int) $id ] ?? null;
+
+			if ( $option === null ) {
+				continue;
+			}
+
+			$filters['messages'][] = [
+				'value'          => $option['value'],
+				'search_options' => $option['search_options'],
+			];
+		}
+
+		$filters['messages'] = array_values( array_unique( $filters['messages'], SORT_REGULAR ) );
+
+		// Search text.
+		if ( is_string( $answer['search_text'] ?? null ) ) {
+			$filters['q'] = self::clean_text( $answer['search_text'], 100 );
+		}
+
+		// Levels, initiators and roles: only known values.
+		$filters['levels'] = array_values( array_intersect( (array) ( $answer['levels'] ?? [] ), $catalog['levels'] ) );
+
+		foreach ( (array) ( $answer['initiators'] ?? [] ) as $initiator ) {
+			if ( ! is_string( $initiator ) || ! isset( $catalog['initiators'][ $initiator ] ) ) {
+				continue;
+			}
+
+			$label                  = $catalog['initiators'][ $initiator ];
+			$filters['initiator'][] = [
+				'value'          => $label,
+				'initiator_key'  => $initiator,
+				'search_options' => [ $label ],
+			];
+		}
+
+		foreach ( (array) ( $answer['roles'] ?? [] ) as $role ) {
+			if ( ! is_string( $role ) || ! isset( $catalog['roles'][ $role ] ) ) {
+				continue;
+			}
+
+			$filters['roles'][] = $role;
+		}
+
+		$filters['roles'] = array_values( array_unique( $filters['roles'] ) );
+
+		// Users: matched here, never sent to the AI.
+		$user_ids = [];
+
+		if ( ! empty( $answer['current_user'] ) && get_current_user_id() ) {
+			$user_ids[] = get_current_user_id();
+		}
+
+		foreach ( (array) ( $answer['user_names'] ?? [] ) as $name ) {
+			if ( ! is_string( $name ) || trim( $name ) === '' ) {
+				continue;
+			}
+
+			$name    = self::clean_text( $name, 60 );
+			$matches = $this->find_users( $name );
+
+			if ( empty( $matches ) ) {
+				$not_applied[] = sprintf(
+					/* translators: %s: a name from the question. */
+					__( 'No user matches "%s"', 'simple-history' ),
+					$name
+				);
+
+				continue;
+			}
+
+			$user_ids = array_merge( $user_ids, $matches );
+		}
+
+		foreach ( array_unique( $user_ids ) as $user_id ) {
+			$user = get_userdata( $user_id );
+
+			if ( ! $user ) {
+				continue;
+			}
+
+			// Same label as a user picked in the Users filter.
+			$filters['users'][] = [
+				'id'    => (string) $user->ID,
+				'value' => $user->display_name . ' (' . $user->user_email . ')',
+			];
+		}
+
+		$explanation = is_string( $answer['explanation'] ?? null ) ? self::clean_text( $answer['explanation'], 300 ) : '';
+
+		return [
+			'filters'     => $filters,
+			'explanation' => $explanation,
+			'not_applied' => array_values( array_unique( $not_applied ) ),
+		];
+	}
+
+	/**
+	 * Find users matching a name from the question.
+	 *
+	 * Exact login, email or display name first; then a partial match on the
+	 * same fields. More than MAX_MATCHED_USERS partial matches means the name
+	 * says too little, so none is used.
+	 *
+	 * @param string $name Name, username or email.
+	 * @return int[] User IDs.
+	 */
+	protected function find_users( $name ) {
+		$exact = get_users(
+			[
+				'search'         => $name,
+				'search_columns' => [ 'user_login', 'user_email', 'display_name', 'user_nicename' ],
+				'fields'         => 'ID',
+				'number'         => self::MAX_MATCHED_USERS,
+			]
+		);
+
+		if ( ! empty( $exact ) ) {
+			return array_map( 'intval', $exact );
+		}
+
+		$partial = get_users(
+			[
+				'search'         => '*' . $name . '*',
+				'search_columns' => [ 'user_login', 'user_email', 'display_name', 'user_nicename' ],
+				'fields'         => 'ID',
+				'number'         => self::MAX_MATCHED_USERS + 1,
+			]
+		);
+
+		if ( count( $partial ) > self::MAX_MATCHED_USERS ) {
+			return [];
+		}
+
+		return array_map( 'intval', $partial );
+	}
+
+	/**
+	 * Remove a Markdown code fence around JSON.
+	 *
+	 * Some models wrap JSON in ```json … ``` even when asked for JSON only.
+	 *
+	 * @param string $text Model output.
+	 * @return string
+	 */
+	protected static function strip_code_fence( $text ) {
+		$text = trim( $text );
+
+		if ( preg_match( '/^```[a-zA-Z]*\s*(.*?)\s*```$/s', $text, $matches ) ) {
+			return $matches[1];
+		}
+
+		return $text;
+	}
+
+	/**
+	 * A date as Y-m-d, or empty if it is not one.
+	 *
+	 * @param mixed $value Value from the answer.
+	 * @return string
+	 */
+	protected static function valid_date( $value ) {
+		if ( ! is_string( $value ) || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $value ) ) {
+			return '';
+		}
+
+		[ $year, $month, $day ] = array_map( 'intval', explode( '-', $value ) );
+
+		return checkdate( $month, $day, $year ) ? $value : '';
+	}
+
+	/**
+	 * Plain, single-line text of at most $max characters.
+	 *
+	 * @param string $text Text from the answer.
+	 * @param int    $max  Maximum length.
+	 * @return string
+	 */
+	protected static function clean_text( $text, $max ) {
+		$text = trim( sanitize_text_field( $text ) );
+
+		return wp_html_excerpt( $text, $max, '…' );
+	}
+}

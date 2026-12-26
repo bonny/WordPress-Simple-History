@@ -271,6 +271,10 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 ### Unreleased
 
+**Added**
+
+-   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?", and the filters are set for you. It uses the AI provider connected under Settings → Connectors (WordPress 7.0 and later), and is shown only to administrators. Only your question and the names of the log's filters are sent to the provider, never any events.
+
 **Changed**
 
 -   The event log loads much faster on sites with large activity logs. On a test log with 98,500 events, getting the default view from the database went from 1.8 seconds to 0.3.

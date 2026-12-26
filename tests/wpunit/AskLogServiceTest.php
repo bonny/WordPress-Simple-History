@@ -1,0 +1,279 @@
+<?php
+
+use Simple_History\Simple_History;
+use Simple_History\Services\Ask_Log_Service;
+
+/**
+ * "Ask the log": a question turned into log filters by the site's AI provider.
+ *
+ * The provider is never called here. The tests cover what the plugin does
+ * around it: what is sent, how the answer is checked before it reaches the
+ * query, and who may ask.
+ *
+ * @coversDefaultClass Simple_History\Services\Ask_Log_Service
+ */
+class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
+	/** @var Ask_Log_Service */
+	private $service;
+
+	/**
+	 * @inheritDoc
+	 */
+	public function setUp(): void {
+		parent::setUp();
+
+		$this->service = new Ask_Log_Service( Simple_History::get_instance() );
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+	}
+
+	/**
+	 * @inheritDoc
+	 */
+	public function tearDown(): void {
+		remove_all_filters( 'simple_history/ask_log/site_supports_questions' );
+		remove_all_filters( 'simple_history/ask_log/pre_ai_response' );
+
+		parent::tearDown();
+	}
+
+	/**
+	 * An answer from the model with every field empty.
+	 *
+	 * @param array $overrides Fields to set.
+	 * @return array
+	 */
+	private function answer( $overrides = [] ) {
+		return array_merge(
+			[
+				'date_preset'      => '',
+				'date_from'        => '',
+				'date_to'          => '',
+				'message_type_ids' => [],
+				'search_text'      => '',
+				'user_names'       => [],
+				'current_user'     => false,
+				'levels'           => [],
+				'initiators'       => [],
+				'roles'            => [],
+				'explanation'      => '',
+				'not_applied'      => [],
+			],
+			$overrides
+		);
+	}
+
+	/**
+	 * @covers ::answer_to_filters
+	 */
+	public function test_values_not_in_the_catalog_are_dropped() {
+		$catalog = $this->service->get_filter_catalog();
+
+		$result = $this->service->answer_to_filters(
+			$this->answer(
+				[
+					'message_type_ids' => [ 0, 99999, 'x' ],
+					'levels'           => [ 'warning', 'catastrophic' ],
+					'initiators'       => [ 'wp_cli', 'robot' ],
+					'roles'            => [ 'administrator', 'overlord' ],
+					'date_preset'      => 'lastdays:7',
+				]
+			),
+			$catalog
+		);
+
+		$filters = $result['filters'];
+
+		$this->assertCount( 1, $filters['messages'] );
+		$this->assertSame( $catalog['message_types'][0]['search_options'], $filters['messages'][0]['search_options'] );
+		$this->assertSame( [ 'warning' ], $filters['levels'] );
+		$this->assertCount( 1, $filters['initiator'] );
+		$this->assertSame( 'wp_cli', $filters['initiator'][0]['initiator_key'] );
+		$this->assertSame( [ 'administrator' ], $filters['roles'] );
+		$this->assertSame( 'lastdays:7', $filters['date'] );
+	}
+
+	/**
+	 * @covers ::answer_to_filters
+	 */
+	public function test_custom_range_is_checked_and_ordered() {
+		$catalog = $this->service->get_filter_catalog();
+
+		$reversed = $this->service->answer_to_filters(
+			$this->answer(
+				[
+					'date_preset' => 'customRange',
+					'date_from'   => '2026-12-21',
+					'date_to'     => '2026-12-15',
+				]
+			),
+			$catalog
+		)['filters'];
+
+		$this->assertSame( 'customRange', $reversed['date'] );
+		$this->assertSame( '2026-12-15', $reversed['from'] );
+		$this->assertSame( '2026-12-21', $reversed['to'] );
+
+		$invalid = $this->service->answer_to_filters(
+			$this->answer(
+				[
+					'date_preset' => 'customRange',
+					'date_from'   => '2026-02-30',
+					'date_to'     => 'yesterday',
+				]
+			),
+			$catalog
+		)['filters'];
+
+		$this->assertSame( '', $invalid['date'] );
+		$this->assertSame( '', $invalid['from'] );
+	}
+
+	/**
+	 * Names are matched to users on the site after the answer comes back.
+	 *
+	 * @covers ::answer_to_filters
+	 * @covers ::find_users
+	 */
+	public function test_user_names_are_matched_locally() {
+		$anna_id = self::factory()->user->create(
+			[
+				'user_login'   => 'anna_editor',
+				'display_name' => 'Anna Svensson',
+				'user_email'   => 'anna@example.org',
+			]
+		);
+
+		$result = $this->service->answer_to_filters(
+			$this->answer( [ 'user_names' => [ 'Anna Svensson', 'Nobody Atall' ] ] ),
+			$this->service->get_filter_catalog()
+		);
+
+		$this->assertSame( [ (string) $anna_id ], array_column( $result['filters']['users'], 'id' ) );
+		$this->assertSame( 'Anna Svensson (anna@example.org)', $result['filters']['users'][0]['value'] );
+		$this->assertCount( 1, $result['not_applied'] );
+		$this->assertStringContainsString( 'Nobody Atall', $result['not_applied'][0] );
+	}
+
+	/**
+	 * A name matching more users than it can tell apart is not used.
+	 *
+	 * @covers ::find_users
+	 */
+	public function test_name_matching_too_many_users_is_not_used() {
+		for ( $i = 1; $i <= Ask_Log_Service::MAX_MATCHED_USERS + 1; $i++ ) {
+			self::factory()->user->create( [ 'user_login' => 'jonasson' . $i ] );
+		}
+
+		$result = $this->service->answer_to_filters(
+			$this->answer( [ 'user_names' => [ 'jonasson' ] ] ),
+			$this->service->get_filter_catalog()
+		);
+
+		$this->assertSame( [], $result['filters']['users'] );
+		$this->assertCount( 1, $result['not_applied'] );
+	}
+
+	/**
+	 * @covers ::answer_to_filters
+	 */
+	public function test_current_user_flag_selects_the_asker() {
+		$result = $this->service->answer_to_filters(
+			$this->answer( [ 'current_user' => true ] ),
+			$this->service->get_filter_catalog()
+		);
+
+		$this->assertSame( [ (string) get_current_user_id() ], array_column( $result['filters']['users'], 'id' ) );
+	}
+
+	/**
+	 * What goes to the provider names filters, never users.
+	 *
+	 * @covers ::get_system_instruction
+	 */
+	public function test_system_instruction_contains_no_users() {
+		self::factory()->user->create(
+			[
+				'user_login'   => 'secret_login_name',
+				'display_name' => 'Secret Display Name',
+				'user_email'   => 'secret@example.org',
+			]
+		);
+
+		$instruction = $this->service->get_system_instruction( $this->service->get_filter_catalog() );
+
+		$this->assertStringNotContainsString( 'secret_login_name', $instruction );
+		$this->assertStringNotContainsString( 'Secret Display Name', $instruction );
+		$this->assertStringNotContainsString( 'secret@example.org', $instruction );
+		$this->assertStringContainsString( 'Message types:', $instruction );
+	}
+
+	/**
+	 * @covers ::rest_ask
+	 */
+	public function test_rest_ask_returns_filters_from_the_answer() {
+		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_true' );
+		add_filter(
+			'simple_history/ask_log/pre_ai_response',
+			fn() => "```json\n" . wp_json_encode(
+				$this->answer(
+					[
+						'levels'      => [ 'error' ],
+						'explanation' => 'Errors.',
+					]
+				)
+			) . "\n```"
+		);
+
+		$request = new WP_REST_Request( 'POST', '/simple-history/v1/ask-log' );
+		$request->set_param( 'question', 'Any errors?' );
+
+		$response = $this->service->rest_ask( $request );
+
+		$this->assertInstanceOf( WP_REST_Response::class, $response );
+		$this->assertSame( [ 'error' ], $response->get_data()['filters']['levels'] );
+		$this->assertSame( 'Errors.', $response->get_data()['explanation'] );
+	}
+
+	/**
+	 * @covers ::rest_ask
+	 */
+	public function test_rest_ask_rejects_an_answer_that_is_not_json() {
+		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_true' );
+		add_filter( 'simple_history/ask_log/pre_ai_response', fn() => 'Sure! Here are your filters.' );
+
+		$request = new WP_REST_Request( 'POST', '/simple-history/v1/ask-log' );
+		$request->set_param( 'question', 'Any errors?' );
+
+		$response = $this->service->rest_ask( $request );
+
+		$this->assertWPError( $response );
+		$this->assertSame( 'simple_history_ask_log_bad_answer', $response->get_error_code() );
+	}
+
+	/**
+	 * @covers ::rest_ask
+	 */
+	public function test_rest_ask_without_provider_is_an_error() {
+		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_false' );
+
+		$request = new WP_REST_Request( 'POST', '/simple-history/v1/ask-log' );
+		$request->set_param( 'question', 'Any errors?' );
+
+		$response = $this->service->rest_ask( $request );
+
+		$this->assertWPError( $response );
+		$this->assertSame( 'simple_history_ask_log_unavailable', $response->get_error_code() );
+	}
+
+	/**
+	 * @covers ::rest_permission_check
+	 */
+	public function test_only_administrators_may_ask() {
+		$this->assertTrue( $this->service->rest_permission_check() );
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'editor' ] ) );
+
+		$this->assertWPError( $this->service->rest_permission_check() );
+	}
+}
