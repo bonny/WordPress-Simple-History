@@ -401,3 +401,91 @@ async function runDividerAssertion( context ) {
 	// day in the site's zone and in the browser's alike.
 	expect( groupLabel ).toBe( 'Today' );
 }
+
+test.describe( 'Date filters', () => {
+	// The log shows dates in the visitor's time zone, so its date filters
+	// mean days in that zone too: the day you see is the day you filter. The
+	// page sends each preset as exact times with the browser's offset.
+	for ( const { timezoneId } of SHIFTED_TIMEZONES ) {
+		test( `"Today" and "Yesterday" are the browser's days in ${ timezoneId }`, async ( {
+			browser,
+		} ) => {
+			const context = await browser.newContext( {
+				baseURL: test.info().project.use.baseURL,
+				storageState: test.info().project.use.storageState,
+				timezoneId,
+			} );
+
+			try {
+				const page = await context.newPage();
+
+				/**
+				 * Load the log with a date option and return the date
+				 * parameters of its events request.
+				 *
+				 * @param {string} dateOption Value of the date URL parameter.
+				 * @return {Promise<Object>} date_from, date_to and dates.
+				 */
+				const dateParamsFor = async ( dateOption ) => {
+					const request = page.waitForRequest(
+						( candidate ) =>
+							/simple-history\/v1\/events(\?|$)/.test(
+								decodeURIComponent( candidate.url() )
+							) && ! candidate.url().includes( 'has-updates' )
+					);
+
+					await page.goto(
+						`${ SIMPLE_HISTORY_PAGE }&date=${ dateOption }`
+					);
+
+					const params = new URL( ( await request ).url() )
+						.searchParams;
+
+					return {
+						from: params.get( 'date_from' ),
+						to: params.get( 'date_to' ),
+						dates: params.get( 'dates' ),
+					};
+				};
+
+				// Midnight and 23:59:59 of the browser's today and yesterday,
+				// worked out in the browser.
+				const expected = await page.evaluate( () => {
+					const now = new Date();
+					const at = ( dayOffset, h, m, s ) =>
+						new Date(
+							now.getFullYear(),
+							now.getMonth(),
+							now.getDate() + dayOffset,
+							h,
+							m,
+							s
+						).getTime();
+
+					return {
+						todayStart: at( 0, 0, 0, 0 ),
+						yesterdayStart: at( -1, 0, 0, 0 ),
+						yesterdayEnd: at( -1, 23, 59, 59 ),
+					};
+				} );
+
+				const today = await dateParamsFor( 'lastdays:1' );
+
+				expect( today.dates ).toBeNull();
+				expect( today.to ).toBeNull();
+				expect( Date.parse( today.from ) ).toBe( expected.todayStart );
+
+				const yesterday = await dateParamsFor( 'yesterday' );
+
+				expect( Date.parse( yesterday.from ) ).toBe(
+					expected.yesterdayStart
+				);
+				expect( Date.parse( yesterday.to ) ).toBe(
+					expected.yesterdayEnd
+				);
+			} finally {
+				await context.close();
+			}
+		} );
+	}
+} );

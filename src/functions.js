@@ -126,6 +126,162 @@ export function toUtcYmd( value ) {
 }
 
 /**
+ * Start of a calendar day in the browser's time zone.
+ *
+ * @param {number} year       Full year.
+ * @param {number} monthIndex Month, 0 for January.
+ * @param {number} day        Day of the month; out-of-range values roll over.
+ * @return {Date} Local midnight.
+ */
+function localDayStart( year, monthIndex, day ) {
+	return new Date( year, monthIndex, day, 0, 0, 0, 0 );
+}
+
+/**
+ * Last second of a calendar day in the browser's time zone.
+ *
+ * @param {number} year       Full year.
+ * @param {number} monthIndex Month, 0 for January.
+ * @param {number} day        Day of the month; out-of-range values roll over.
+ * @return {Date} Local 23:59:59.
+ */
+function localDayEnd( year, monthIndex, day ) {
+	return new Date( year, monthIndex, day, 23, 59, 59, 0 );
+}
+
+/**
+ * A Date as ISO 8601 with the browser's UTC offset, e.g.
+ * "2026-12-01T00:00:00-05:00". The server reads the offset, so the time
+ * means the same moment whatever the site's time zone is.
+ *
+ * @param {Date} date Date.
+ * @return {string} Date-time with offset.
+ */
+export function toLocalIsoWithOffset( date ) {
+	const pad = ( number ) => String( Math.abs( number ) ).padStart( 2, '0' );
+	const offsetMinutes = -date.getTimezoneOffset();
+	const sign = offsetMinutes >= 0 ? '+' : '-';
+
+	return (
+		`${ date.getFullYear() }-${ pad( date.getMonth() + 1 ) }-${ pad(
+			date.getDate()
+		) }` +
+		`T${ pad( date.getHours() ) }:${ pad( date.getMinutes() ) }:${ pad(
+			date.getSeconds()
+		) }` +
+		`${ sign }${ pad(
+			Math.floor( Math.abs( offsetMinutes ) / 60 )
+		) }:${ pad( Math.abs( offsetMinutes ) % 60 ) }`
+	);
+}
+
+/**
+ * The date filter as API parameters, in the visitor's time zone.
+ *
+ * The log shows dates in the browser's time zone, so "Today", "Last 7
+ * days" and a picked range mean days in that zone too: the day you see is
+ * the day you filter. Each option becomes exact start and end times with
+ * the browser's offset. "Last N days" has no end, so new events keep
+ * showing, as the server's own lastdays did.
+ *
+ * Anything not recognised is passed on as `dates` for the server to read,
+ * in the site's time zone.
+ *
+ * @param {string}      selectedDateOption Date option, e.g. "lastdays:7".
+ * @param {Date|string} customFrom         Custom range start, see toUtcYmd().
+ * @param {Date|string} customTo           Custom range end, see toUtcYmd().
+ * @param {Date}        now                Optional. The current time.
+ * @return {Object} Some of date_from, date_to and dates.
+ */
+export function getDateRangeForQuery(
+	selectedDateOption,
+	customFrom,
+	customTo,
+	now = new Date()
+) {
+	if ( ! selectedDateOption || selectedDateOption === 'allDates' ) {
+		return {};
+	}
+
+	const year = now.getFullYear();
+	const month = now.getMonth();
+	const day = now.getDate();
+
+	const lastDays = /^lastdays:(\d+)$/.exec( selectedDateOption );
+
+	if ( lastDays ) {
+		// "Last 1 day" is today, as on the server.
+		const days = Math.max( 1, Number( lastDays[ 1 ] ) );
+
+		return {
+			date_from: toLocalIsoWithOffset(
+				localDayStart( year, month, day - ( days - 1 ) )
+			),
+		};
+	}
+
+	if ( selectedDateOption === 'yesterday' ) {
+		return {
+			date_from: toLocalIsoWithOffset(
+				localDayStart( year, month, day - 1 )
+			),
+			date_to: toLocalIsoWithOffset(
+				localDayEnd( year, month, day - 1 )
+			),
+		};
+	}
+
+	const monthOption = /^month:(\d{4})-(\d{2})$/.exec( selectedDateOption );
+
+	if ( monthOption ) {
+		const optionYear = Number( monthOption[ 1 ] );
+		const optionMonth = Number( monthOption[ 2 ] ) - 1;
+
+		return {
+			date_from: toLocalIsoWithOffset(
+				localDayStart( optionYear, optionMonth, 1 )
+			),
+			// Day 0 of the next month is the last day of this one.
+			date_to: toLocalIsoWithOffset(
+				localDayEnd( optionYear, optionMonth + 1, 0 )
+			),
+		};
+	}
+
+	if ( selectedDateOption === 'customRange' ) {
+		const range = {};
+		const fromYmd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(
+			toUtcYmd( customFrom )
+		);
+		const toYmd = /^(\d{4})-(\d{2})-(\d{2})$/.exec( toUtcYmd( customTo ) );
+
+		if ( fromYmd ) {
+			range.date_from = toLocalIsoWithOffset(
+				localDayStart(
+					Number( fromYmd[ 1 ] ),
+					Number( fromYmd[ 2 ] ) - 1,
+					Number( fromYmd[ 3 ] )
+				)
+			);
+		}
+
+		if ( toYmd ) {
+			range.date_to = toLocalIsoWithOffset(
+				localDayEnd(
+					Number( toYmd[ 1 ] ),
+					Number( toYmd[ 2 ] ) - 1,
+					Number( toYmd[ 3 ] )
+				)
+			);
+		}
+
+		return range;
+	}
+
+	return { dates: selectedDateOption };
+}
+
+/**
  * Generate API query object based on selected filters.
  *
  * @param {Object} props
@@ -203,17 +359,14 @@ export function generateAPIQueryParams( props ) {
 		eventsQueryParams.search = enteredSearchText;
 	}
 
-	if ( selectedDateOption ) {
-		if ( selectedDateOption === 'customRange' ) {
-			// The pickers store the chosen day as UTC midnight. Read it back
-			// in UTC: local time, as date-fns format() used, is the day
-			// before.
-			eventsQueryParams.date_from = toUtcYmd( selectedCustomDateFrom );
-			eventsQueryParams.date_to = toUtcYmd( selectedCustomDateTo );
-		} else {
-			eventsQueryParams.dates = selectedDateOption;
-		}
-	}
+	Object.assign(
+		eventsQueryParams,
+		getDateRangeForQuery(
+			selectedDateOption,
+			selectedCustomDateFrom,
+			selectedCustomDateTo
+		)
+	);
 
 	if ( selectedLogLevels.length ) {
 		// The level filter stores the translated labels, not the values we can use in the API.
