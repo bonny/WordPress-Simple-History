@@ -86,7 +86,7 @@ class StartPageServiceTest extends \Codeception\TestCase\WPTestCase {
 		$this->service->output_profile_field( get_userdata( $this->admin_id ) );
 		$own = ob_get_clean();
 
-		$this->assertStringContainsString( 'Open Simple History after login', $own );
+		$this->assertStringContainsString( 'Use Simple History as my start page', $own );
 		$this->assertStringContainsString( 'name="' . Start_Page_Service::FIELD_NAME . '"', $own );
 
 		$other_admin = $this->factory->user->create( array( 'role' => 'administrator' ) );
@@ -105,6 +105,7 @@ class StartPageServiceTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertFalse( has_action( 'personal_options', [ $service, 'output_profile_field' ] ) );
 		$this->assertFalse( has_action( 'personal_options_update', [ $service, 'save_profile_field' ] ) );
 		$this->assertFalse( has_filter( 'login_redirect', [ $service, 'maybe_redirect_to_history' ] ) );
+		$this->assertFalse( has_action( 'admin_bar_menu', [ $service, 'maybe_link_site_name_to_history' ] ) );
 	}
 
 	public function test_hooks_added_when_experimental_on() {
@@ -114,7 +115,9 @@ class StartPageServiceTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( 10, has_action( 'personal_options', [ $service, 'output_profile_field' ] ) );
 		$this->assertSame( 10, has_action( 'personal_options_update', [ $service, 'save_profile_field' ] ) );
 		$this->assertSame( 10, has_filter( 'login_redirect', [ $service, 'maybe_redirect_to_history' ] ) );
+		$this->assertSame( 100, has_action( 'admin_bar_menu', [ $service, 'maybe_link_site_name_to_history' ] ) );
 
+		remove_action( 'admin_bar_menu', [ $service, 'maybe_link_site_name_to_history' ], 100 );
 		remove_action( 'personal_options', [ $service, 'output_profile_field' ] );
 		remove_action( 'personal_options_update', [ $service, 'save_profile_field' ] );
 		remove_filter( 'login_redirect', [ $service, 'maybe_redirect_to_history' ], 10 );
@@ -168,5 +171,60 @@ class StartPageServiceTest extends \Codeception\TestCase\WPTestCase {
 		$error = new WP_Error( 'incorrect_password', 'Nope' );
 
 		$this->assertSame( admin_url(), $this->service->maybe_redirect_to_history( admin_url(), '', $error ) );
+	}
+
+	/**
+	 * Build the toolbar's site name menu as WordPress does, then run our callback.
+	 *
+	 * @param int $user_id User viewing the page.
+	 * @return \WP_Admin_Bar
+	 */
+	private function admin_bar_for( $user_id ) {
+		wp_set_current_user( $user_id );
+
+		require_once ABSPATH . WPINC . '/class-wp-admin-bar.php';
+
+		$wp_admin_bar = new \WP_Admin_Bar();
+		$wp_admin_bar->initialize();
+
+		wp_admin_bar_site_menu( $wp_admin_bar );
+		$this->service->maybe_link_site_name_to_history( $wp_admin_bar );
+
+		return $wp_admin_bar;
+	}
+
+	public function test_front_end_site_name_links_to_history_when_opted_in() {
+		update_user_meta( $this->admin_id, Start_Page_Service::USER_META_KEY, '1' );
+
+		$wp_admin_bar = $this->admin_bar_for( $this->admin_id );
+
+		$this->assertSame( Helpers::get_history_admin_url(), $wp_admin_bar->get_node( 'site-name' )->href );
+		$this->assertSame( admin_url(), $wp_admin_bar->get_node( 'dashboard' )->href, 'The Dashboard item still goes to the Dashboard' );
+	}
+
+	public function test_front_end_site_name_unchanged_when_not_opted_in() {
+		$wp_admin_bar = $this->admin_bar_for( $this->admin_id );
+
+		$this->assertSame( admin_url(), $wp_admin_bar->get_node( 'site-name' )->href );
+	}
+
+	public function test_front_end_site_name_unchanged_without_capability() {
+		update_user_meta( $this->subscriber_id, Start_Page_Service::USER_META_KEY, '1' );
+
+		// Subscribers see the toolbar on the front end too, and the site name goes to their profile area.
+		$wp_admin_bar = $this->admin_bar_for( $this->subscriber_id );
+
+		$this->assertNotSame( Helpers::get_history_admin_url(), $wp_admin_bar->get_node( 'site-name' )->href );
+	}
+
+	public function test_admin_site_name_unchanged_when_opted_in() {
+		update_user_meta( $this->admin_id, Start_Page_Service::USER_META_KEY, '1' );
+		set_current_screen( 'dashboard' );
+
+		$wp_admin_bar = $this->admin_bar_for( $this->admin_id );
+
+		set_current_screen( 'front' );
+
+		$this->assertSame( home_url( '/' ), $wp_admin_bar->get_node( 'site-name' )->href );
 	}
 }
