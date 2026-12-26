@@ -276,22 +276,22 @@ The event log loads much faster on sites with large activity logs, and many filt
 
 **Changed**
 
--   The event log loads much faster on sites with large activity logs. On a test log with 98,500 events, getting the default view from the database went from 1.9 seconds to 0.3.
--   Filtering on message type or context is much faster on sites where events hold a lot of text, for example together with a date range.
+-   Faster event log on sites with large logs: the default view's database query now takes 0.3 seconds with 98,500 events, down from 1.9.
+-   Faster filtering on message type or context, for example together with a date range, on sites where events hold a lot of text.
 -   Searching in event metadata takes about half the time on sites where events hold a lot of text.
 
 **Fixed**
 
--   Missing database tables, for example after a site was duplicated, are recreated when you open the log.
--   Stats and email reports count the right events when the database server is not set to UTC.
--   Pinned events are shown first on sites that use SQLite.
--   Successful logins are listed in the detailed stats on sites that use SQLite.
--   Filtering on an empty or invalid list of users in the REST API no longer gives a database error.
--   Failed logins in the detailed stats are counted per username and IP address, instead of showing one address for all attempts.
--   Filtering the log no longer gives a database error on hosts that limit the size of database queries.
--   Similar events are grouped and counted correctly when the log is filtered and events have been imported or backdated.
--   Stats and the event log work again on databases that run in `ANSI_QUOTES` mode.
--   Settings, such as how many days events are kept, are no longer reset when a missing database table is recreated.
+-   Missing database tables, for example after a site was duplicated, not being recreated when you open the log.
+-   Settings, such as how many days events are kept, being reset when a missing database table is recreated.
+-   Stats and email reports counting the wrong events when the database server is not set to UTC.
+-   Failed logins in the detailed stats showing one IP address for all attempts with the same username.
+-   Similar events being grouped and counted wrongly when you filter a log with imported or backdated events.
+-   Pinned events not being shown first on sites that use SQLite.
+-   Successful logins missing from the detailed stats on sites that use SQLite.
+-   Database error when filtering the log on hosts that limit the size of database queries.
+-   Database error in the REST API when filtering on an empty or invalid list of users.
+-   Stats and the event log not working on databases that run in `ANSI_QUOTES` mode.
 
 ### 5.39.0 (December 2026)
 

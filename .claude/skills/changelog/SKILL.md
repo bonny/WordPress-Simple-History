@@ -19,7 +19,7 @@ Add entries to the Simple History plugin's `readme.txt` changelog.
 ## Format
 
 ```
--   Fixed post creation via Gutenberg autosave not being logged.
+-   Posts created through autosave in the block editor not being logged.
 ```
 
 -   Start with `-   ` (hyphen + 3 spaces)
@@ -36,8 +36,7 @@ Changelogs are for **humans, not machines**. Write for both technical and non-te
 -   Explain what changed from the user's perspective, not what you did in the code
 -   Name the outcome, not the mechanism: instead of "Optimized query" write "Improved performance on sites with large activity logs" — but keep it to that one clause, not a paragraph of scope
 -   Replace jargon with clarity: avoid acronyms, internal class names, or hook names unless the audience is developers
--   Be specific: "Fixed timezone handling in email reports" not "Bug fixes"
--   Active voice: "Fixed X" not "X was fixed"
+-   Be specific: "Email reports using the wrong timezone" not "Bug fixes"
 
 **Be honest and complete:**
 
@@ -48,9 +47,14 @@ Changelogs are for **humans, not machines**. Write for both technical and non-te
 
 **Keep it concise — one line per entry:**
 
-The model is the [Claude Code changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md): one short line per change that states the new behavior and stops. Aim for a single sentence; add a short `—` clause only when the consequence isn't obvious from the change itself. The changelog is the index — the release-post link is where the full story lives.
+The model is the [Claude Code changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md): one plain sentence per change that says what is different and stops. The changelog is the index, the release post has the full story.
 
--   One bullet, one change, one line. If an entry runs to two or three sentences, it's a release-post paragraph wearing a changelog costume — cut it down.
+-   **One sentence per entry.** This is the main rule. In 1,600 Claude Code entries only 2 % have a second sentence, while ours had one in up to a third (measured 2026-12-26). A second sentence is allowed only for something the user must do, such as turning on a setting.
+-   **Aim for 60–140 characters, and never more than 190**, not counting link URLs. Shorter is fine: "Pinned events missing from the top of the log on SQLite."
+-   **Under Fixed, name the problem the user saw**, and when it happened: "Changes on Settings → Permalinks not being logged." The heading already says it is fixed, so don't describe the new behavior too.
+-   **Under Added and Changed, state what is there now.** Give numbers as "now X, up from Y" when there are any.
+-   **Be exact, in everyday words.** Name the screen, setting or button. No praise ("much better", "powerful"), no reasons why the change was made.
+-   If a condition matters, put it in the same sentence with "when", "on" or "after". Use a comma or a colon rather than an em dash.
 -   Lead with the user-visible change. Stop there.
 -   Drop "Previously…" contrast clauses. "Now logged" already implies it wasn't before — don't narrate the old behavior.
 -   Cut inline examples, slug lists, and scope caveats (which events it does/doesn't fire on, edge cases, redaction rules, "existing installs unchanged"). A short location hint in parentheses is fine ("Tools → Export Personal Data"); a full enumeration is not.
@@ -62,6 +66,8 @@ The model is the [Claude Code changelog](https://github.com/anthropics/claude-co
 -   Cut implementation detail. Filter names, fallback chains, caching strategy, byte limits, index prefix lengths — these belong in the PR description, not the changelog.
 
 We borrow Claude Code's **brevity**, not its structure: it uses a flat list so every line starts with "Added/Fixed", while Simple History keeps category headings — so don't add the verb prefix here (see the "Do NOT repeat the category verb" rule above).
+
+**Keep the category headings.** `Changelog_Parser` reads them: the "What's new" box counts features and fixes per heading, and a flat list would count as nothing. They also suit our size, about 10–20 entries per release. Leave out headings without entries.
 
 **Too long → tightened (real examples):**
 
@@ -245,7 +251,7 @@ This logs a fake "plugin updated" event; the highlights render in its event-deta
 ## Examples
 
 ```
-✅ Post creation via Gutenberg autosave not being logged, causing email reports to show 0 posts created.
+✅ Email reports showing 0 posts created when posts were autosaved in the block editor.
 ✅ Developer mode badge to improve debugging workflow.
 ✅ Performance on sites with large activity logs improved by optimizing database queries.
 ✅ `simple_history_log()` function — use `SimpleHistory\log()` instead. Will be removed in 6.0.
