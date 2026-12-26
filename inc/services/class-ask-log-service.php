@@ -130,8 +130,10 @@ class Ask_Log_Service extends Service {
 		$available = self::current_user_can_ask() && self::site_supports_questions();
 
 		$data['ask_log'] = [
-			'available' => $available,
-			'examples'  => $available ? $this->get_example_questions() : [],
+			'available'                => $available,
+			'examples'                 => $available ? $this->get_example_questions() : [],
+			// For the "Experimental" tag; only administrators see the box.
+			'experimental_setting_url' => Helpers::get_experimental_features_setting_url(),
 		];
 
 		return $data;

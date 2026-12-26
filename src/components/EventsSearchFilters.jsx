@@ -217,6 +217,9 @@ export function EventsSearchFilters( props ) {
 					<AskLogPanel
 						onApplyFilters={ onApplyAskLogFilters }
 						examples={ searchOptions?.ask_log?.examples || [] }
+						settingsUrl={
+							searchOptions?.ask_log?.experimental_setting_url
+						}
 					/>
 				) }
 				<HiddenMessageTypes

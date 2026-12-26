@@ -31,3 +31,13 @@ export const viewHeadline = (
 		<path d="M160-360v-80h640v80H160Zm0 160v-80h640v80H160Zm0-320v-80h640v80H160Zm0-160v-80h640v80H160Z" />
 	</svg>
 );
+
+/**
+ * Material Symbols "science": a plain flask, on the "Experimental" tag.
+ * The same path is Helpers::EXPERIMENTAL_ICON_PATH in PHP.
+ */
+export const science = (
+	<svg viewBox="0 -960 960 960" xmlns="http://www.w3.org/2000/svg">
+		<path d="M200-120q-51 0-72.5-45.5T138-250l222-270v-240h-40q-17 0-28.5-11.5T280-800q0-17 11.5-28.5T320-840h320q17 0 28.5 11.5T680-800q0 17-11.5 28.5T640-760h-40v240l222 270q32 39 10.5 84.5T760-120H200Zm0-80h560L520-492v-268h-80v268L200-200Zm280-280Z" />
+	</svg>
+);

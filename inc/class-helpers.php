@@ -2021,6 +2021,56 @@ class Helpers {
 	}
 
 	/**
+	 * Path of the icon on the "Experimental" tag.
+	 *
+	 * Material Symbols "science" (Outlined, weight 400), a plain flask, from
+	 * https://github.com/google/material-design-icons (Apache License 2.0).
+	 * Drawn in a "0 -960 960 960" viewBox. The same path is in src/icons.jsx.
+	 */
+	const EXPERIMENTAL_ICON_PATH = 'M200-120q-51 0-72.5-45.5T138-250l222-270v-240h-40q-17 0-28.5-11.5T280-800q0-17 11.5-28.5T320-840h320q17 0 28.5 11.5T680-800q0 17-11.5 28.5T640-760h-40v240l222 270q32 39 10.5 84.5T760-120H200Zm0-80h560L520-492v-268h-80v268L200-200Zm280-280Z';
+
+	/**
+	 * URL of the experimental features setting, where they are turned on and
+	 * listed.
+	 *
+	 * @return string Unescaped URL.
+	 */
+	public static function get_experimental_features_setting_url() {
+		return self::get_settings_page_url() . '#simple-history-experimental-features';
+	}
+
+	/**
+	 * HTML for the small "Experimental" tag shown next to experimental features.
+	 *
+	 * The same tag everywhere, so people can tell which parts of the plugin
+	 * are still being tried out. For users who can change settings it links
+	 * to the setting that lists them. The React version is ExperimentalTag.
+	 *
+	 * @param bool $link Whether to link to the setting. Default true.
+	 * @return string HTML, escaped.
+	 */
+	public static function get_experimental_tag_html( $link = true ) {
+		$icon = sprintf(
+			'<svg class="sh-ExperimentalTag-icon" viewBox="0 -960 960 960" aria-hidden="true" focusable="false"><path d="%s" /></svg>',
+			esc_attr( self::EXPERIMENTAL_ICON_PATH )
+		);
+
+		$label = esc_html__( 'Experimental', 'simple-history' );
+
+		if ( ! $link || ! current_user_can( 'manage_options' ) ) {
+			return sprintf( '<span class="sh-ExperimentalTag">%1$s%2$s</span>', $icon, $label );
+		}
+
+		return sprintf(
+			'<a class="sh-ExperimentalTag" href="%1$s">%2$s%3$s<span class="screen-reader-text">%4$s</span></a>',
+			esc_url( self::get_experimental_features_setting_url() ),
+			$icon,
+			$label,
+			esc_html__( ': about experimental features', 'simple-history' )
+		);
+	}
+
+	/**
 	 * Returns true if event reactions are enabled.
 	 *
 	 * Enabled by default; can be turned off in Settings → General. The reaction

@@ -27,6 +27,7 @@ class Start_Page_Service extends Service {
 		}
 
 		add_action( 'personal_options', [ $this, 'output_profile_field' ] );
+		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_experimental_tag_style' ] );
 		add_action( 'personal_options_update', [ $this, 'save_profile_field' ] );
 		add_filter( 'login_redirect', [ $this, 'maybe_redirect_to_history' ], 10, 3 );
 	}
@@ -95,11 +96,34 @@ class Start_Page_Service extends Service {
 					<?php esc_html_e( 'Open Simple History after login', 'simple-history' ); ?>
 				</label>
 				<p class="description">
-					<?php esc_html_e( '🧪 Experimental: show the event log instead of the Dashboard when you log in. Links to other admin pages still open as usual.', 'simple-history' ); ?>
+					<?php
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
+					echo Helpers::get_experimental_tag_html();
+					?>
+					<?php esc_html_e( 'Show the event log instead of the Dashboard when you log in. Links to other admin pages still open as usual.', 'simple-history' ); ?>
 				</p>
 			</td>
 		</tr>
 		<?php
+	}
+
+	/**
+	 * Load the "Experimental" tag's styles on the user's own profile screen,
+	 * where the option is shown. The plugin's own styles are not loaded there.
+	 *
+	 * @param string $hook_suffix The current admin page.
+	 */
+	public function enqueue_experimental_tag_style( $hook_suffix ) {
+		if ( $hook_suffix !== 'profile.php' ) {
+			return;
+		}
+
+		wp_enqueue_style(
+			'simple_history_experimental_tag',
+			SIMPLE_HISTORY_DIR_URL . 'css/experimental-tag.css',
+			[],
+			SIMPLE_HISTORY_VERSION
+		);
 	}
 
 	/**

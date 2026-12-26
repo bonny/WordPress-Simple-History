@@ -113,8 +113,16 @@ class Sidebar_Mail_Failures_Dropin extends Dropin {
 		}
 
 		?>
-		<div class="postbox sh-MailFailuresPostbox">
+		<div class="postbox sh-PremiumFeaturesPostbox sh-MailFailuresPostbox">
 			<div class="inside">
+				<h3 class="sh-PremiumFeaturesPostbox-title sh-MailFailuresPostbox-title">
+					<?php esc_html_e( 'Failed emails', 'simple-history' ); ?>
+					<?php
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
+					echo Helpers::get_experimental_tag_html();
+					?>
+				</h3>
+
 				<?php
 				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in get_notice_html().
 				echo $html;

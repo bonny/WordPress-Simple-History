@@ -2,6 +2,7 @@ import apiFetch from '@wordpress/api-fetch';
 import { Button, TextControl } from '@wordpress/components';
 import { useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
+import { ExperimentalTag } from './ExperimentalTag';
 
 const OPEN_STORAGE_KEY = 'simpleHistoryAskLogOpen';
 
@@ -44,8 +45,9 @@ function storeOpen( isOpen ) {
  * @param {Object}   props
  * @param {Function} props.onApplyFilters Applies filters, returns a function that undoes it.
  * @param {string[]} props.examples       Example questions that have events in this log, from the server.
+ * @param {string}   props.settingsUrl    URL of the experimental features setting, for the tag.
  */
-export function AskLogPanel( { onApplyFilters, examples = [] } ) {
+export function AskLogPanel( { onApplyFilters, examples = [], settingsUrl } ) {
 	const [ isOpen, setIsOpen ] = useState( readStoredOpen );
 	const [ question, setQuestion ] = useState( '' );
 	const [ isAsking, setIsAsking ] = useState( false );
@@ -132,8 +134,8 @@ export function AskLogPanel( { onApplyFilters, examples = [] } ) {
 				className="SimpleHistory-askLog__toggle"
 			>
 				{ __( 'Ask in your own words', 'simple-history' ) }
-			</Button>
-
+			</Button>{ ' ' }
+			<ExperimentalTag href={ settingsUrl } />
 			{ isOpen && (
 				<div
 					className="SimpleHistory-askLog__panel"
@@ -202,7 +204,7 @@ export function AskLogPanel( { onApplyFilters, examples = [] } ) {
 					{ ! result && ! errorMessage && (
 						<p className="SimpleHistory-askLog__note">
 							{ __(
-								'Your question is sent to the AI provider connected to this site, together with the names of the log’s filters, and the answer sets the filters below. No events are sent. Experimental.',
+								'Your question is sent to the AI provider connected to this site, together with the names of the log’s filters, and the answer sets the filters below. No events are sent.',
 								'simple-history'
 							) }
 						</p>
@@ -261,7 +263,6 @@ export function AskLogPanel( { onApplyFilters, examples = [] } ) {
 					) }
 				</div>
 			) }
-
 			<div className="screen-reader-text" aria-live="polite">
 				{ statusMessage }
 			</div>
