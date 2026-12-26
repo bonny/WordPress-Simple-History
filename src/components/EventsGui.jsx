@@ -691,15 +691,18 @@ function EventsGUI() {
 				)
 				.filter( Boolean );
 
-			setSelectedDateOption(
-				filters?.date || defaultDateOptionRef.current
-			);
-			setSelectedCustomDateFrom(
-				toUtcDay( filters?.from, SEARCH_FILTER_DEFAULT_START_DATE )
-			);
-			setSelectedCustomDateTo(
-				toUtcDay( filters?.to, SEARCH_FILTER_DEFAULT_END_DATE )
-			);
+			// A question that names no time keeps the dates already chosen,
+			// so "When was Akismet deactivated?" also finds older events
+			// when "All dates" is selected.
+			if ( filters?.date ) {
+				setSelectedDateOption( filters.date );
+				setSelectedCustomDateFrom(
+					toUtcDay( filters?.from, SEARCH_FILTER_DEFAULT_START_DATE )
+				);
+				setSelectedCustomDateTo(
+					toUtcDay( filters?.to, SEARCH_FILTER_DEFAULT_END_DATE )
+				);
+			}
 			setEnteredSearchText( filters?.q || '' );
 			setSelectedLogLevels( levelLabels );
 			setSelectedMessageTypes( filters?.messages || [] );

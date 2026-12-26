@@ -70,30 +70,41 @@ class Ask_Log_Service extends Service {
 
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
 		add_filter( 'simple_history/search_options_data', [ $this, 'add_search_options_data' ] );
+		add_action( 'added_option', [ $this, 'on_option_changed' ] );
+		add_action( 'updated_option', [ $this, 'on_option_changed' ] );
+		add_action( 'deleted_option', [ $this, 'on_option_changed' ] );
 	}
+
+	/**
+	 * Transient that holds whether the site supports questions.
+	 */
+	const SUPPORT_TRANSIENT = 'simple_history_ask_log_supported';
 
 	/**
 	 * Whether this site can answer questions at all.
 	 *
 	 * Checks for the AI client (WordPress 7.0+), that AI is not switched off
-	 * for the site, and that a connected provider can generate text. The last
-	 * check asks the provider registry, not the provider itself, so it costs
-	 * no request.
+	 * for the site, and that a connected provider has a model that can take
+	 * a question as it will be sent: with a system instruction, a token limit
+	 * and a JSON schema. The AI client matches those against what each model
+	 * says it supports, so a check without them could pass for a model that
+	 * then turns every question down.
+	 *
+	 * The answer is cached for an hour. Finding out which models a provider
+	 * has can mean asking the provider for its model list, and the AI client
+	 * keeps that list only in the object cache, which most sites lose after
+	 * each request. The cache is cleared when a connector setting changes.
 	 *
 	 * @return bool
 	 */
 	public static function site_supports_questions() {
-		$supported = false;
+		$cached = get_transient( self::SUPPORT_TRANSIENT );
 
-		if ( function_exists( 'wp_supports_ai' ) && function_exists( 'wp_ai_client_prompt' ) && wp_supports_ai() ) {
-			try {
-				$builder   = self::new_prompt_builder( 'test' );
-				$supported = is_object( $builder )
-					&& method_exists( $builder, 'is_supported_for_text_generation' )
-					&& (bool) $builder->is_supported_for_text_generation();
-			} catch ( \Throwable $e ) {
-				$supported = false;
-			}
+		if ( $cached === 'yes' || $cached === 'no' ) {
+			$supported = $cached === 'yes';
+		} else {
+			$supported = self::check_site_supports_questions();
+			set_transient( self::SUPPORT_TRANSIENT, $supported ? 'yes' : 'no', HOUR_IN_SECONDS );
 		}
 
 		/**
@@ -101,9 +112,81 @@ class Ask_Log_Service extends Service {
 		 *
 		 * @since 5.40.0
 		 *
-		 * @param bool $supported Whether a connected AI provider can generate text.
+		 * @param bool $supported Whether a connected AI provider can answer questions.
 		 */
 		return (bool) apply_filters( 'simple_history/ask_log/site_supports_questions', $supported );
+	}
+
+	/**
+	 * Ask the AI client whether a question could be sent, without sending it.
+	 *
+	 * The instruction and schema are stand-ins: the AI client looks at which
+	 * options a request uses, not at their content, and the real ones depend
+	 * on the current user.
+	 *
+	 * @return bool
+	 */
+	protected static function check_site_supports_questions() {
+		if ( ! function_exists( 'wp_supports_ai' ) || ! function_exists( 'wp_ai_client_prompt' ) || ! wp_supports_ai() ) {
+			return false;
+		}
+
+		try {
+			$builder = self::configure_builder(
+				self::new_prompt_builder( 'Who logged in today?' ),
+				'Answer with filters for an activity log.',
+				[
+					'type'       => 'object',
+					'properties' => [
+						'explanation' => [ 'type' => 'string' ],
+					],
+				]
+			);
+
+			return is_object( $builder )
+				&& method_exists( $builder, 'is_supported_for_text_generation' )
+				&& (bool) $builder->is_supported_for_text_generation();
+		} catch ( \Throwable $e ) {
+			return false;
+		}
+	}
+
+	/**
+	 * Forget the cached support answer when a connector setting changes.
+	 *
+	 * Connector keys are stored in options named "connectors_*", so
+	 * connecting or disconnecting a provider shows or hides the box at once
+	 * instead of up to an hour later.
+	 *
+	 * @param string $option Option name.
+	 */
+	public function on_option_changed( $option ) {
+		if ( strpos( (string) $option, 'connectors_' ) !== 0 ) {
+			return;
+		}
+
+		delete_transient( self::SUPPORT_TRANSIENT );
+	}
+
+	/**
+	 * Set the options a question is sent with.
+	 *
+	 * Shared by the support check and the real request, so the check tests
+	 * what will be sent. No temperature: reasoning models refuse any other
+	 * value than their own, and the JSON schema already keeps the answer in
+	 * shape. The token limit leaves room for models that think before they
+	 * answer; the answer itself is a few hundred tokens.
+	 *
+	 * @param \WP_AI_Client_Prompt_Builder $builder            Builder.
+	 * @param string                       $system_instruction System instruction.
+	 * @param array                        $schema             JSON schema of the answer.
+	 * @return \WP_AI_Client_Prompt_Builder
+	 */
+	protected static function configure_builder( $builder, $system_instruction, $schema ) {
+		return $builder
+			->using_system_instruction( $system_instruction )
+			->using_max_tokens( 4000 )
+			->as_json_response( $schema );
 	}
 
 	/**
@@ -127,6 +210,14 @@ class Ask_Log_Service extends Service {
 	 * @return array
 	 */
 	public function add_search_options_data( $data ) {
+		// Only the log page shows the box and asks for it, with ?ask_log=1.
+		// Other users of /search-options, like the dashboard widget, skip the
+		// support check and the example counts.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag.
+		if ( empty( $_GET['ask_log'] ) ) {
+			return $data;
+		}
+
 		$available = self::current_user_can_ask() && self::site_supports_questions();
 
 		$data['ask_log'] = [
@@ -379,20 +470,18 @@ class Ask_Log_Service extends Service {
 		}
 
 		try {
-			$builder = self::new_prompt_builder( $question );
-			$builder = $builder
-				->using_system_instruction( $system_instruction )
-				->using_temperature( 0.0 )
-				->using_max_tokens( 800 )
-				->as_json_response( $schema );
+			$result = self::configure_builder( self::new_prompt_builder( $question ), $system_instruction, $schema )
+				->generate_text_result();
 
-			$result = $builder->generate_text_result();
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+
+			// Throws when the answer holds no text, for example when the
+			// provider filtered it or ran out of tokens.
+			$text = (string) $result->toText();
 		} catch ( \Throwable $e ) {
 			return new WP_Error( 'simple_history_ask_log_exception', $e->getMessage() );
-		}
-
-		if ( is_wp_error( $result ) ) {
-			return $result;
 		}
 
 		$provider = '';
@@ -404,7 +493,7 @@ class Ask_Log_Service extends Service {
 		}
 
 		return [
-			'text'     => (string) $result->toText(),
+			'text'     => $text,
 			'provider' => $provider,
 		];
 	}

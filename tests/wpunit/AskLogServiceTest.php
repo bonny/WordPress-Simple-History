@@ -276,4 +276,35 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 
 		$this->assertWPError( $this->service->rest_permission_check() );
 	}
+
+	/**
+	 * @covers ::add_search_options_data
+	 */
+	public function test_search_options_skip_the_box_unless_the_log_page_asks() {
+		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_true' );
+
+		unset( $_GET['ask_log'] );
+		$this->assertArrayNotHasKey( 'ask_log', $this->service->add_search_options_data( [] ) );
+
+		$_GET['ask_log'] = '1';
+		$data            = $this->service->add_search_options_data( [] );
+		unset( $_GET['ask_log'] );
+
+		$this->assertTrue( $data['ask_log']['available'] );
+	}
+
+	/**
+	 * @covers ::site_supports_questions
+	 * @covers ::on_option_changed
+	 */
+	public function test_support_answer_is_cached_until_a_connector_changes() {
+		set_transient( Ask_Log_Service::SUPPORT_TRANSIENT, 'yes', HOUR_IN_SECONDS );
+		$this->assertTrue( Ask_Log_Service::site_supports_questions() );
+
+		$this->service->on_option_changed( 'blogname' );
+		$this->assertSame( 'yes', get_transient( Ask_Log_Service::SUPPORT_TRANSIENT ) );
+
+		$this->service->on_option_changed( 'connectors_ai_openai_api_key' );
+		$this->assertFalse( get_transient( Ask_Log_Service::SUPPORT_TRANSIENT ) );
+	}
 }
