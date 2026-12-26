@@ -275,6 +275,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 -   The event log loads much faster on sites with large activity logs. On a test site with 5,400 events and 495,000 rows of event details, the default view went from 2.6 seconds to 0.3.
 -   Filtering the log on message type is faster on sites with long posts. On the same test site, showing only updated posts went from 1.4 seconds to 0.1.
+-   Searching the log is faster on sites with large activity logs. Searching in event metadata takes half the time.
 
 **Fixed**
 
