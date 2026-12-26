@@ -758,6 +758,78 @@ class EventsStatsTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( [ '3', '2', '1' ], array_column( wp_list_pluck( $notes, 'context' ), 'n' ) );
 	}
 
+	/**
+	 * Users, posts and logins with equal counts are listed in a fixed order,
+	 * and not in the order that the database happens to find them in.
+	 */
+	public function test_equal_counts_are_listed_oldest_first() {
+		$users = $this->factory->user->create_many( 4 );
+		$this->delete_all_events();
+
+		$order = [ $users[2], $users[0], $users[3], $users[1] ];
+
+		foreach ( $order as $index => $user_id ) {
+			$context = [
+				'_user_id'   => (string) $user_id,
+				'user_login' => "user{$user_id}",
+				'user_email' => "user{$user_id}@example.com",
+				'post_id'    => (string) $user_id,
+				'post_title' => "Post {$user_id}",
+			];
+
+			$this->insert_event( 'SimpleUserLogger', 'user_logged_in', time() - 1000 + $index, $context );
+			$this->insert_event( 'SimplePostLogger', 'post_updated', time() - 1000 + $index, $context );
+		}
+
+		$from = time() - HOUR_IN_SECONDS;
+		$to   = time();
+
+		$this->assertEquals( $order, wp_list_pluck( $this->stats->get_top_users( $from, $to ), 'id' ) );
+		$this->assertEquals( $order, wp_list_pluck( $this->stats->get_successful_logins_details( $from, $to, 10 ), 'user_id' ) );
+		$this->assertEquals( $order, wp_list_pluck( $this->stats->get_most_edited_posts( $from, $to ), 'post_id' ) );
+	}
+
+	/**
+	 * Values are never read from the table that is searched by event id. The
+	 * database would then read all values of each event, with full post texts,
+	 * and the stats page takes many seconds on sites with long posts.
+	 */
+	public function test_long_values_are_not_read_to_find_events() {
+		$queries = [];
+		$collect = static function ( $sql ) use ( &$queries ) {
+			$queries[] = $sql;
+
+			return $sql;
+		};
+
+		$from = time() - HOUR_IN_SECONDS;
+		$to   = time();
+
+		add_filter( 'query', $collect );
+		$this->stats->get_posts_pages_updated( $from, $to );
+		$this->stats->get_total_users( $from, $to );
+		$this->stats->get_top_users( $from, $to );
+		$this->stats->get_last_edit_action( $from, $to );
+		$this->stats->get_most_edited_posts( $from, $to );
+		$this->stats->get_media_uploaded_details( $from, $to );
+		$this->stats->get_detailed_content_stats( $from, $to );
+		$this->stats->get_detailed_user_stats( $from, $to );
+		remove_filter( 'query', $collect );
+
+		$checked = 0;
+
+		foreach ( $queries as $sql ) {
+			preg_match_all( '/\b(\w+)\.history_id = h\.id|\bh\.id = (\w+)\.history_id/', $sql, $matches );
+
+			foreach ( array_filter( array_merge( $matches[1], $matches[2] ) ) as $alias ) {
+				$this->assertStringNotContainsString( " {$alias}.value", $sql );
+				++$checked;
+			}
+		}
+
+		$this->assertGreaterThan( 20, $checked );
+	}
+
 	public function test_oldest_event() {
 		$this->assertFalse( $this->stats->get_oldest_event() );
 
