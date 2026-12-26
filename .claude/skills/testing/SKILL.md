@@ -112,10 +112,12 @@ data directory.
 
 -   **Config:** `playwright.config.js`
 -   **Tests:** `tests/playwright/*.spec.js`
--   **Auth:** login cached in `tests/playwright/.auth/admin.json` (gitignored). `auth.setup.js` logs in and writes this file **only when it is absent** — an existing file is reused as-is and is **never refreshed**, even after its WordPress session expires. So a stale/old cache makes every test silently redirect to `wp-login.php`, which shows up as `waitForSelector` timeouts and fields/tabs that "don't exist". **Fix: delete `tests/playwright/.auth/admin.json` and re-run** — `auth.setup` then logs in fresh. Delete it too if credentials change or the dev site was unreachable. Tip: if a brand-new spec fails on selectors that are definitely on the page, suspect stale auth first.
+-   **Auth:** login cached in `tests/playwright/.auth/admin.json` (gitignored). `auth.setup.js` reuses it while the session inside it is valid and logs in again when it has less than an hour left (since 2026-12-26; a WordPress session lasts two days). The expiry is read from the `wordpress_logged_in_` cookie's value (`user|expiration|token|hmac`), because the browser stores it as a session cookie with `expires: -1`. An expired cache used to make every test redirect to `wp-login.php`, which showed up as selector timeouts in unrelated tests. If many old, untouched tests fail at once with timeouts, still suspect auth first: delete the file and rerun.
 -   **Target:** dev WordPress at `http://wordpress-stable-docker-mariadb.test:8282` (override with `PLAYWRIGHT_BASE_URL` env var)
--   **Admin credentials:** `claude` / `claude` (override with `WP_ADMIN_USER` / `WP_ADMIN_PASSWORD`)
--   **HTML report:** written to `playwright-report/` after each run — open it to debug failures
+-   **Admin credentials:** user `claude`, password from `WP_ADMIN_PASSWORD` (the fallback `claude` is wrong on the dev site; the real one is in `CLAUDE.local.md` and exported in `~/.zshrc`). Without it the re-login fails loudly in `auth.setup`.
+-   **Projects run as a chain:** `setup` → `experimental-privacy` → `experimental-hide` → `events-view` → `premium-table` → `tests`. `--project=tests` runs every project before it, and one failure upstream leaves your spec as "did not run". To run one spec, pass `--no-deps` (after `--project=setup` if the session may be stale): `npx playwright test tests/playwright/my.spec.js --project=tests --no-deps --reporter=line`.
+-   **Test data:** some tests use the live log's real days. "clicking an hourly bar narrows the table to that hour" in `premium-table-view.spec.js` picks yesterday and fails when the dev log has no events that day (seen 2026-12-26). Log a few events and rerun before you suspect the code.
+-   **HTML report:** written to `playwright-report/` after each run, never opened automatically (`open: 'never'`: the default served it after a failure and waited for Ctrl+C, so a background run never exited). Open it with `npx playwright show-report`.
 
 ### Running against wp-env instead of the dev WordPress
 

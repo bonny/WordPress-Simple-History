@@ -41,7 +41,9 @@ module.exports = defineConfig( {
 	fullyParallel: true,
 	forbidOnly: !! process.env.CI,
 	retries: process.env.CI ? 2 : 0,
-	reporter: 'html',
+	// Never serve the report after a failed run: that server waits for
+	// Ctrl+C, so a scripted or background run never exits.
+	reporter: [ [ 'html', { open: 'never' } ] ],
 	use: {
 		baseURL,
 		trace: 'on-first-retry',
