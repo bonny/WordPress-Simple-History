@@ -87,11 +87,10 @@ export function useSearchOptions( {
 		const fetchSearchOptions = async () => {
 			try {
 				const searchOptionsResponse = await apiFetch( {
-					// ask_log: include the "Ask in your own words" box data,
-					// which only this page shows.
-					path: addQueryArgs( '/simple-history/v1/search-options', {
-						ask_log: 1,
-					} ),
+					path: addQueryArgs(
+						'/simple-history/v1/search-options',
+						{}
+					),
 				} );
 
 				setSearchOptions( searchOptionsResponse );

@@ -1,10 +1,27 @@
 import apiFetch from '@wordpress/api-fetch';
 import { Button, TextControl } from '@wordpress/components';
-import { useRef, useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { ExperimentalTag } from './ExperimentalTag';
 
 const OPEN_STORAGE_KEY = 'simpleHistoryAskLogOpen';
+
+/**
+ * Today's date in the browser's time zone, as Y-m-d.
+ *
+ * The log shows dates in the visitor's time zone, so this is the "today"
+ * they mean when they ask about it.
+ *
+ * @return {string} Date.
+ */
+function getBrowserToday() {
+	const now = new Date();
+	const pad = ( number ) => String( number ).padStart( 2, '0' );
+
+	return `${ now.getFullYear() }-${ pad( now.getMonth() + 1 ) }-${ pad(
+		now.getDate()
+	) }`;
+}
 
 /**
  * Read whether the panel was left open, without failing where storage is off.
@@ -44,10 +61,12 @@ function storeOpen( isOpen ) {
  *
  * @param {Object}   props
  * @param {Function} props.onApplyFilters Applies filters, returns a function that undoes it.
- * @param {string[]} props.examples       Example questions that have events in this log, from the server.
- * @param {string}   props.settingsUrl    URL of the experimental features setting, for the tag.
  */
-export function AskLogPanel( { onApplyFilters, examples = [], settingsUrl } ) {
+export function AskLogPanel( { onApplyFilters } ) {
+	// Whether a provider can answer, the examples and the settings link come
+	// from their own request, so the log page never waits for the AI check.
+	const [ status, setStatus ] = useState( null );
+	const [ shownHiddenUsers, setShownHiddenUsers ] = useState( [] );
 	const [ isOpen, setIsOpen ] = useState( readStoredOpen );
 	const [ question, setQuestion ] = useState( '' );
 	const [ isAsking, setIsAsking ] = useState( false );
@@ -55,6 +74,24 @@ export function AskLogPanel( { onApplyFilters, examples = [], settingsUrl } ) {
 	const [ errorMessage, setErrorMessage ] = useState( '' );
 	const [ statusMessage, setStatusMessage ] = useState( '' );
 	const undoRef = useRef( null );
+
+	useEffect( () => {
+		let isMounted = true;
+
+		apiFetch( { path: '/simple-history/v1/ask-log' } )
+			.then( ( response ) => {
+				if ( isMounted ) {
+					setStatus( response );
+				}
+			} )
+			.catch( () => {
+				// No box when the status can't be read.
+			} );
+
+		return () => {
+			isMounted = false;
+		};
+	}, [] );
 
 	const toggleOpen = () => {
 		setIsOpen( ! isOpen );
@@ -79,10 +116,12 @@ export function AskLogPanel( { onApplyFilters, examples = [], settingsUrl } ) {
 			const response = await apiFetch( {
 				path: '/simple-history/v1/ask-log',
 				method: 'POST',
-				data: { question: trimmedQuestion },
+				data: { question: trimmedQuestion, today: getBrowserToday() },
 			} );
 
-			undoRef.current = onApplyFilters( response.filters );
+			const undo = onApplyFilters( response.filters );
+			undoRef.current = undo;
+			setShownHiddenUsers( undo?.shownHiddenUsers || [] );
 			setResult( response );
 			setStatusMessage( __( 'Filters updated.', 'simple-history' ) );
 		} catch ( error ) {
@@ -123,6 +162,13 @@ export function AskLogPanel( { onApplyFilters, examples = [], settingsUrl } ) {
 				'Only your question and the names of the log’s filters were sent to the AI provider. No events were sent.',
 				'simple-history'
 		  );
+
+	if ( ! status?.available ) {
+		return null;
+	}
+
+	const examples = status.examples || [];
+	const settingsUrl = status.experimental_setting_url;
 
 	return (
 		<div className="SimpleHistory-askLog">
@@ -242,6 +288,19 @@ export function AskLogPanel( { onApplyFilters, examples = [], settingsUrl } ) {
 										) }
 									</ul>
 								</div>
+							) }
+
+							{ shownHiddenUsers.length > 0 && (
+								<p className="SimpleHistory-askLog__note">
+									{ sprintf(
+										/* translators: %s: names of users whose events were hidden. */
+										__(
+											'Events by %s were hidden. They are shown now.',
+											'simple-history'
+										),
+										shownHiddenUsers.join( ', ' )
+									) }
+								</p>
 							) }
 
 							<p className="SimpleHistory-askLog__note">

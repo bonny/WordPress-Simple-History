@@ -280,26 +280,48 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 	/**
 	 * @covers ::add_search_options_data
 	 */
-	public function test_search_options_skip_the_box_unless_the_log_page_asks() {
-		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_true' );
+	public function test_search_options_only_say_whether_the_user_may_ask() {
+		// No support check here: /search-options holds up the log page.
+		add_filter( 'simple_history/ask_log/site_supports_questions', fn() => $this->fail( 'Support was checked.' ) );
 
-		unset( $_GET['ask_log'] );
-		$this->assertArrayNotHasKey( 'ask_log', $this->service->add_search_options_data( [] ) );
+		$this->assertSame( [ 'enabled' => true ], $this->service->add_search_options_data( [] )['ask_log'] );
 
-		$_GET['ask_log'] = '1';
-		$data            = $this->service->add_search_options_data( [] );
-		unset( $_GET['ask_log'] );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'editor' ] ) );
 
-		$this->assertTrue( $data['ask_log']['available'] );
+		$this->assertSame( [ 'enabled' => false ], $this->service->add_search_options_data( [] )['ask_log'] );
 	}
 
 	/**
-	 * @covers ::site_supports_questions
+	 * @covers ::rest_status
+	 */
+	public function test_status_says_whether_a_provider_can_answer() {
+		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_false' );
+
+		$data = $this->service->rest_status()->get_data();
+
+		$this->assertFalse( $data['available'] );
+		$this->assertSame( [], $data['examples'] );
+
+		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_true', 20 );
+
+		$this->assertTrue( $this->service->rest_status()->get_data()['available'] );
+	}
+
+	/**
+	 * @covers ::get_system_instruction
+	 */
+	public function test_system_instruction_uses_the_askers_date() {
+		$catalog = $this->service->get_filter_catalog();
+
+		$this->assertStringContainsString( 'Today is 2026-12-24 (Thursday)', $this->service->get_system_instruction( $catalog, '2026-12-24' ) );
+		$this->assertStringContainsString( 'Today is ' . current_datetime()->format( 'Y-m-d' ), $this->service->get_system_instruction( $catalog, 'not a date' ) );
+	}
+
+	/**
 	 * @covers ::on_option_changed
 	 */
-	public function test_support_answer_is_cached_until_a_connector_changes() {
+	public function test_support_cache_is_cleared_when_a_connector_changes() {
 		set_transient( Ask_Log_Service::SUPPORT_TRANSIENT, 'yes', HOUR_IN_SECONDS );
-		$this->assertTrue( Ask_Log_Service::site_supports_questions() );
 
 		$this->service->on_option_changed( 'blogname' );
 		$this->assertSame( 'yes', get_transient( Ask_Log_Service::SUPPORT_TRANSIENT ) );

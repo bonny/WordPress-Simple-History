@@ -58,9 +58,9 @@ export function EventsSearchFilters( props ) {
 		onApplyAskLogFilters,
 	} = props;
 
-	// Experimental "Ask in your own words". The server says whether a
-	// connected AI provider can answer and whether this user may ask.
-	const isAskLogAvailable = Boolean( searchOptions?.ask_log?.available );
+	// Experimental "Ask in your own words". The server says whether this
+	// user may ask; the box itself finds out whether a provider can answer.
+	const isAskLogEnabled = Boolean( searchOptions?.ask_log?.enabled );
 
 	// Count active expanded filters — used for badge and auto-expand logic.
 	const activeExpandedFilterCount = useMemo( () => {
@@ -213,14 +213,8 @@ export function EventsSearchFilters( props ) {
 						) }
 					</DefaultFilters>
 				</div>
-				{ isAskLogAvailable && onApplyAskLogFilters && (
-					<AskLogPanel
-						onApplyFilters={ onApplyAskLogFilters }
-						examples={ searchOptions?.ask_log?.examples || [] }
-						settingsUrl={
-							searchOptions?.ask_log?.experimental_setting_url
-						}
-					/>
+				{ isAskLogEnabled && onApplyAskLogFilters && (
+					<AskLogPanel onApplyFilters={ onApplyAskLogFilters } />
 				) }
 				<HiddenMessageTypes
 					excludeMessages={ excludeMessages }

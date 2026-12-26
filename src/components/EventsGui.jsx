@@ -663,7 +663,26 @@ function EventsGUI() {
 				context: selectedContextFilters,
 				metadata: enteredMetadataSearch,
 				aiOnly: showAIOnly,
+				excludeUsers,
 			};
+
+			// Users the answer asks about are shown even if they were hidden,
+			// for example "What did I change today?" with "Hide my own events"
+			// on. The box says so.
+			const answerUserIds = ( filters?.users || [] ).map( ( user ) =>
+				String( user.id )
+			);
+			const shownHiddenUsers = excludeUsers
+				.filter( ( user ) => answerUserIds.includes( String( user.id ) ) )
+				.map( ( user ) => user.value );
+
+			if ( shownHiddenUsers.length > 0 ) {
+				setExcludeUsers(
+					excludeUsers.filter(
+						( user ) => ! answerUserIds.includes( String( user.id ) )
+					)
+				);
+			}
 
 			// UTC midnight of the day, as the date pickers store it, so the
 			// URL keeps the same calendar day in every time zone.
@@ -714,7 +733,8 @@ function EventsGUI() {
 			setEnteredMetadataSearch( '' );
 			setShowAIOnly( false );
 
-			return () => {
+			const undo = () => {
+				setExcludeUsers( previous.excludeUsers );
 				setSelectedDateOption( previous.date );
 				setSelectedCustomDateFrom( previous.from );
 				setSelectedCustomDateTo( previous.to );
@@ -729,6 +749,10 @@ function EventsGUI() {
 				setEnteredMetadataSearch( previous.metadata );
 				setShowAIOnly( previous.aiOnly );
 			};
+
+			undo.shownHiddenUsers = shownHiddenUsers;
+
+			return undo;
 		},
 		[
 			selectedDateOption,
@@ -744,6 +768,8 @@ function EventsGUI() {
 			selectedContextFilters,
 			enteredMetadataSearch,
 			showAIOnly,
+			excludeUsers,
+			setExcludeUsers,
 			setSelectedDateOption,
 			setSelectedCustomDateFrom,
 			setSelectedCustomDateTo,

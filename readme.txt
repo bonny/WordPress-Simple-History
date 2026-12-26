@@ -285,6 +285,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 **Fixed**
 
+-   A custom date range in the event log no longer shows the day before each chosen date for people whose computer is set to a time zone west of UTC, such as in the Americas.
 -   Missing database tables, for example after a site was duplicated, are recreated when you open the log.
 -   Stats and email reports count the right events when the database server is not set to UTC.
 -   Pinned events are shown first on sites that use SQLite.

@@ -2,7 +2,6 @@ import { LOGLEVELS_OPTIONS } from './constants';
 import { humanTimeDiff } from '@wordpress/date';
 import { useState, useEffect } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { format } from 'date-fns';
 
 /**
  * Turn an event's GMT date into the moment it happened.
@@ -109,6 +108,24 @@ export const EVENT_FIELDS = [
 ];
 
 /**
+ * The calendar day of a custom date filter value, as Y-m-d.
+ *
+ * Every picker (date fields, URL, chart click, "Ask in your own words")
+ * stores the chosen day as a Date at UTC midnight, so the day is read in
+ * UTC. The defaults are timezone-less strings like "2026-12-26T00:00:00".
+ *
+ * @param {Date|string} value Date filter value.
+ * @return {string} Y-m-d.
+ */
+export function toUtcYmd( value ) {
+	if ( value instanceof Date ) {
+		return value.toISOString().slice( 0, 10 );
+	}
+
+	return String( value ).slice( 0, 10 );
+}
+
+/**
  * Generate API query object based on selected filters.
  *
  * @param {Object} props
@@ -188,14 +205,11 @@ export function generateAPIQueryParams( props ) {
 
 	if ( selectedDateOption ) {
 		if ( selectedDateOption === 'customRange' ) {
-			eventsQueryParams.date_from = format(
-				selectedCustomDateFrom,
-				'yyyy-MM-dd'
-			);
-			eventsQueryParams.date_to = format(
-				selectedCustomDateTo,
-				'yyyy-MM-dd'
-			);
+			// The pickers store the chosen day as UTC midnight. Read it back
+			// in UTC: local time, as date-fns format() used, is the day
+			// before.
+			eventsQueryParams.date_from = toUtcYmd( selectedCustomDateFrom );
+			eventsQueryParams.date_to = toUtcYmd( selectedCustomDateTo );
 		} else {
 			eventsQueryParams.dates = selectedDateOption;
 		}

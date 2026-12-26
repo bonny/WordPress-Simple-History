@@ -90,21 +90,28 @@ class Ask_Log_Service extends Service {
 	 * says it supports, so a check without them could pass for a model that
 	 * then turns every question down.
 	 *
-	 * The answer is cached for an hour. Finding out which models a provider
+	 * Whether AI is allowed is asked on every call: plugins can switch it off
+	 * per user or per request with the wp_supports_ai filter. Only the model
+	 * check is cached, for 15 minutes. Finding out which models a provider
 	 * has can mean asking the provider for its model list, and the AI client
 	 * keeps that list only in the object cache, which most sites lose after
-	 * each request. The cache is cleared when a connector setting changes.
+	 * each request. The cache is cleared when a connector setting changes; a
+	 * key added as a constant or environment variable shows within 15 minutes.
 	 *
 	 * @return bool
 	 */
 	public static function site_supports_questions() {
-		$cached = get_transient( self::SUPPORT_TRANSIENT );
+		$supported = false;
 
-		if ( $cached === 'yes' || $cached === 'no' ) {
-			$supported = $cached === 'yes';
-		} else {
-			$supported = self::check_site_supports_questions();
-			set_transient( self::SUPPORT_TRANSIENT, $supported ? 'yes' : 'no', HOUR_IN_SECONDS );
+		if ( function_exists( 'wp_supports_ai' ) && function_exists( 'wp_ai_client_prompt' ) && wp_supports_ai() ) {
+			$cached = get_transient( self::SUPPORT_TRANSIENT );
+
+			if ( $cached === 'yes' || $cached === 'no' ) {
+				$supported = $cached === 'yes';
+			} else {
+				$supported = self::check_model_supports_questions();
+				set_transient( self::SUPPORT_TRANSIENT, $supported ? 'yes' : 'no', 15 * MINUTE_IN_SECONDS );
+			}
 		}
 
 		/**
@@ -118,7 +125,7 @@ class Ask_Log_Service extends Service {
 	}
 
 	/**
-	 * Ask the AI client whether a question could be sent, without sending it.
+	 * Ask the AI client whether a model can take a question, without sending it.
 	 *
 	 * The instruction and schema are stand-ins: the AI client looks at which
 	 * options a request uses, not at their content, and the real ones depend
@@ -126,11 +133,7 @@ class Ask_Log_Service extends Service {
 	 *
 	 * @return bool
 	 */
-	protected static function check_site_supports_questions() {
-		if ( ! function_exists( 'wp_supports_ai' ) || ! function_exists( 'wp_ai_client_prompt' ) || ! wp_supports_ai() ) {
-			return false;
-		}
-
+	protected static function check_model_supports_questions() {
 		try {
 			$builder = self::configure_builder(
 				self::new_prompt_builder( 'Who logged in today?' ),
@@ -204,30 +207,40 @@ class Ask_Log_Service extends Service {
 	}
 
 	/**
-	 * Tell the log page whether to show the box.
+	 * Tell the log page whether to load the box.
+	 *
+	 * Only a cheap capability check here: /search-options holds up the whole
+	 * log page, and the dashboard widget asks for it too. The box fetches
+	 * whether a provider can answer, and the examples, from GET /ask-log
+	 * once it is on screen.
 	 *
 	 * @param array $data Search options data.
 	 * @return array
 	 */
 	public function add_search_options_data( $data ) {
-		// Only the log page shows the box and asks for it, with ?ask_log=1.
-		// Other users of /search-options, like the dashboard widget, skip the
-		// support check and the example counts.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag.
-		if ( empty( $_GET['ask_log'] ) ) {
-			return $data;
-		}
-
-		$available = self::current_user_can_ask() && self::site_supports_questions();
-
 		$data['ask_log'] = [
-			'available'                => $available,
-			'examples'                 => $available ? $this->get_example_questions() : [],
-			// For the "Experimental" tag; only administrators see the box.
-			'experimental_setting_url' => Helpers::get_experimental_features_setting_url(),
+			'enabled' => self::current_user_can_ask(),
 		];
 
 		return $data;
+	}
+
+	/**
+	 * Whether the box can be used, with examples: GET /ask-log.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	public function rest_status() {
+		$available = self::site_supports_questions();
+
+		return rest_ensure_response(
+			[
+				'available'                => $available,
+				'examples'                 => $available ? $this->get_example_questions() : [],
+				// For the "Experimental" tag; only administrators see the box.
+				'experimental_setting_url' => Helpers::get_experimental_features_setting_url(),
+			]
+		);
 	}
 
 	/**
@@ -355,6 +368,11 @@ class Ask_Log_Service extends Service {
 			'/ask-log',
 			[
 				[
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => [ $this, 'rest_status' ],
+					'permission_callback' => [ $this, 'rest_permission_check' ],
+				],
+				[
 					'methods'             => WP_REST_Server::CREATABLE,
 					'callback'            => [ $this, 'rest_ask' ],
 					'permission_callback' => [ $this, 'rest_permission_check' ],
@@ -366,6 +384,13 @@ class Ask_Log_Service extends Service {
 							'maxLength'         => self::MAX_QUESTION_LENGTH,
 							'validate_callback' => 'rest_validate_request_arg',
 							'sanitize_callback' => 'sanitize_text_field',
+						],
+						// The asker's date in their browser, so "today" and
+						// "yesterday" mean the days the log shows them.
+						'today'    => [
+							'type'              => 'string',
+							'pattern'           => '^\\d{4}-\\d{2}-\\d{2}$',
+							'validate_callback' => 'rest_validate_request_arg',
 						],
 					],
 				],
@@ -408,7 +433,8 @@ class Ask_Log_Service extends Service {
 		$question = trim( (string) $request->get_param( 'question' ) );
 		$catalog  = $this->get_filter_catalog();
 
-		$ai_response = $this->get_ai_response( $question, $this->get_system_instruction( $catalog ), $this->get_response_schema( $catalog ) );
+		$today       = (string) $request->get_param( 'today' );
+		$ai_response = $this->get_ai_response( $question, $this->get_system_instruction( $catalog, $today ), $this->get_response_schema( $catalog ) );
 
 		if ( is_wp_error( $ai_response ) ) {
 			return new WP_Error(
@@ -605,10 +631,12 @@ class Ask_Log_Service extends Service {
 	/**
 	 * The system instruction: what the filters are and how to answer.
 	 *
-	 * @param array $catalog Filter catalog from get_filter_catalog().
+	 * @param array  $catalog Filter catalog from get_filter_catalog().
+	 * @param string $today   Optional. Today's date for the asker, Y-m-d, as
+	 *                        their browser has it. Default the site's date.
 	 * @return string
 	 */
-	public function get_system_instruction( $catalog ) {
+	public function get_system_instruction( $catalog, $today = '' ) {
 		$message_type_lines = [];
 
 		foreach ( $catalog['message_types'] as $index => $message_type ) {
@@ -627,13 +655,18 @@ class Ask_Log_Service extends Service {
 			$role_lines[] = $slug . ': ' . $label;
 		}
 
-		$today = current_datetime();
+		// The log page shows dates in the visitor's time zone, so their
+		// browser's date is the "today" they mean. It may differ from the
+		// site's date by a day.
+		$today_date = self::valid_date( $today ) !== ''
+			? new \DateTimeImmutable( $today, wp_timezone() )
+			: current_datetime();
 
 		$lines = [
 			'You turn a question about a WordPress activity log into filters for that log.',
 			'You never see the log itself. Answer only with JSON that matches the schema.',
 			'',
-			'Today is ' . $today->format( 'Y-m-d (l)' ) . ' in the site\'s time zone.',
+			'Today is ' . $today_date->format( 'Y-m-d (l)' ) . ' for the person asking.',
 			'',
 			'How to fill the fields:',
 			'- date_preset: one of ' . implode( ', ', self::DATE_PRESETS ) . '. "lastdays:1" means today. Use "customRange" with date_from and date_to (YYYY-MM-DD, inclusive) for anything else, such as a month, a weekend or "last week". Use "allDates" when the question asks about all time. Leave empty when the question names no time.',
