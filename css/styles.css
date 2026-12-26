@@ -3988,9 +3988,10 @@ a.sh-SettingsTabs-link:hover {
 	margin-bottom: 20px;
 	padding: var(--sh-spacing-medium);
 	background: var(--sh-color-white);
-	border: 1px solid var(--sh-color-gray);
-	border-radius: var(--sh-border-radius);
-	box-shadow: none;
+	/* Same edge as the event log panel next to it (.SimpleHistoryReactRoot.is-page). */
+	border: 1px solid #e0e0e0;
+	border-radius: 8px;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
 	font-size: var(--sh-font-size-normal);
 	line-height: 1.5;
 	color: #3c434a;
