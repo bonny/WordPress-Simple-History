@@ -273,9 +273,9 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 **Changed**
 
--   The event log loads much faster on sites with large activity logs. On a test site with 5,400 events and 495,000 rows of event details, the default view went from 2.6 seconds to 0.3.
--   Filtering the log on message type is faster on sites with long posts. On the same test site, showing only updated posts went from 1.4 seconds to 0.1.
--   Searching the log is faster on sites with large activity logs. Searching in event metadata takes half the time.
+-   The event log loads much faster on sites with large activity logs. On a test log with 98,500 events, getting the default view from the database went from 1.8 seconds to 0.3.
+-   Filtering on message type or context is much faster on sites where events hold a lot of text, for example together with a date range.
+-   Searching in event metadata takes about half the time on sites where events hold a lot of text.
 
 **Fixed**
 
@@ -284,6 +284,8 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 -   Pinned events are shown first on sites that use SQLite.
 -   Successful logins are listed in the detailed stats on sites that use SQLite.
 -   Filtering on an empty or invalid list of users in the REST API no longer gives a database error.
+-   Failed logins in the detailed stats are counted per username and IP address, instead of showing one address for all attempts.
+-   Filtering the log no longer gives a database error on hosts that limit the size of database queries.
 
 ### 5.39.0 (December 2026)
 
