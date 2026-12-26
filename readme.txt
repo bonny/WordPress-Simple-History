@@ -279,6 +279,7 @@ The event log loads much faster on sites with large activity logs, and many filt
 -   Faster event log on sites with large logs: the default view's database query now takes 0.3 seconds with 98,500 events, down from 1.9.
 -   Faster filtering on message type or context, for example together with a date range, on sites where events hold a lot of text.
 -   Searching in event metadata takes about half the time on sites where events hold a lot of text.
+-   Faster History Insights page on sites where events hold a lot of text.
 
 **Fixed**
 
