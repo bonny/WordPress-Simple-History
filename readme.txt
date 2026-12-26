@@ -4,7 +4,7 @@ Contributors: eskapism, wpsimplehistory
 Donate link: https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_donate_link
 Tags: history, audit log, event log, user tracking, activity
 Tested up to: 7.2
-Stable tag: 5.39.0
+Stable tag: 5.39.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -269,11 +269,14 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 
 > Experimental entries are gated behind the "Experimental features" checkbox under Simple History → Settings. Tick it to try them, then share feedback so we know what to ship for everyone.
 
-### Unreleased
+### 5.39.1 (December 2026)
+
+The event log loads much faster on sites with large activity logs, and many filters and searches are faster too. Also fixes stats on database servers that are not set to UTC.
+[Speed numbers and details in the release post](https://simple-history.com/2026/simple-history-5-39-1-released/)
 
 **Changed**
 
--   The event log loads much faster on sites with large activity logs. On a test log with 98,500 events, getting the default view from the database went from 1.8 seconds to 0.3.
+-   The event log loads much faster on sites with large activity logs. On a test log with 98,500 events, getting the default view from the database went from 1.9 seconds to 0.3.
 -   Filtering on message type or context is much faster on sites where events hold a lot of text, for example together with a date range.
 -   Searching in event metadata takes about half the time on sites where events hold a lot of text.
 
