@@ -146,9 +146,15 @@ rules for its own markup. So a change here shows on both pages.
 	cursor: pointer;
 }
 
-.sh-StatsDashboard-userLink:hover,
 .sh-StatsDashboard-userLink:focus {
 	outline: none;
+}
+
+/* A visible ring for keyboard users, round like the avatar. */
+.sh-StatsDashboard-userLink:focus-visible {
+	outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+	outline-offset: 2px;
+	border-radius: 50%;
 }
 
 /* List of user names below the avatar list. */
@@ -196,11 +202,14 @@ rules for its own markup. So a change here shows on both pages.
 	pointer-events: none;
 }
 
-.sh-StatsDashboard-userLink:hover .sh-StatsDashboard-userAvatar {
+.sh-StatsDashboard-userLink:hover .sh-StatsDashboard-userAvatar,
+.sh-StatsDashboard-userLink:focus-visible .sh-StatsDashboard-userAvatar {
 	transform: scale(1.15);
 }
 
-.sh-StatsDashboard-userLink:hover .sh-StatsDashboard-userData {
+/* Name and event count show on keyboard focus too, not only on hover. */
+.sh-StatsDashboard-userLink:hover .sh-StatsDashboard-userData,
+.sh-StatsDashboard-userLink:focus-visible .sh-StatsDashboard-userData {
 	pointer-events: auto;
 	opacity: 1;
 }
@@ -384,7 +393,6 @@ rules for its own markup. So a change here shows on both pages.
 	font-style: normal;
 	border-radius: 4px;
 	padding: 0.25em 0.5em;
-	opacity: 0.75;
 	line-height: 1;
 	margin: 0;
 	margin-bottom: var(--sh-spacing-large);

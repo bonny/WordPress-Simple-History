@@ -283,6 +283,7 @@ For more information, see our support page [GDPR and Privacy: How Your Data is S
 **Fixed**
 
 -   The date filters in the event log follow your own time zone, like the dates shown next to each event. "Today", "Yesterday", "Last 7 days", months and custom ranges now mean days on your computer's clock, not the site's. Before, a custom range showed the day before each chosen date if your computer was set to a time zone west of UTC, such as in the Americas.
+-   On History Insights and in the sidebar, the user avatars show a focus ring when you reach them with the keyboard, and the name and event count appear then too, not only on mouse hover. The section titles on History Insights are easier to read: they are no longer faded, and the "Notes" title has enough contrast.
 
 ### 5.39.1 (December 2026)
 
