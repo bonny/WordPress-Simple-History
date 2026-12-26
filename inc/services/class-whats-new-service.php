@@ -59,7 +59,7 @@ class Whats_New_Service extends Service {
 		}
 
 		add_action( 'simple_history/history_page/before_gui', [ $this, 'output_top_slot' ] );
-		add_action( 'simple_history/dropin/sidebar/sidebar_html', [ $this, 'output_lapsed_card' ], 5 );
+		add_action( 'simple_history/dropin/sidebar/sidebar_html', [ $this, 'output_lapsed_card' ], 12 );
 		add_action( 'wp_ajax_' . self::AJAX_ACTION, [ $this, 'handle_ajax' ] );
 		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_scripts' ] );
 
@@ -673,8 +673,10 @@ class Whats_New_Service extends Service {
 
 		$cta_url = Helpers::get_tracking_url( 'https://simple-history.com/add-ons/premium/', 'premium_whats_new_lapsed', 'wpadmin', 'plugin', $card['stage'] );
 		?>
-		<section class="postbox sh-LapsedCard" data-sh-whats-new-kind="lapsed" data-sh-whats-new-value="<?php echo esc_attr( $card['stage'] ); ?>" aria-labelledby="sh-LapsedCard-title">
-			<h3 class="sh-LapsedCard-title" id="sh-LapsedCard-title"><?php echo esc_html( $title ); ?></h3>
+		<section class="postbox sh-SidebarCard sh-SidebarCard--promo sh-LapsedCard" data-sh-whats-new-kind="lapsed" data-sh-whats-new-value="<?php echo esc_attr( $card['stage'] ); ?>" aria-labelledby="sh-LapsedCard-title">
+			<div class="sh-SidebarCard-header">
+				<h2 class="sh-SidebarCard-title" id="sh-LapsedCard-title"><?php echo esc_html( $title ); ?></h2>
+			</div>
 
 			<?php if ( $subhead !== '' ) { ?>
 				<p class="sh-LapsedCard-subhead"><?php echo esc_html( $subhead ); ?></p>
@@ -700,11 +702,10 @@ class Whats_New_Service extends Service {
 				<?php } ?>
 			</ul>
 
-			<p class="sh-LapsedCard-cta">
-				<a href="<?php echo esc_url( $cta_url ); ?>" target="_blank" rel="noopener"><?php echo esc_html( $cta_text ); ?></a>
+			<p class="sh-SidebarCard-actions">
+				<a class="sh-SidebarCard-link" href="<?php echo esc_url( $cta_url ); ?>" target="_blank" rel="noopener"><?php echo esc_html( $cta_text ); ?></a>
+				<button type="button" class="sh-SidebarCard-dismiss js-sh-whats-new-dismiss"><?php esc_html_e( 'Dismiss', 'simple-history' ); ?></button>
 			</p>
-
-			<?php $this->render_dismiss_button( __( 'Dismiss Premium card', 'simple-history' ) ); ?>
 		</section>
 		<?php
 	}

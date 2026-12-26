@@ -481,15 +481,20 @@ class Tips_Service extends Service {
 		$tip = $tips[ array_rand( $tips ) ];
 
 		?>
-		<div class="postbox sh-PremiumFeaturesPostbox sh-SidebarTip">
-			<p class="sh-SidebarTip-text">
-				<span class="sh-SidebarTip-icon" aria-hidden="true">💡</span>
-				<span class="sh-SidebarTip-label"><?php esc_html_e( 'Tip:', 'simple-history' ); ?></span>
-				<?php echo esc_html( $tip['text'] ); ?>
-				<?php if ( ! empty( $tip['link_text'] ) && ! empty( $tip['link_url'] ) ) { ?>
-					<a class="sh-SidebarTip-link" href="<?php echo esc_url( $tip['link_url'] ); ?>"><?php echo esc_html( $tip['link_text'] ); ?></a>
-				<?php } ?>
-			</p>
+		<div class="postbox sh-SidebarCard sh-SidebarTip">
+			<div class="sh-SidebarCard-header">
+				<h2 class="sh-SidebarCard-title">
+					<?php
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
+					echo Helpers::get_sidebar_card_icon_html( 'lightbulb' );
+					esc_html_e( 'Tip', 'simple-history' );
+					?>
+				</h2>
+			</div>
+			<p><?php echo esc_html( $tip['text'] ); ?></p>
+			<?php if ( ! empty( $tip['link_text'] ) && ! empty( $tip['link_url'] ) ) { ?>
+				<p><a class="sh-SidebarTip-link" href="<?php echo esc_url( $tip['link_url'] ); ?>"><?php echo esc_html( $tip['link_text'] ); ?></a></p>
+			<?php } ?>
 		</div>
 		<?php
 	}

@@ -40,8 +40,8 @@ class Sidebar_Dropin extends Dropin {
 		$body2 = _x( 'A good review will help new users find this plugin. And it will make the plugin author very happy :)', 'Sidebar box', 'simple-history' );
 
 		$boxReview = '
-			<div class="postbox sh-PremiumFeaturesPostbox">
-				<h3 class="hndle">' . $headline . '</h3>
+			<div class="postbox sh-SidebarCard">
+				<div class="sh-SidebarCard-header"><h2 class="sh-SidebarCard-title">' . esc_html( $headline ) . '</h2></div>
 				<div class="inside">
 					<p>' . $body1 . '</p>
 					<p>' . $body2 . '</p>
@@ -52,8 +52,8 @@ class Sidebar_Dropin extends Dropin {
 		// Box about support.
 		$boxSupport = sprintf(
 			'
-			<div class="postbox sh-PremiumFeaturesPostbox">
-				<h3 class="hndle">%1$s</h3>
+			<div class="postbox sh-SidebarCard">
+				<div class="sh-SidebarCard-header"><h2 class="sh-SidebarCard-title">%1$s</h2></div>
 				<div class="inside">
 					<p>%2$s</p>
 				</div>
@@ -89,8 +89,8 @@ class Sidebar_Dropin extends Dropin {
 	 * Plugins and dropins simple use the filters to output contents to the sidebar
 	 * Example HTML code to generate meta box:
 	 *
-	 *  <div class="postbox">
-	 *      <h3 class="hndle">Title</h3>
+	 *  <div class="postbox sh-SidebarCard">
+	 *      <div class="sh-SidebarCard-header"><h2 class="sh-SidebarCard-title">Title</h2></div>
 	 *      <div class="inside">
 	 *          <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p>
 	 *      </div>
@@ -98,7 +98,7 @@ class Sidebar_Dropin extends Dropin {
 	 */
 	public function output_sidebar_html() {
 		?>
-		<div class="SimpleHistory__pageSidebar">
+		<aside class="SimpleHistory__pageSidebar" aria-label="<?php esc_attr_e( 'Event log sidebar', 'simple-history' ); ?>">
 
 			<div class="metabox-holder">
 				<?php
@@ -111,7 +111,7 @@ class Sidebar_Dropin extends Dropin {
 				?>
 			</div>
 
-		</div>
+		</aside>
 		<?php
 	}
 }

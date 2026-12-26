@@ -81,12 +81,14 @@ class History_Insights_Sidebar_Service extends Service {
 		$current_user_can_manage_options = current_user_can( 'manage_options' );
 
 		?>
-		<div class="postbox sh-PremiumFeaturesPostbox sh-SidebarStats">
+		<div class="postbox sh-SidebarCard sh-SidebarStats">
 			<div class="inside">
 
-				<h3 class="sh-PremiumFeaturesPostbox-title">
-					<?php esc_html_e( 'History Insights', 'simple-history' ); ?>
-				</h3>
+				<div class="sh-SidebarCard-header">
+					<h2 class="sh-SidebarCard-title">
+						<?php esc_html_e( 'History Insights', 'simple-history' ); ?>
+					</h2>
+				</div>
 
 				<?php
 				/**
@@ -673,9 +675,9 @@ class History_Insights_Sidebar_Service extends Service {
 
 		ob_start();
 		?>
-		<p>
-			<a class="sh-PremiumFeaturesPostbox-button" href="<?php echo esc_url( $stats_page_url ); ?>">
-				<?php esc_html_e( 'See all History Insights', 'simple-history' ); ?>
+		<p class="sh-SidebarCard-actions">
+			<a class="button" href="<?php echo esc_url( $stats_page_url ); ?>">
+				<?php esc_html_e( 'Open History Insights', 'simple-history' ); ?>
 			</a>
 		</p>
 		<?php
