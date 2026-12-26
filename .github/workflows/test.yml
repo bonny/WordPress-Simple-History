@@ -80,11 +80,14 @@ jobs:
                       cli: '81'
                       db: 'mariadb:10.5'
 
-                    # Newest released WordPress. readme.txt says we are tested
-                    # up to this, so something had better be testing it. Thirty
-                    # tests that skip on 6.8 for a missing API run here.
-                    - label: WP 7.1 · PHP 8.2 · MariaDB 10.5
-                      wordpress: '7.1'
+                    # Newest released WordPress. The tag "7" follows every 7.x
+                    # release, so a new WordPress is tested on the next push
+                    # without a change here. It can turn red without a change in
+                    # the plugin, which is the point. Change it to "8" when
+                    # WordPress 8.0 is out. Thirty tests that skip on 6.8 for a
+                    # missing API run here.
+                    - label: WP latest 7.x · PHP 8.2 · MariaDB 10.5
+                      wordpress: '7'
                       php: '8.2'
                       cli: '82'
                       db: 'mariadb:10.5'

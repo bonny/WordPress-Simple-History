@@ -15,6 +15,8 @@ use Simple_History\Helpers;
  * @coversDefaultClass Simple_History\Services\Abilities_Service
  */
 class AbilitiesServiceTest extends \Codeception\TestCase\WPTestCase {
+	use \Helper\SkipsOnSqlite;
+
 	/**
 	 * Turn the abilities on for the duration of these tests.
 	 *
@@ -28,6 +30,13 @@ class AbilitiesServiceTest extends \Codeception\TestCase\WPTestCase {
 		parent::setUp();
 
 		add_filter( 'simple_history/abilities/enabled', '__return_true', 99 );
+
+		// The WordPress test library removes the ability categories of core at
+		// priority 10. Themes use them, like the default theme in WordPress
+		// 7.2, and give a notice that fails the test when they are missing.
+		if ( function_exists( 'wp_register_core_ability_categories' ) ) {
+			add_action( 'wp_abilities_api_categories_init', 'wp_register_core_ability_categories', 5 );
+		}
 	}
 
 	/**
@@ -35,6 +44,7 @@ class AbilitiesServiceTest extends \Codeception\TestCase\WPTestCase {
 	 */
 	public function tearDown(): void {
 		remove_filter( 'simple_history/abilities/enabled', '__return_true', 99 );
+		remove_action( 'wp_abilities_api_categories_init', 'wp_register_core_ability_categories', 5 );
 
 		parent::tearDown();
 	}
@@ -258,6 +268,8 @@ class AbilitiesServiceTest extends \Codeception\TestCase\WPTestCase {
 	 * @covers ::execute_get_failed_logins
 	 */
 	public function test_failed_login_burst_is_counted_in_occasions() {
+		$this->skip_on_sqlite( 'events are not grouped there.' );
+
 		$this->ensure_abilities_registered();
 
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
