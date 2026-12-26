@@ -106,7 +106,6 @@ class Events_Stats {
 		$select      = [ 'h.date AS %i' ];
 		$select_args = [ $options['date_as'] ?? 'date' ];
 		$joins       = [];
-		$join_args   = [];
 		$groups      = [];
 
 		foreach ( array_keys( $columns ) as $index => $column ) {
@@ -119,14 +118,7 @@ class Events_Stats {
 			}
 
 			$select[] = "c{$index}.value AS %i";
-			$joins[]  = sprintf(
-				'%1$s JOIN %%i c%2$d ON c%2$d.history_id = h.id AND c%2$d.key IN (%3$s)',
-				in_array( $column, $optional, true ) ? 'LEFT' : 'INNER',
-				$index,
-				$this->get_placeholders( $context_keys )
-			);
-
-			$join_args = array_merge( $join_args, [ $contexts_table ], $context_keys );
+			$joins[]  = $this->get_context_join( "c{$index}", $context_keys, in_array( $column, $optional, true ) ? 'LEFT' : 'INNER' );
 
 			if ( ! in_array( $column, $group_by, true ) ) {
 				continue;
@@ -140,7 +132,7 @@ class Events_Stats {
 		if ( $count_as !== '' ) {
 			$select[]      = 'COUNT(*) AS %i';
 			$select_args[] = $count_as;
-			$order_by      = 'GROUP BY ' . implode( ', ', $groups ) . ' ORDER BY COUNT(*) DESC';
+			$order_by      = 'GROUP BY ' . implode( ', ', $groups ) . ' ORDER BY COUNT(*) DESC, MIN(h.date), MIN(h.id)';
 		}
 
 		$sql = 'SELECT ' . implode( ', ', $select ) . '
@@ -151,9 +143,10 @@ class Events_Stats {
 				AND h.date <= %s
 				AND EXISTS (
 					SELECT 1
-					FROM %i c_msg
-					WHERE c_msg.history_id = h.id
-						AND c_msg.key = \'_message_key\'
+					FROM %i c_msg_key
+					INNER JOIN %i c_msg ON c_msg.context_id = c_msg_key.context_id
+					WHERE c_msg_key.history_id = h.id
+						AND c_msg_key.key = \'_message_key\'
 						AND c_msg.value IN (' . $this->get_placeholders( $message_keys ) . ')
 				)
 			' . $order_by . '
@@ -162,8 +155,7 @@ class Events_Stats {
 		$sql_args = array_merge(
 			$select_args,
 			[ $this->get_events_table_name() ],
-			$join_args,
-			[ $logger_slug, $this->get_gmt_date( $date_from ), $this->get_gmt_date( $date_to ), $contexts_table ],
+			[ $logger_slug, $this->get_gmt_date( $date_from ), $this->get_gmt_date( $date_to ), $contexts_table, $contexts_table ],
 			$message_keys,
 			[ $limit ]
 		);
@@ -171,6 +163,33 @@ class Events_Stats {
 		// $sql only holds fixed SQL and placeholders, all values are in $sql_args.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 		return $wpdb->get_results( $wpdb->prepare( $sql, $sql_args ) );
+	}
+
+	/**
+	 * Get SQL that joins the context rows with a key, for events in a table with alias `h`.
+	 *
+	 * The value is read through a second join, by primary key. The database
+	 * checks one event at a time, and reads every column used from the first
+	 * join for all context rows of the event. If `value` was one of them that
+	 * would be the full text of posts, which can take seconds.
+	 *
+	 * @param string       $alias Alias of the table to read `value` from.
+	 * @param string|array $keys  Context key or keys. Only keys from code, never user input.
+	 * @param string       $type  INNER or LEFT.
+	 * @return string
+	 */
+	private function get_context_join( $alias, $keys, $type = 'INNER' ) {
+		global $wpdb;
+
+		$keys  = (array) $keys;
+		$table = $this->get_contexts_table_name();
+
+		// phpcs:disable WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders -- Aliases and join type are fixed strings, the rest is placeholders.
+		return $wpdb->prepare(
+			"{$type} JOIN %i {$alias}_key ON {$alias}_key.history_id = h.id AND {$alias}_key.key IN (" . $this->get_placeholders( $keys ) . ") {$type} JOIN %i {$alias} ON {$alias}.context_id = {$alias}_key.context_id",
+			array_merge( [ $table ], $keys, [ $table ] )
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders
 	}
 
 	/**
@@ -204,11 +223,10 @@ class Events_Stats {
 
 		$value_placeholders = $this->get_placeholders( $values );
 
-		$events_table   = $this->get_events_table_name();
-		$contexts_table = $this->get_contexts_table_name();
+		$events_table = $this->get_events_table_name();
 
 		$query_args = array_merge(
-			[ $events_table, $contexts_table, $logger_slug ],
+			[ $events_table, $logger_slug ],
 			$values,
 			[ $this->get_gmt_date( $date_from ), $this->get_gmt_date( $date_to ) ]
 		);
@@ -219,9 +237,8 @@ class Events_Stats {
 			$wpdb->prepare(
 				'SELECT COUNT(DISTINCT h.id)
 					FROM %i h
-					JOIN %i c ON h.id = c.history_id
+					' . $this->get_context_join( 'c', '_message_key' ) . '
 					WHERE h.logger = %s
-					AND c.key = \'_message_key\'
 					AND c.value IN (' . $value_placeholders . ')
 					AND h.date >= %s
 					AND h.date <= %s',
@@ -316,8 +333,9 @@ class Events_Stats {
 			return false;
 		}
 
-		$events_table   = $this->get_events_table_name();
-		$contexts_table = $this->get_contexts_table_name();
+		$events_table = $this->get_events_table_name();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- get_context_join() returns prepared SQL.
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (int) $wpdb->get_var(
@@ -325,19 +343,17 @@ class Events_Stats {
 				'SELECT 
 					COUNT(DISTINCT c.value)
 				FROM 
-					%i c
-				JOIN 
-					%i h ON h.id = c.history_id
+					%i h
+				' . $this->get_context_join( 'c', '_user_id' ) . '
 				WHERE 
-					c.key = \'_user_id\'
-					AND h.date >= %s
+					h.date >= %s
 					AND h.date <= %s',
-				$contexts_table,
 				$events_table,
 				$this->get_gmt_date( $date_from ),
 				$this->get_gmt_date( $date_to )
 			)
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 	}
 
 	/**
@@ -354,8 +370,9 @@ class Events_Stats {
 			return false;
 		}
 
-		$events_table   = $this->get_events_table_name();
-		$contexts_table = $this->get_contexts_table_name();
+		$events_table = $this->get_events_table_name();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- get_context_join() returns prepared SQL.
 
 		// phpcs:disable WordPressVIPMinimum.Variables.RestrictedVariables.user_meta__wpdb__users -- Performance-critical stats query, WP user APIs too slow for bulk data
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -367,23 +384,21 @@ class Events_Stats {
 					u.display_name
 				FROM
 					%i h
-				JOIN
-					%i c ON h.id = c.history_id
+				' . $this->get_context_join( 'c', '_user_id' ) . '
 				LEFT JOIN
 					' . $wpdb->users . ' u ON u.ID = CAST(c.value AS UNSIGNED)
 				WHERE
-					c.key = \'_user_id\'
-					AND h.date >= %s
+					h.date >= %s
 					AND h.date <= %s
 				ORDER BY
 					h.date DESC
 				LIMIT 1',
 				$events_table,
-				$contexts_table,
 				$this->get_gmt_date( $date_from ),
 				$this->get_gmt_date( $date_to )
 			)
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 		// phpcs:enable WordPressVIPMinimum.Variables.RestrictedVariables.user_meta__wpdb__users
 	}
 
@@ -403,8 +418,9 @@ class Events_Stats {
 			return false;
 		}
 
-		$events_table   = $this->get_events_table_name();
-		$contexts_table = $this->get_contexts_table_name();
+		$events_table = $this->get_events_table_name();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- get_context_join() returns prepared SQL.
 
 		// Inner JOIN on wp_users + _user_id > 0 excludes anonymous events
 		// (_user_id=0 for WEB_USER/WP_CLI/WP/OTHER initiators) and deleted users
@@ -420,22 +436,19 @@ class Events_Stats {
 					u.user_login,
 					u.user_email
 				FROM
-					%i c
-				JOIN
-					%i h ON h.id = c.history_id
+					%i h
+				' . $this->get_context_join( 'c', '_user_id' ) . '
 				JOIN
 					%i u ON u.ID = CAST(c.value AS UNSIGNED)
 				WHERE
-					c.key = \'_user_id\'
-					AND CAST(c.value AS UNSIGNED) > 0
+					CAST(c.value AS UNSIGNED) > 0
 					AND h.date >= %s
 					AND h.date <= %s
 				GROUP BY
 					c.value
 				ORDER BY
-					count DESC
+					count DESC, MIN(h.id)
 				LIMIT %d',
-				$contexts_table,
 				$events_table,
 				$wpdb->users,
 				$this->get_gmt_date( $date_from ),
@@ -444,6 +457,7 @@ class Events_Stats {
 			)
 			// phpcs:enable WordPressVIPMinimum.Variables.RestrictedVariables.user_meta__wpdb__users
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
 		if ( ! $users ) {
 			return [];
@@ -908,46 +922,39 @@ class Events_Stats {
 			return false;
 		}
 
-		$events_table   = $this->get_events_table_name();
-		$contexts_table = $this->get_contexts_table_name();
+		$events_table = $this->get_events_table_name();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- get_context_join() returns prepared SQL.
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT 
+				'SELECT 
 					c2.value as post_title,
 					c3.value as post_id,
 					COUNT(*) as edit_count
 				FROM 
 					%i h
-				JOIN 
-					%i c ON h.id = c.history_id
-				JOIN 
-					%i c2 ON h.id = c2.history_id
-				JOIN 
-					%i c3 ON h.id = c3.history_id
+				' . $this->get_context_join( 'c', '_message_key' ) . '
+				' . $this->get_context_join( 'c2', 'post_title' ) . '
+				' . $this->get_context_join( 'c3', 'post_id' ) . "
 				WHERE 
 					h.logger = 'SimplePostLogger'
-					AND c.key = '_message_key'
 					AND c.value IN ('post_created', 'post_updated', 'post_restored', 'post_deleted', 'post_trashed')
-					AND c2.key = 'post_title'
-					AND c3.key = 'post_id'
 					AND h.date >= %s
 					AND h.date <= %s
 				GROUP BY 
 					c2.value, c3.value
 				ORDER BY 
-					edit_count DESC
+					edit_count DESC, MIN(h.date), MIN(h.id)
 				LIMIT %d",
 				$events_table,
-				$contexts_table,
-				$contexts_table,
-				$contexts_table,
 				$this->get_gmt_date( $date_from ),
 				$this->get_gmt_date( $date_to ),
 				$limit
 			)
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 	}
 
 	/**
@@ -1395,6 +1402,8 @@ class Events_Stats {
 		$events_table   = $this->get_events_table_name();
 		$contexts_table = $this->get_contexts_table_name();
 
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- get_context_join() returns prepared SQL.
+
 		// First query: Get matching history entries.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$history_results = $wpdb->get_results(
@@ -1403,25 +1412,22 @@ class Events_Stats {
 						h.*
 					FROM 
 						%i h
-					JOIN 
-						%i c ON h.id = c.history_id
+					' . $this->get_context_join( 'c', $message_key ) . '
 					WHERE 
 						h.logger = %s
-						AND c.key = %s
 						AND c.value = %s
 						AND h.date >= %s
 						AND h.date <= %s
 					ORDER BY 
 						h.date DESC',
 				$events_table,
-				$contexts_table,
 				$logger_slug,
-				$message_key,
 				$message_value,
 				$this->get_gmt_date( $date_from ),
 				$this->get_gmt_date( $date_to )
 			)
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
 		if ( empty( $history_results ) ) {
 			return array();
