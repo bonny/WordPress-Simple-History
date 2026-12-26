@@ -548,6 +548,129 @@ class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Same as for messages: the key is found first, and only its value is read.
+	 */
+	public function test_context_filter_does_not_read_values_of_other_context() {
+		$this->ids['other'] = $this->insert_event( 'SimplePostLogger', 'post_trashed', time() - 60, [ 'note' => '6' ] );
+
+		$queries = [];
+		$collect = static function ( $sql ) use ( &$queries ) {
+			if ( strpos( $sql, "= '_user_id'" ) !== false ) {
+				$queries[] = $sql;
+			}
+
+			return $sql;
+		};
+
+		add_filter( 'query', $collect );
+		$names = $this->query_names( [ 'context_filters' => [ '_user_id' => '6' ] ] );
+		remove_filter( 'query', $collect );
+
+		$this->assertSame( [ 'updated' ], $names );
+		$this->assertNotEmpty( $queries );
+
+		foreach ( $queries as $sql ) {
+			$this->assertStringContainsString( "context_values.value = '6'", $sql );
+			$this->assertStringNotContainsString( 'c.value', $sql );
+		}
+	}
+
+	/**
+	 * Some hosts limit how many rows a query may join. The table view must
+	 * lift that limit, like the grouped view does.
+	 */
+	public function test_ungrouped_query_works_with_a_low_join_limit() {
+		global $wpdb;
+
+		$this->skip_on_sqlite( 'there is no such limit there.' );
+
+		$old_limit = $wpdb->get_var( 'SELECT @@SESSION.max_join_size' );
+
+		$wpdb->query( 'SET SESSION max_join_size=1' );
+		$wpdb->query( 'SET SESSION sql_big_selects=0' );
+
+		try {
+			$result = ( new Log_Query() )->query(
+				[
+					'context_filters' => [ '_user_id' => '6' ],
+					'messages'        => 'SimplePostLogger:post_updated',
+					'ungrouped'       => true,
+				]
+			);
+		} finally {
+			$wpdb->query( "SET SESSION max_join_size={$old_limit}" );
+			$wpdb->query( 'SET SESSION sql_big_selects=1' );
+		}
+
+		$this->assertIsArray( $result, 'The query failed.' );
+		$this->assertSame( 1, $result['total_row_count'] );
+	}
+
+	/**
+	 * A search reads the text of all context, so the rows and the total must
+	 * come from the same query.
+	 *
+	 * @testWith ["search"]
+	 *           ["metadata_search"]
+	 *           ["exclude_search"]
+	 *
+	 * @param string $name Name of the search argument.
+	 */
+	public function test_search_reads_the_context_once( $name ) {
+		$this->skip_on_sqlite( 'rows are counted with a second query there.' );
+
+		$queries = [];
+		$collect = static function ( $sql ) use ( &$queries ) {
+			if ( strpos( $sql, 'findme' ) !== false ) {
+				$queries[] = $sql;
+			}
+
+			return $sql;
+		};
+
+		add_filter( 'query', $collect );
+		( new Log_Query() )->query(
+			[
+				$name       => 'findme',
+				'ungrouped' => true,
+			]
+		);
+		remove_filter( 'query', $collect );
+
+		$this->assertCount( 1, $queries );
+	}
+
+	/**
+	 * The total covers all pages, also on a page after the last one.
+	 */
+	public function test_search_total_on_every_page() {
+		for ( $i = 0; $i < 5; $i++ ) {
+			$this->insert_event( 'SimplePostLogger', 'post_created', time() - 60 + $i, [ 'note' => 'findme' ] );
+		}
+
+		foreach ( [ 1 => 2, 2 => 2, 3 => 1, 4 => 0 ] as $page => $rows ) {
+			$args = [
+				'metadata_search' => 'findme',
+				'posts_per_page'  => 2,
+				'paged'           => $page,
+			];
+
+			$result = ( new Log_Query() )->query( $args );
+
+			$this->assertCount( $rows, $result['log_rows'], "Page {$page}" );
+			$this->assertSame( 5, $result['total_row_count'], "Page {$page}" );
+			$this->assertEquals( 3, $result['pages_count'], "Page {$page}" );
+
+			$this->assertNull( ( new Log_Query() )->query( $args + [ 'skip_count_query' => true ] )['total_row_count'] );
+		}
+
+		$result = ( new Log_Query() )->query( [ 'metadata_search' => 'not in the log' ] );
+
+		$this->assertSame( [], $result['log_rows'] );
+		$this->assertSame( 0, $result['total_row_count'] );
+	}
+
+	/**
 	 * @param int $number Number of rows.
 	 * @return array<string> Repeat counts of the newest rows in the grouped log.
 	 */

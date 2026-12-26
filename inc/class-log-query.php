@@ -427,7 +427,7 @@ class Log_Query {
 		 *             This final statement gets all columns we finally need.
 		 */
 		$sql_statement_log_rows = '
-			SELECT
+			SELECT %5$s
 				simple_history_1.id,
 				simple_history_1.logger,
 				simple_history_1.level,
@@ -443,6 +443,8 @@ class Log_Query {
 			%3$s
 		';
 
+		$this->allow_big_joins();
+
 		$inner_where_string = $this->get_where_string( $this->get_inner_where( $args ) );
 
 		$limit_clause = sprintf(
@@ -451,23 +453,29 @@ class Log_Query {
 			$args['posts_per_page']
 		);
 
+		// A search reads the text of all context, which takes seconds on large
+		// logs. Get the total from the same query then, instead of searching
+		// again. Other queries are faster with a count query of their own.
+		$has_search        = ! empty( $args['search'] ) || ! empty( $args['metadata_search'] ) || ! empty( $args['exclude_search'] );
+		$count_in_same_sql = $has_search && ! $args['skip_count_query'] && $this->get_db_engine() === 'mysql';
+
 		$sql_query_log_rows = sprintf(
 			$sql_statement_log_rows,
 			$Simple_History->get_events_table_name(), // 1
 			$inner_where_string, // 2
 			$limit_clause, // 3
-			$this->get_order_by_clause( $args, 'simple_history_1' ) // 4
+			$this->get_order_by_clause( $args, 'simple_history_1' ), // 4
+			$count_in_same_sql ? 'SQL_CALC_FOUND_ROWS' : '' // 5
 		);
 
-		$result_log_rows = $this->get_log_rows( $sql_query_log_rows );
+		$total_found_rows = null;
+		$result_log_rows  = $this->get_log_rows( $sql_query_log_rows, $total_found_rows );
 
 		if ( is_wp_error( $result_log_rows ) ) {
 			return $result_log_rows;
 		}
 
-		$total_found_rows = null;
-
-		if ( ! $args['skip_count_query'] ) {
+		if ( ! $args['skip_count_query'] && ! $count_in_same_sql ) {
 			$total_found_rows = $this->get_row_count(
 				sprintf(
 					'SELECT count(*) as count FROM %1$s AS simple_history_1 %2$s',
@@ -786,12 +794,30 @@ class Log_Query {
 	}
 
 	/**
+	 * Lift the limit some hosts have on how many rows a query may join.
+	 *
+	 * Filters on context join the contexts table, and on a large log the
+	 * database would refuse to run them.
+	 */
+	private function allow_big_joins() {
+		global $wpdb;
+
+		if ( $this->get_db_engine() !== 'mysql' ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query( 'SET SQL_BIG_SELECTS=1' );
+	}
+
+	/**
 	 * Run an overview query and add context to the rows it returns.
 	 *
-	 * @param string $sql SQL query.
+	 * @param string   $sql        SQL query.
+	 * @param int|null $found_rows Set to the number of rows without the limit, if the query has SQL_CALC_FOUND_ROWS.
 	 * @return array<object>|\WP_Error Log rows or WP_Error on database error.
 	 */
-	private function get_log_rows( $sql ) {
+	private function get_log_rows( $sql, &$found_rows = null ) {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
@@ -799,6 +825,11 @@ class Log_Query {
 
 		if ( ! empty( $wpdb->last_error ) ) {
 			return $this->get_db_error();
+		}
+
+		// Must be the next query, before the one that gets the context.
+		if ( preg_match( '/^\s*SELECT SQL_CALC_FOUND_ROWS\s/', $sql ) ) {
+			$found_rows = $this->get_row_count( 'SELECT FOUND_ROWS()' );
 		}
 
 		// Remove id from keys, because they are cumbersome when working with JSON.
@@ -1323,6 +1354,8 @@ class Log_Query {
 		global $wpdb;
 
 		$table_name = Simple_History::get_instance()->get_events_table_name();
+
+		$this->allow_big_joins();
 
 		$inner_where_string = $this->get_where_string( $this->get_inner_where( $args ) );
 
@@ -2875,9 +2908,13 @@ class Log_Query {
 			// spaces: "_SERVER_REMOTE_ADDR" gets past them and still
 			// matches. So the database excludes the same keys itself, with
 			// the same collation, and such a filter matches nothing.
+			//
+			// The value is read through a join for speed, see get_messages_clause().
 			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders in $unsearchable_sql match the merged array.
 			$clauses[] = $wpdb->prepare(
-				'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value = %s' . $unsearchable_sql . ' )',
+				'id IN ( SELECT c.history_id FROM ' . $contexts_table_name . ' AS c'
+				. ' INNER JOIN ' . $contexts_table_name . ' AS context_values ON context_values.context_id = c.context_id'
+				. ' WHERE c.key = %s AND context_values.value = %s' . $unsearchable_sql . ' )',
 				array_merge( [ $context_key, $context_value ], $unsearchable_args )
 			);
 			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
@@ -3005,12 +3042,14 @@ class Log_Query {
 		// message templates, then look up by _message_key. This is a separate OR path
 		// because the match is on the whole template, not per-word.
 		$logger_messages_with_search_string_matches = $this->match_logger_messages_with_search( $search );
+		$matching_messages                          = [];
+
 		foreach ( $logger_messages_with_search_string_matches as $one_logger_message ) {
-			$top_conditions[] = $wpdb->prepare(
-				"( logger = %s AND id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.key = '_message_key' AND c.value = %s ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$one_logger_message['logger_slug'],
-				$one_logger_message['message_key']
-			);
+			$matching_messages[ $one_logger_message['logger_slug'] ][] = $one_logger_message['message_key'];
+		}
+
+		if ( ! empty( $matching_messages ) ) {
+			$top_conditions[] = $this->get_messages_clause( $matching_messages );
 		}
 
 		return "(\n " . implode( "\n OR ", $top_conditions ) . " \n)";
