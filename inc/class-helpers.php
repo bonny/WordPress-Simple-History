@@ -2139,6 +2139,87 @@ class Helpers {
 	}
 
 	/**
+	 * Path of the icon on the "Experimental" tag.
+	 *
+	 * Material Symbols "science" (Outlined, weight 400), a plain flask, from
+	 * https://github.com/google/material-design-icons (Apache License 2.0).
+	 * Drawn in a "0 -960 960 960" viewBox. The same path is in src/icons.jsx.
+	 */
+	const EXPERIMENTAL_ICON_PATH = 'M200-120q-51 0-72.5-45.5T138-250l222-270v-240h-40q-17 0-28.5-11.5T280-800q0-17 11.5-28.5T320-840h320q17 0 28.5 11.5T680-800q0 17-11.5 28.5T640-760h-40v240l222 270q32 39 10.5 84.5T760-120H200Zm0-80h560L520-492v-268h-80v268L200-200Zm280-280Z';
+
+	/**
+	 * Icons for the sidebar cards, as SVG paths in a "0 -960 960 960" viewBox.
+	 *
+	 * Material Symbols (Outlined, weight 400) from
+	 * https://github.com/google/material-design-icons, Apache License 2.0.
+	 */
+	const SIDEBAR_CARD_ICON_PATHS = [
+		'error'     => 'M480-280q17 0 28.5-11.5T520-320q0-17-11.5-28.5T480-360q-17 0-28.5 11.5T440-320q0 17 11.5 28.5T480-280Zm-40-160h80v-240h-80v240Zm40 360q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z',
+		'key'       => 'M280-400q-33 0-56.5-23.5T200-480q0-33 23.5-56.5T280-560q33 0 56.5 23.5T360-480q0 33-23.5 56.5T280-400Zm0 160q-100 0-170-70T40-480q0-100 70-170t170-70q67 0 121.5 33t86.5 87h352l120 120-180 180-80-60-80 60-85-60h-47q-32 54-86.5 87T280-240Zm0-80q56 0 98.5-34t56.5-86h125l58 41 82-61 71 55 75-75-40-40H435q-14-52-56.5-86T280-640q-66 0-113 47t-47 113q0 66 47 113t113 47Z',
+		'lightbulb' => 'M480-80q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM320-200v-80h320v80H320Zm10-120q-69-41-109.5-110T180-580q0-125 87.5-212.5T480-880q125 0 212.5 87.5T780-580q0 81-40.5 150T630-320H330Zm24-80h252q45-32 69.5-79T700-580q0-92-64-156t-156-64q-92 0-156 64t-64 156q0 54 24.5 101t69.5 79Zm126 0Z',
+	];
+
+	/**
+	 * Inline SVG for a sidebar card icon, hidden from screen readers.
+	 *
+	 * The card title says what the icon shows, so the icon is decoration.
+	 *
+	 * @param string $name One of the keys in SIDEBAR_CARD_ICON_PATHS.
+	 * @return string HTML, escaped. Empty for an unknown name.
+	 */
+	public static function get_sidebar_card_icon_html( $name ) {
+		if ( ! isset( self::SIDEBAR_CARD_ICON_PATHS[ $name ] ) ) {
+			return '';
+		}
+
+		return sprintf(
+			'<svg class="sh-SidebarCard-icon" viewBox="0 -960 960 960" aria-hidden="true" focusable="false"><path d="%s" /></svg>',
+			esc_attr( self::SIDEBAR_CARD_ICON_PATHS[ $name ] )
+		);
+	}
+
+	/**
+	 * URL of the experimental features setting, where they are turned on and
+	 * listed.
+	 *
+	 * @return string Unescaped URL.
+	 */
+	public static function get_experimental_features_setting_url() {
+		return self::get_settings_page_url() . '#simple-history-experimental-features';
+	}
+
+	/**
+	 * HTML for the small "Experimental" tag shown next to experimental features.
+	 *
+	 * The same tag everywhere, so people can tell which parts of the plugin
+	 * are still being tried out. For users who can change settings it links
+	 * to the setting that lists them. The React version is ExperimentalTag.
+	 *
+	 * @param bool $link Whether to link to the setting. Default true.
+	 * @return string HTML, escaped.
+	 */
+	public static function get_experimental_tag_html( $link = true ) {
+		$icon = sprintf(
+			'<svg class="sh-ExperimentalTag-icon" viewBox="0 -960 960 960" aria-hidden="true" focusable="false"><path d="%s" /></svg>',
+			esc_attr( self::EXPERIMENTAL_ICON_PATH )
+		);
+
+		$label = esc_html__( 'Experimental', 'simple-history' );
+
+		if ( ! $link || ! current_user_can( 'manage_options' ) ) {
+			return sprintf( '<span class="sh-ExperimentalTag">%1$s%2$s</span>', $icon, $label );
+		}
+
+		return sprintf(
+			'<a class="sh-ExperimentalTag" href="%1$s">%2$s%3$s<span class="screen-reader-text">%4$s</span></a>',
+			esc_url( self::get_experimental_features_setting_url() ),
+			$icon,
+			$label,
+			esc_html__( ': about experimental features', 'simple-history' )
+		);
+	}
+
+	/**
 	 * Returns true if event reactions are enabled.
 	 *
 	 * Enabled by default; can be turned off in Settings → General. The reaction
@@ -2310,11 +2391,11 @@ class Helpers {
 			'
                 SELECT count(*)
                 FROM %1$s
-                WHERE date >= FROM_UNIXTIME(%2$d)
+                WHERE date >= \'%2$s\'
                 AND logger IN %3$s
             ',
 			$simple_history->get_events_table_name(),
-			Date_Helper::get_last_n_days_start_timestamp( $period_days ),
+			gmdate( 'Y-m-d H:i:s', Date_Helper::get_last_n_days_start_timestamp( $period_days ) ),
 			$sqlStringLoggersUserCanRead
 		);
 
@@ -2417,18 +2498,18 @@ class Helpers {
 			$sql = sprintf(
 				'
 					SELECT
-						date_format(DATE_ADD(date, INTERVAL %4$d SECOND), "%%Y-%%m-%%d") AS yearDate,
+						date_format(DATE_ADD(date, INTERVAL %4$d SECOND), \'%%Y-%%m-%%d\') AS yearDate,
 						count(date) AS count
 					FROM
 						%1$s
 					WHERE
-						date >= FROM_UNIXTIME(%2$d)
+						date >= \'%2$s\'
 						AND logger IN %3$s
 					GROUP BY yearDate
 					ORDER BY yearDate ASC
 				',
 				$simple_history->get_events_table_name(),
-				Date_Helper::get_last_n_days_start_timestamp( $period_days ),
+				gmdate( 'Y-m-d H:i:s', Date_Helper::get_last_n_days_start_timestamp( $period_days ) ),
 				$sqlStringLoggersUserCanRead,
 				$wp_offset_seconds
 			);
@@ -2437,7 +2518,7 @@ class Helpers {
 			$sql = sprintf(
 				'
 					SELECT
-						strftime("%%Y-%%m-%%d", datetime(date, "%4$s seconds")) AS yearDate,
+						strftime(\'%%Y-%%m-%%d\', datetime(date, \'%4$s seconds\')) AS yearDate,
 						count(date) AS count
 					FROM
 						%1$s
@@ -2711,7 +2792,7 @@ class Helpers {
 		if ( $result_months === false ) {
 			$sql_dates = sprintf(
 				'
-				SELECT DISTINCT ( date_format(DATE, "%%Y-%%m") ) AS yearMonth
+				SELECT DISTINCT ( date_format(DATE, \'%%Y-%%m\') ) AS yearMonth
 				FROM %s
 				WHERE logger IN %s
 				ORDER BY yearMonth DESC

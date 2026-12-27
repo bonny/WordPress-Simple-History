@@ -65,9 +65,26 @@ class Scripts_And_Templates extends Service {
 
 		add_thickbox();
 
+		// Design variables (colours, spacing, card edges) in their own file,
+		// enqueued rather than @imported so it gets a ?ver and is refetched
+		// after an update, like every other stylesheet.
+		wp_register_style(
+			'simple_history_variables',
+			SIMPLE_HISTORY_DIR_URL . 'css/variables.css',
+			[],
+			SIMPLE_HISTORY_VERSION
+		);
+
 		wp_enqueue_style(
 			'simple_history_styles',
 			SIMPLE_HISTORY_DIR_URL . 'css/styles.css',
+			[ 'simple_history_variables' ],
+			SIMPLE_HISTORY_VERSION
+		);
+
+		wp_enqueue_style(
+			'simple_history_experimental_tag',
+			SIMPLE_HISTORY_DIR_URL . 'css/experimental-tag.css',
 			false,
 			SIMPLE_HISTORY_VERSION
 		);

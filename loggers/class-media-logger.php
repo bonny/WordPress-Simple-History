@@ -829,12 +829,39 @@ class Media_Logger extends Logger {
 	 * @return bool
 	 */
 	protected function is_plugin_or_theme_install() {
-		$install_referrers = [
-			'/wp-admin/plugin-install.php',
-			'/wp-admin/theme-install.php',
+		$referer = wp_get_raw_referer();
+
+		if ( ! $referer ) {
+			return false;
+		}
+
+		// Compare paths only: the referer is the request URI of the upload
+		// page, which can carry a query string such as "?tab=upload".
+		$referer_path = wp_parse_url( $referer, PHP_URL_PATH );
+
+		if ( ! is_string( $referer_path ) ) {
+			return false;
+		}
+
+		// Build the paths from admin URLs so a site in a subdirectory matches,
+		// and include the network admin pages used on multisite.
+		$install_urls = [
+			admin_url( 'plugin-install.php' ),
+			admin_url( 'theme-install.php' ),
+			admin_url( 'network/plugin-install.php' ),
+			admin_url( 'network/theme-install.php' ),
+			network_admin_url( 'plugin-install.php' ),
+			network_admin_url( 'theme-install.php' ),
 		];
 
-		return in_array( wp_get_raw_referer(), $install_referrers, true );
+		$install_paths = array_map(
+			function ( $url ) {
+				return wp_parse_url( $url, PHP_URL_PATH );
+			},
+			$install_urls
+		);
+
+		return in_array( $referer_path, $install_paths, true );
 	}
 
 	/**

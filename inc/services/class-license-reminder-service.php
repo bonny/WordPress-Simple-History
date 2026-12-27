@@ -299,24 +299,25 @@ class License_Reminder_Service extends Service {
 		$button_label  = __( 'Add license key', 'simple-history' );
 		$dismiss_label = __( 'Dismiss', 'simple-history' );
 		?>
-		<div class="postbox sh-LicenseReminder" role="region" aria-label="<?php esc_attr_e( 'License key required', 'simple-history' ); ?>">
-			<div class="inside">
-				<h3 class="sh-LicenseReminder-title">
-					<span class="dashicons dashicons-admin-network sh-LicenseReminder-icon" aria-hidden="true"></span>
-					<?php echo esc_html( $title ); ?>
-				</h3>
-				<p class="sh-LicenseReminder-text"><?php echo esc_html( $description ); ?></p>
-				<p class="sh-LicenseReminder-actions">
-					<a href="<?php echo esc_url( $licenses_url ); ?>" class="button button-primary">
-						<?php echo esc_html( $button_label ); ?>
-					</a>
-				</p>
-				<p class="sh-LicenseReminder-dismissWrap">
-					<button type="button" class="sh-LicenseReminder-dismiss">
-						<?php echo esc_html( $dismiss_label ); ?>
-					</button>
-				</p>
+		<div class="postbox sh-SidebarCard sh-SidebarCard--attention sh-LicenseReminder">
+			<div class="sh-SidebarCard-header">
+				<h2 class="sh-SidebarCard-title">
+					<?php
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
+					echo Helpers::get_sidebar_card_icon_html( 'key' );
+					echo esc_html( $title );
+					?>
+				</h2>
 			</div>
+			<p><?php echo esc_html( $description ); ?></p>
+			<p class="sh-SidebarCard-actions">
+				<a href="<?php echo esc_url( $licenses_url ); ?>" class="button button-primary">
+					<?php echo esc_html( $button_label ); ?>
+				</a>
+				<button type="button" class="sh-SidebarCard-dismiss sh-LicenseReminder-dismiss">
+					<?php echo esc_html( $dismiss_label ); ?>
+				</button>
+			</p>
 		</div>
 		<?php
 	}

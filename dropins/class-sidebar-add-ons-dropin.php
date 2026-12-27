@@ -62,15 +62,13 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 		}
 
 		?>
-		<div class="postbox sh-PremiumFeaturesPostbox">
+		<div class="postbox sh-SidebarCard sh-SidebarCard--promo">
 			<div class="inside">
-				<img style="width: 80px; max-width: 100%; margin: 0 auto; display: block; margin-bottom: 1rem;" src="<?php echo esc_url( SIMPLE_HISTORY_DIR_URL . 'assets/images/black-week.svg' ); ?>" alt="" />
-
-				<p style="margin: 0; font-size: 1rem; font-weight: bold;">
-					<?php esc_html_e( 'Black Week Sale:', 'simple-history' ); ?>
-					<br />
-					<?php esc_html_e( 'Premium Features at 30% Off', 'simple-history' ); ?>
-				</p>
+				<div class="sh-SidebarCard-header">
+					<h2 class="sh-SidebarCard-title">
+						<?php esc_html_e( 'Black Week: 30% off Premium', 'simple-history' ); ?>
+					</h2>
+				</div>
 
 				<p>
 					<?php
@@ -91,13 +89,13 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 					?>
 				</p>
 
-				<p>
+				<p class="sh-SidebarCard-actions">
 					<a
-						class="sh-PremiumFeaturesPostbox-button"
+						class="sh-SidebarCard-link"
 						href="<?php echo esc_url( Helpers::get_tracking_url( 'https://simple-history.com/add-ons/premium/', 'premium_blackweek_sidebar' ) ); ?>"
 						target="_blank"
 						>
-						<?php esc_html_e( 'Get Premium Now', 'simple-history' ); ?>
+						<?php esc_html_e( 'Get 30% off Premium →', 'simple-history' ); ?>
 					</a>
 				</p>
 			</div>
@@ -138,13 +136,14 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 
 		$premium_url = Helpers::get_tracking_url( 'https://simple-history.com/add-ons/premium/', 'premium_sidebar_compact' );
 		?>
-		<div class="postbox sh-PremiumFeaturesPostbox" style="--box-bg-color: var(--sh-color-cream);">
+		<div class="postbox sh-SidebarCard sh-SidebarCard--promo">
 			<div class="inside">
-				<p class="sh-PremiumFeaturesPostbox-preTitleFeaturesBadge"><span class="sh-Badge sh-Badge--premium"><?php esc_html_e( 'Premium', 'simple-history' ); ?></span></p>
-
-				<h3 class="sh-PremiumFeaturesPostbox-title">
-					<?php esc_html_e( 'Your activity log, supercharged.', 'simple-history' ); ?>
-				</h3>
+				<div class="sh-SidebarCard-header">
+					<h2 class="sh-SidebarCard-title">
+						<?php esc_html_e( 'Get more out of your activity log', 'simple-history' ); ?>
+					</h2>
+					<span class="sh-Badge sh-Badge--premium"><?php esc_html_e( 'Premium', 'simple-history' ); ?></span>
+				</div>
 
 				<ul class="sh-PremiumFeaturesPostbox-featuresList">
 					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Keep your history as long as you need — 90 days, a year, or forever', 'simple-history' ); ?></li>
@@ -155,16 +154,14 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 					<li class="sh-PremiumFeaturesPostbox-featuresList-item sh-PremiumFeaturesPostbox-featuresList-item--more"><?php esc_html_e( '20+ more features included.', 'simple-history' ); ?></li>
 				</ul>
 
-				<p>
-					<a href="<?php echo esc_url( $premium_url ); ?>" target="_blank" class="sh-PremiumFeaturesPostbox-button">
-						<?php esc_html_e( 'Get Premium', 'simple-history' ); ?>
+				<p class="sh-SidebarCard-actions">
+					<a href="<?php echo esc_url( $premium_url ); ?>" target="_blank" class="sh-SidebarCard-link">
+						<?php esc_html_e( 'Keep your history longer →', 'simple-history' ); ?>
 					</a>
 				</p>
 
-				<p class="sh-PremiumFeaturesPostbox-guarantee">
-					<?php esc_html_e( '30-day money-back guarantee.', 'simple-history' ); ?>
-					<br />
-					<?php esc_html_e( 'No questions asked.', 'simple-history' ); ?>
+				<p class="sh-SidebarCard-meta">
+					<?php esc_html_e( '30-day money-back guarantee. No questions asked.', 'simple-history' ); ?>
 				</p>
 			</div>
 		</div>
@@ -227,14 +224,14 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 
 		ob_start();
 		?>
-		<div class="postbox sh-PremiumFeaturesPostbox">
+		<div class="postbox sh-SidebarCard sh-SidebarCard--promo">
 			<div class="inside">
-
-				<p class="sh-PremiumFeaturesPostbox-preTitleFeaturesBadge"><span class="sh-Badge sh-Badge--premium"><?php esc_html_e( 'Add-on', 'simple-history' ); ?></span></p>
-
-				<h3 class="sh-PremiumFeaturesPostbox-title">
-					<?php esc_html_e( 'Debug & Monitor', 'simple-history' ); ?>
-				</h3>
+				<div class="sh-SidebarCard-header">
+					<h2 class="sh-SidebarCard-title">
+						<?php esc_html_e( 'Debug & Monitor', 'simple-history' ); ?>
+					</h2>
+					<span class="sh-Badge sh-Badge--premium"><?php esc_html_e( 'Add-on', 'simple-history' ); ?></span>
+				</div>
 
 				<p><?php esc_html_e( 'Keep track of WordPress activities with the Debug & Monitor add-on:', 'simple-history' ); ?></p>
 		
@@ -247,14 +244,14 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 
 				<p><?php esc_html_e( "Great for developers who need to debug issues and for site owners who want to understand what's happening behind the scenes.", 'simple-history' ); ?></p>
 
-				<p style="margin-bottom: .25rem;">
-					<a href="<?php echo esc_url( $debug_and_monitor_url ); ?>" target="_blank" class="sh-PremiumFeaturesPostbox-button">
-						<?php esc_html_e( 'Buy Debug & Monitor', 'simple-history' ); ?>
+				<p class="sh-SidebarCard-actions">
+					<a href="<?php echo esc_url( $debug_and_monitor_url ); ?>" target="_blank" class="sh-SidebarCard-link">
+						<?php esc_html_e( 'See the emails and requests your site sends →', 'simple-history' ); ?>
 					</a>
 				</p>
 
-				<p style="margin: 0; text-align: center; font-size: var(--sh-font-size-small); color: var(--sh-color-black-2);">
-					<?php esc_html_e( 'Only $29 for 5 sites!', 'simple-history' ); ?>
+				<p class="sh-SidebarCard-meta">
+					<?php esc_html_e( '$29 for 5 sites.', 'simple-history' ); ?>
 				</p>
 			</div>
 		</div>
@@ -273,21 +270,20 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 
 		ob_start();
 		?>
-		<div class="postbox sh-PremiumFeaturesPostbox" style="--box-bg-color: var(--sh-color-cream);">
-
+		<div class="postbox sh-SidebarCard sh-SidebarCard--promo">
 			<div class="inside">
-				<p class="sh-PremiumFeaturesPostbox-preTitleFeaturesBadge"><span class="sh-Badge sh-Badge--premium"><?php esc_html_e( 'Premium', 'simple-history' ); ?></span></p>
-
-				<h3 class="sh-PremiumFeaturesPostbox-title">
-					<?php echo esc_html__( 'Unlock more features with Simple History Premium!', 'simple-history' ); ?>
-				</h3>
+				<div class="sh-SidebarCard-header">
+					<h2 class="sh-SidebarCard-title">
+						<?php esc_html_e( 'More features with Simple History Premium', 'simple-history' ); ?>
+					</h2>
+					<span class="sh-Badge sh-Badge--premium"><?php esc_html_e( 'Premium', 'simple-history' ); ?></span>
+				</div>
 
 				<ul class="sh-PremiumFeaturesPostbox-featuresList">
 					<!-- Sticky events -->
 					<li class="sh-PremiumFeaturesPostbox-featuresList-item">
 						<?php esc_html_e( 'Sticky events', 'simple-history' ); ?>
 
-						<span class="sh-Badge sh-Badge--premium" style="background-color: var(--sh-color-yellow);"><strong><?php esc_html_e( 'New!', 'simple-history' ); ?></strong></span>
 
 						<em class="sh-PremiumFeaturesPostbox-featuresList-item-discrete">
 							<?php esc_html_e( 'Pin important log entries to the top of the log for easy access.', 'simple-history' ); ?>
@@ -319,9 +315,9 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php echo esc_html__( 'Remove banners like this one', 'simple-history' ); ?></li>
 				</ul>
 
-				<p>
-					<a href="<?php echo esc_url( $premium_url ); ?>" target="_blank" class="sh-PremiumFeaturesPostbox-button">
-						<?php esc_html_e( 'Upgrade to Premium', 'simple-history' ); ?>
+				<p class="sh-SidebarCard-actions">
+					<a href="<?php echo esc_url( $premium_url ); ?>" target="_blank" class="sh-SidebarCard-link">
+						<?php esc_html_e( 'Keep your history longer →', 'simple-history' ); ?>
 					</a>
 				</p>
 			</div>
@@ -341,14 +337,14 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 
 		ob_start();
 		?>
-		<div class="postbox sh-PremiumFeaturesPostbox">
+		<div class="postbox sh-SidebarCard sh-SidebarCard--promo">
 			<div class="inside">
-
-				<p class="sh-PremiumFeaturesPostbox-preTitleFeaturesBadge"><span class="sh-Badge sh-Badge--premium"><?php esc_html_e( 'Add-on', 'simple-history' ); ?></span></p>
-
-				<h3 class="sh-PremiumFeaturesPostbox-title">
-					<?php esc_html_e( 'WooCommerce Logger', 'simple-history' ); ?>
-				</h3>
+				<div class="sh-SidebarCard-header">
+					<h2 class="sh-SidebarCard-title">
+						<?php esc_html_e( 'WooCommerce Logger', 'simple-history' ); ?>
+					</h2>
+					<span class="sh-Badge sh-Badge--premium"><?php esc_html_e( 'Add-on', 'simple-history' ); ?></span>
+				</div>
 
 				<p><?php esc_html_e( 'Log detailed information about many things that happen in your WooCommerce shop:', 'simple-history' ); ?></p>
 		
@@ -360,9 +356,9 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Email templates updates', 'simple-history' ); ?></li>
 				</ul>
 
-				<p style="margin-bottom: .25rem;">
-					<a href="<?php echo esc_url( $woocommerce_logger_url ); ?>" target="_blank" class="sh-PremiumFeaturesPostbox-button">
-						<?php esc_html_e( 'Buy WooCommerce Logger', 'simple-history' ); ?>
+				<p class="sh-SidebarCard-actions">
+					<a href="<?php echo esc_url( $woocommerce_logger_url ); ?>" target="_blank" class="sh-SidebarCard-link">
+						<?php esc_html_e( 'See what changes in your shop →', 'simple-history' ); ?>
 					</a>
 				</p>
 			</div>

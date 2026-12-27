@@ -1717,6 +1717,14 @@ test.describe( 'Premium table view', () => {
 		await page
 			.getByRole( 'button', { name: 'Move Level earlier' } )
 			.click();
+
+		// The move is saved in the background, so wait for the last save
+		// before reloading below.
+		const lastSave = page.waitForResponse(
+			( response ) =>
+				response.url().includes( 'events-table-columns' ) &&
+				response.request().postDataJSON()?.columns?.[ 3 ] === 'level'
+		);
 		await page
 			.getByRole( 'button', { name: 'Move Level earlier' } )
 			.click();
@@ -1734,6 +1742,8 @@ test.describe( 'Premium table view', () => {
 				'Message',
 				'Actions',
 			] );
+
+		await lastSave;
 
 		// Persisted server-side, not only in the URL.
 		await page.goto( SIMPLE_HISTORY_PAGE + '&view=table' );

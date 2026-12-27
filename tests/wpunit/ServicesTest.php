@@ -73,6 +73,7 @@ class ServicesTest extends \Codeception\TestCase\WPTestCase {
 			'License_Reminder_Service',
 			'Mail_Failure_Tracker',
 			'CLI_Origin_Detector',
+			'Ask_Log_Service',
 		];
 
 		$this->assertEqualsCanonicalizing($expected_slugs, $actual_slugs);

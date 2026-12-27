@@ -12,11 +12,11 @@ jQuery( document ).ready( function ( $ ) {
 		} )
 			.done( function ( response ) {
 				if ( response && response.success ) {
-					$card.fadeOut();
+					$card.remove();
 				}
 			} )
 			.fail( function () {
-				$card.fadeOut();
+				$card.remove();
 			} );
 	} );
 } );

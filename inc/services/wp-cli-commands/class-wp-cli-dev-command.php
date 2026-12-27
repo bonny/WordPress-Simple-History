@@ -101,6 +101,7 @@ class WP_CLI_Dev_Command extends WP_CLI_Command {
 			'simple_history_experimental_features_enabled',
 			'simple_history_show_in_admin_bar',
 			'simple_history_install_date_gmt',
+			'simple_history_retention_days',
 			'simple_history_auto_backfill_status',
 		];
 

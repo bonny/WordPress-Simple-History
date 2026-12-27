@@ -1,43 +1,13 @@
 /**
  * Styles for History Insights Sidebar Widget
  *
- * This file contains all styles needed for the sidebar widget to be
- * completely self-contained and independent of other CSS files.
+ * The contents of the widget: stats, chart and the retention notice. The card
+ * around it comes from .sh-SidebarCard in styles.css, which is loaded on the
+ * same page.
  */
 
-/* Main container for the sidebar stats box */
-.sh-SidebarStats {
-	--box-bg-color: var(--sh-color-white);
-	text-wrap-style: pretty;
-	padding: 1rem;
-	background-color: var(--box-bg-color);
-	border-radius: 10px;
-}
-
-/* Title styling */
-.sh-SidebarStats .sh-PremiumFeaturesPostbox-title {
-	color: #1d2327;
-	font-size: 1.5em;
-	margin: 0 0 var(--sh-spacing-small) 0;
-}
-
-/* Button styling for "See all History Insights" link */
-.sh-SidebarStats .sh-PremiumFeaturesPostbox-button {
-	display: block;
-	background-color: var(--sh-color-blue);
-	color: white;
-	text-decoration: none;
-	padding: 0.75em 1.25em;
-	border-radius: 5px;
-	text-align: center;
-	transition: background-color 0.25s ease-out;
-}
-
-.sh-SidebarStats .sh-PremiumFeaturesPostbox-button:active,
-.sh-SidebarStats .sh-PremiumFeaturesPostbox-button:focus,
-.sh-SidebarStats .sh-PremiumFeaturesPostbox-button:hover {
-	color: white;
-}
+/* The card itself (border, padding, title, button) is a sidebar card,
+   .sh-SidebarCard in styles.css, like every box in the sidebar. */
 
 /* Stats dashboard stat items (used for Today/7 days/30 days) */
 .sh-SidebarStats .sh-StatsDashboard-stat {
@@ -128,9 +98,14 @@
 	cursor: pointer;
 }
 
-.sh-SidebarStats .sh-StatsDashboard-userLink:hover,
 .sh-SidebarStats .sh-StatsDashboard-userLink:focus {
 	outline: none;
+}
+
+.sh-SidebarStats .sh-StatsDashboard-userLink:focus-visible {
+	outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+	outline-offset: 2px;
+	border-radius: 50%;
 }
 
 .sh-SidebarStats .sh-StatsDashboard-userAvatar {
@@ -144,6 +119,9 @@
 
 .sh-SidebarStats
 	.sh-StatsDashboard-userLink:hover
+	.sh-StatsDashboard-userAvatar,
+.sh-SidebarStats
+	.sh-StatsDashboard-userLink:focus-visible
 	.sh-StatsDashboard-userAvatar {
 	transform: scale(1.15);
 }
@@ -168,7 +146,10 @@
 	pointer-events: none;
 }
 
-.sh-SidebarStats .sh-StatsDashboard-userLink:hover .sh-StatsDashboard-userData {
+.sh-SidebarStats .sh-StatsDashboard-userLink:hover .sh-StatsDashboard-userData,
+.sh-SidebarStats
+	.sh-StatsDashboard-userLink:focus-visible
+	.sh-StatsDashboard-userData {
 	pointer-events: auto;
 	opacity: 1;
 }

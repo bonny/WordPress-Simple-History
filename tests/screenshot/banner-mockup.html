@@ -32,10 +32,6 @@
 			body {
 				width: 1544px;
 			}
-			/* When viewed in a browser, the body can scroll past the first
-			   banner to show alternative-copy previews stacked below.
-			   Playwright always clips to (0,0,1544,500) so production
-			   capture stays deterministic regardless. */
 			body {
 				font-family:
 					Inter, -apple-system, BlinkMacSystemFont, system-ui,
@@ -55,17 +51,17 @@
 
 			/* Left text panel */
 			.text-panel {
-				padding: 50px 32px 50px 70px;
+				padding: 44px 32px 0 70px;
 				display: flex;
 				flex-direction: column;
-				justify-content: center;
+				justify-content: flex-start;
 				background: #fcf9ec;
 			}
 			.logo {
 				display: flex;
 				align-items: center;
 				gap: 11px;
-				margin-bottom: 22px;
+				margin-bottom: 16px;
 			}
 			.logo svg {
 				width: 34px;
@@ -79,21 +75,22 @@
 			}
 			.headline {
 				font-family: 'Crimson Pro', Georgia, serif;
-				font-weight: 300;
-				font-size: 87px;
+				font-weight: 400;
+				font-size: 92px;
 				line-height: 1.02;
 				letter-spacing: -0.015em;
 				color: #111;
-				margin-bottom: 18px;
+				margin-bottom: 14px;
 				white-space: nowrap;
 			}
 			.subhead {
 				font-family: Inter, sans-serif;
-				font-weight: 700;
-				font-size: 23px;
+				font-weight: 500;
+				font-size: 30px;
 				line-height: 1.4;
 				color: #111;
-				margin-bottom: 4px;
+				margin: 0;
+				white-space: nowrap;
 			}
 			.body {
 				font-family: Inter, sans-serif;
@@ -397,7 +394,7 @@
 			.diff {
 				margin-top: 6px;
 				display: grid;
-				grid-template-columns: 50px 1fr 1fr;
+				grid-template-columns: 50px 220px 220px;
 				gap: 4px 10px;
 				font-size: 12px;
 				align-items: start;
@@ -449,40 +446,6 @@
 				margin-right: 4px;
 			}
 
-			/* Preview-only styling (alternative copy variants below the
-			   production banner — visible in the browser, never captured). */
-			.preview-area {
-				background: #e5e7eb;
-				padding: 40px 0 60px;
-			}
-			.preview-heading {
-				padding: 0 70px 12px;
-				font-family: Inter, sans-serif;
-				font-size: 26px;
-				font-weight: 700;
-				color: #111;
-			}
-			.preview-heading small {
-				display: block;
-				font-weight: 400;
-				font-size: 15px;
-				color: #4b5563;
-				margin-top: 6px;
-			}
-			.version-label {
-				padding: 32px 70px 14px;
-				font-family: Inter, sans-serif;
-				font-size: 18px;
-				font-weight: 600;
-				color: #111;
-			}
-			.version-label small {
-				display: block;
-				font-weight: 400;
-				font-size: 14px;
-				color: #4b5563;
-				margin-top: 4px;
-			}
 			.thumbnail-row {
 				margin-top: 6px;
 				display: flex;
@@ -586,14 +549,10 @@
 					<span class="wordmark">Simple History</span>
 				</div>
 				<h1 class="headline">
-					Your powerful all-in-one<br />WordPress Activity Log.
+					See who changed what<br />on your WordPress site.
 				</h1>
 				<p class="subhead">
-					Stay informed and in control with Simple History.
-				</p>
-				<p class="body">
-					Track content changes, debug faster, ensure security,
-					troubleshoot client issues — and more!
+					A free activity log, used on 300,000+ sites since 2010.
 				</p>
 			</section>
 
@@ -667,29 +626,7 @@
 							</div>
 						</div>
 					<div class="events">
-						<!-- Event 1 — failed login (security hook) -->
-						<div class="event">
-							<div class="avatar avatar-anon">
-								<svg viewBox="0 0 24 24">
-									<use href="#ic-user-anon" />
-								</svg>
-							</div>
-							<div>
-								<div class="event-meta">
-									<span class="name"
-										>Anonymous web user</span
-									>
-									· Today 14:23 ·
-									<a href="#">203.0.113.42</a>
-								</div>
-								<div class="event-body">
-									Failed to login with username "admin"
-									<span class="badge-warning">warning</span>
-								</div>
-							</div>
-						</div>
-
-						<!-- Event 2 — content diff (the differentiator) -->
+						<!-- Event 1: content diff, level with the headline. -->
 						<div class="event">
 							<div class="avatar">
 								<img src="avatar-sally.webp" alt="" />
@@ -697,7 +634,7 @@
 							<div>
 								<div class="event-meta">
 									<span class="name">Sally Admin</span>
-									(sally@example.com) · Today 14:18
+									(sally@example.com) · Today 14:23
 								</div>
 								<div class="event-body">
 									Updated page
@@ -723,7 +660,29 @@
 							</div>
 						</div>
 
-						<!-- Event 3 — plugin activate (ops/security tracking). -->
+						<!-- Event 2: failed login. -->
+						<div class="event">
+							<div class="avatar avatar-anon">
+								<svg viewBox="0 0 24 24">
+									<use href="#ic-user-anon" />
+								</svg>
+							</div>
+							<div>
+								<div class="event-meta">
+									<span class="name"
+										>Anonymous web user</span
+									>
+									· Today 14:18 ·
+									<a href="#">203.0.113.42</a>
+								</div>
+								<div class="event-body">
+									Failed to login with username "admin"
+									<span class="badge-warning">warning</span>
+								</div>
+							</div>
+						</div>
+
+						<!-- Event 3: plugin update (message as in the Plugin logger). -->
 						<div class="event">
 							<div class="avatar">
 								<img src="avatar-alex.webp" alt="" />
@@ -734,13 +693,12 @@
 									(alex@example.com) · Today 13:51
 								</div>
 								<div class="event-body">
-									Activated plugin "Yoast SEO"
+									Updated plugin "Yoast SEO" to version 25.1 from 25.0
 								</div>
 							</div>
 						</div>
 
-						<!-- Event 4 — media upload with thumbnail (visual
-						     variety + showcases attached-file capture). -->
+						<!-- Event 4: settings change (message as in the Options logger). -->
 						<div class="event">
 							<div class="avatar">
 								<img src="avatar-sally.webp" alt="" />
@@ -751,13 +709,7 @@
 									(sally@example.com) · Today 11:42
 								</div>
 								<div class="event-body">
-									Uploaded attachment "summer-collection.jpg"
-								</div>
-								<div class="thumbnail-row">
-									<div class="thumbnail"></div>
-									<div class="thumbnail-meta">
-										JPEG · 2400×1600 · 1.4 MB
-									</div>
+									Updated setting "Site Title" on the "General" settings page
 								</div>
 							</div>
 						</div>
@@ -766,88 +718,5 @@
 			</aside>
 		</div>
 
-		<!-- Alternative-copy previews. Cloned from the production banner above,
-		     with just headline / subhead / body text swapped. Visible when the
-		     file is opened in a browser; never captured by Playwright (which
-		     clips to the first 500px). -->
-		<script>
-			const versions = [
-				{
-					label: 'Version A — "Inside wp-admin" angle',
-					sublabel:
-						'Copywriter recommended. Front-loads the SEO phrase + leads with the genuine moat (inside wp-admin, not external dashboard).',
-					headline:
-						'The WordPress activity log<br>that lives inside wp-admin.',
-					subhead:
-						'300,000+ sites use Simple History to see who changed what, and when.',
-					body: 'Inline diffs on every edit. Failed login attempts with IPs. Plugin, theme, and settings changes — all in one timeline you already have access to.',
-				},
-				{
-					label: 'Version B — Persona-first / curiosity',
-					sublabel:
-						'Opens with the questions the "Who did this?!" persona is already asking.',
-					headline:
-						'Who edited that page?<br>Who installed that plugin?',
-					subhead:
-						'Simple History answers both, right inside your WordPress dashboard.',
-					body: 'A 10-year-old activity log used on 300,000+ sites. Inline content diffs, login monitoring, plugin and settings tracking — no external dashboard, no separate login.',
-				},
-				{
-					label: 'Version C — Audit-trail / agency angle',
-					sublabel:
-						'Targets agencies and compliance-driven sites; leans on review count + longevity.',
-					headline:
-						'A WordPress audit log built<br>for sites with more than one editor.',
-					subhead:
-						'Track every content edit, login, and plugin change — without leaving wp-admin.',
-					body: 'Inline before/after diffs. Failed login IPs. Plugin, theme, and settings history. 4.8★ from 430+ reviews, in active development since 2014.',
-				},
-			];
-
-			function renderVariants() {
-				const production = document.querySelector( '.banner' );
-				if ( ! production ) {
-					return;
-				}
-
-				const area = document.createElement( 'div' );
-				area.className = 'preview-area';
-
-				const heading = document.createElement( 'div' );
-				heading.className = 'preview-heading';
-				heading.innerHTML =
-					'Alternative copy — for review' +
-					'<small>The banner above is what Playwright captures and what ships. The variants below are for visual comparison only.</small>';
-				area.appendChild( heading );
-
-				versions.forEach( ( v ) => {
-					const label = document.createElement( 'div' );
-					label.className = 'version-label';
-					label.innerHTML =
-						v.label +
-						( v.sublabel
-							? '<small>' + v.sublabel + '</small>'
-							: '' );
-					area.appendChild( label );
-
-					const clone = production.cloneNode( true );
-					clone.querySelector( '.headline' ).innerHTML = v.headline;
-					clone.querySelector( '.subhead' ).textContent = v.subhead;
-					clone.querySelector( '.body' ).textContent = v.body;
-					area.appendChild( clone );
-				} );
-
-				production.parentNode.insertBefore(
-					area,
-					production.nextSibling
-				);
-			}
-
-			if ( document.readyState === 'loading' ) {
-				document.addEventListener( 'DOMContentLoaded', renderVariants );
-			} else {
-				renderVariants();
-			}
-		</script>
 	</body>
 </html>

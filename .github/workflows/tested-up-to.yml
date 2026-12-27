@@ -1,0 +1,61 @@
+name: Update "Tested up to" on WordPress.org
+# Changes only the "Tested up to:" line of readme.txt in SVN trunk and in the
+# stable tag, straight in SVN. No release, no version bump, and nothing else from
+# the git repo goes out (unlike readme-assets.yml, which publishes main's whole
+# readme.txt, including changelog lines for the next release). WordPress.org reads
+# the stable tag's readme, so the "not tested with your version" warning goes away
+# once its cache refreshes. Run by hand, via the shared skill tested-up-to:
+#
+#   gh workflow run tested-up-to.yml -R bonny/WordPress-Simple-History -f version=7.2
+on:
+    workflow_dispatch:
+        inputs:
+            version:
+                description: 'WordPress version tested with, major.minor (e.g. 7.2)'
+                required: true
+jobs:
+    tested:
+        name: Set Tested up to
+        runs-on: ubuntu-latest
+        env:
+            SLUG: simple-history
+            VERSION: ${{ inputs.version }}
+        steps:
+            - name: Install SVN (Subversion)
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install subversion
+
+            - name: Edit readme.txt in trunk and the stable tag
+              env:
+                  SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+                  SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+              run: |
+                  set -euo pipefail
+                  if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+                      echo "::error::version must be major.minor, like 7.2 (got '$VERSION')"
+                      exit 1
+                  fi
+                  svn checkout --depth empty "https://plugins.svn.wordpress.org/$SLUG" svn
+                  cd svn
+                  svn update --set-depth files trunk
+                  STABLE=$(grep -i -m1 '^Stable tag:' trunk/readme.txt | sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]+$//')
+                  echo "Stable tag: $STABLE"
+                  files=(trunk/readme.txt)
+                  if [ -n "$STABLE" ] && [ "$STABLE" != trunk ]; then
+                      svn update --parents --set-depth files "tags/$STABLE"
+                      files+=("tags/$STABLE/readme.txt")
+                  fi
+                  for f in "${files[@]}"; do
+                      grep -qi '^Tested up to:' "$f" || { echo "::error::no 'Tested up to:' line in $f"; exit 1; }
+                      sed -i -E "s/^(Tested up to:[[:space:]]*).*/\1$VERSION/I" "$f"
+                  done
+                  svn diff
+                  if [ -z "$(svn status -q)" ]; then
+                      echo "::notice::Already Tested up to $VERSION, nothing to commit"
+                      exit 0
+                  fi
+                  svn commit -m "Tested up to WordPress $VERSION" \
+                      --no-auth-cache --non-interactive \
+                      --username "$SVN_USERNAME" --password "$SVN_PASSWORD"
+                  echo "::notice::$SLUG: Tested up to $VERSION in ${files[*]}"

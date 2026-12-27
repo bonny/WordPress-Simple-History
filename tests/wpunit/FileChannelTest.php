@@ -83,18 +83,18 @@ class FileChannelTest extends \Codeception\TestCase\WPTestCase {
 		// Test daily rotation
 		$this->channel->set_setting( 'rotation_frequency', 'daily' );
 		$path = $this->invoke_method( $this->channel, 'get_log_file_path', [] );
-		$this->assertStringContainsString( 'events-' . current_time( 'Y-m-d' ) . '.log', $path );
+		$this->assertMatchesRegularExpression( '/^events-' . current_time( 'Y-m-d' ) . '-[0-9a-f]{16}\.log$/', basename( $path ) );
 
 		// Test weekly rotation
 		$this->channel->set_setting( 'rotation_frequency', 'weekly' );
 		$path = $this->invoke_method( $this->channel, 'get_log_file_path', [] );
 		// Just check that it contains the weekly pattern with W prefix
-		$this->assertMatchesRegularExpression( '/events-\d{4}-W\d{2}\.log/', basename( $path ) );
+		$this->assertMatchesRegularExpression( '/^events-\d{4}-W\d{2}-[0-9a-f]{16}\.log$/', basename( $path ) );
 
 		// Test monthly rotation
 		$this->channel->set_setting( 'rotation_frequency', 'monthly' );
 		$path = $this->invoke_method( $this->channel, 'get_log_file_path', [] );
-		$this->assertStringContainsString( 'events-' . current_time( 'Y-m' ) . '.log', $path );
+		$this->assertMatchesRegularExpression( '/^events-' . current_time( 'Y-m' ) . '-[0-9a-f]{16}\.log$/', basename( $path ) );
 	}
 
 	/**
@@ -243,6 +243,41 @@ class FileChannelTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Cleanup removes both old files without suffix and new files with suffix.
+	 */
+	public function test_file_cleanup_matches_old_and_new_names() {
+		$this->channel->set_setting( 'keep_files', 1 );
+		$this->channel->set_setting( 'rotation_frequency', 'daily' );
+
+		$log_dir = $this->invoke_method( $this->channel, 'get_log_directory_path', [] );
+		wp_mkdir_p( $log_dir );
+
+		$hash  = '0123456789abcdef';
+		$files = [
+			'events-2025-01-01.log',
+			'events-2025-01-02-' . $hash . '.log',
+			'events-2025-01-03-' . $hash . '.log',
+			// Monthly file must not be touched by daily cleanup.
+			'events-2025-01.log',
+		];
+
+		foreach ( $files as $name ) {
+			file_put_contents( trailingslashit( $log_dir ) . $name, "x\n" );
+		}
+
+		$this->invoke_method( $this->channel, 'cleanup_old_files', [] );
+
+		$this->assertFileDoesNotExist( trailingslashit( $log_dir ) . $files[0] );
+		$this->assertFileDoesNotExist( trailingslashit( $log_dir ) . $files[1] );
+		$this->assertFileExists( trailingslashit( $log_dir ) . $files[2] );
+		$this->assertFileExists( trailingslashit( $log_dir ) . $files[3] );
+
+		foreach ( glob( trailingslashit( $log_dir ) . '*' ) as $file ) {
+			@unlink( $file );
+		}
+	}
+
+	/**
 	 * Test directory security (.htaccess creation).
 	 */
 	public function test_directory_security() {
@@ -262,6 +297,173 @@ class FileChannelTest extends \Codeception\TestCase\WPTestCase {
 		// Verify .htaccess content
 		$htaccess_content = file_get_contents( $htaccess_file );
 		$this->assertStringContainsString( 'deny', strtolower( $htaccess_content ) );
+	}
+
+	/**
+	 * Missing security files are not added to an existing folder set with the
+	 * log_directory filter, which may be shared with other files.
+	 */
+	public function test_existing_custom_directory_gets_no_security_files() {
+		wp_mkdir_p( $this->test_log_dir );
+
+		$result = $this->invoke_method( $this->channel, 'ensure_directory_exists', [ $this->test_log_dir ] );
+
+		$this->assertTrue( $result );
+		$this->assertFileDoesNotExist( $this->test_log_dir . '/.htaccess' );
+		$this->assertFileDoesNotExist( $this->test_log_dir . '/index.php' );
+	}
+
+	/**
+	 * Missing security files are added to the plugin's own existing folder.
+	 */
+	public function test_existing_default_directory_gets_missing_security_files() {
+		$directory = untrailingslashit( $this->channel->get_log_directory_path() );
+		wp_mkdir_p( $directory );
+		@unlink( $directory . '/.htaccess' );
+		@unlink( $directory . '/index.php' );
+
+		$result = $this->invoke_method( $this->channel, 'ensure_directory_exists', [ $directory ] );
+
+		$this->assertTrue( $result );
+		$this->assertFileExists( $directory . '/.htaccess' );
+		$this->assertFileExists( $directory . '/index.php' );
+	}
+
+	/**
+	 * The filename suffix is random hex, stored, and the same on every call.
+	 */
+	public function test_filename_suffix_is_stored_and_stable() {
+		delete_option( 'simple_history_file_channel_filename_suffix' );
+
+		$suffix = $this->invoke_method( $this->channel, 'get_filename_suffix', [] );
+
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{16}$/', $suffix );
+		$this->assertSame( $suffix, get_option( 'simple_history_file_channel_filename_suffix' ) );
+		$this->assertSame( $suffix, $this->invoke_method( $this->channel, 'get_filename_suffix', [] ) );
+
+		delete_option( 'simple_history_file_channel_filename_suffix' );
+	}
+
+	/**
+	 * The filename_suffix filter can remove the suffix, but other values are ignored.
+	 */
+	public function test_filename_suffix_filter() {
+		$stored = $this->invoke_method( $this->channel, 'get_filename_suffix', [] );
+
+		add_filter( 'simple_history/file_channel/filename_suffix', '__return_empty_string' );
+		$this->assertSame( 'events-' . current_time( 'Y-m-d' ) . '.log', $this->invoke_method( $this->channel, 'get_log_filename', [ 'daily' ] ) );
+		remove_filter( 'simple_history/file_channel/filename_suffix', '__return_empty_string' );
+
+		$custom = function () {
+			return 'aaaaaaaaaaaaaaaa';
+		};
+		add_filter( 'simple_history/file_channel/filename_suffix', $custom );
+		$this->assertSame( 'aaaaaaaaaaaaaaaa', $this->invoke_method( $this->channel, 'get_filename_suffix', [] ) );
+		remove_filter( 'simple_history/file_channel/filename_suffix', $custom );
+
+		$invalid = function () {
+			return '../evil';
+		};
+		add_filter( 'simple_history/file_channel/filename_suffix', $invalid );
+		$this->assertSame( $stored, $this->invoke_method( $this->channel, 'get_filename_suffix', [] ) );
+		remove_filter( 'simple_history/file_channel/filename_suffix', $invalid );
+
+		delete_option( 'simple_history_file_channel_filename_suffix' );
+	}
+
+	/**
+	 * The log folder URL is built from the uploads folder, so it is found even
+	 * when uploads are outside ABSPATH, like WordPress in a /wp/ subfolder.
+	 */
+	public function test_log_directory_url_when_uploads_are_outside_abspath() {
+		$fake_uploads = function ( $uploads ) {
+			$uploads['basedir'] = '/srv/public_html/wp-content/uploads';
+			$uploads['baseurl'] = 'https://example.org/wp-content/uploads';
+
+			return $uploads;
+		};
+
+		add_filter( 'upload_dir', $fake_uploads );
+		$url  = $this->invoke_method( $this->channel, 'get_log_directory_url', [] );
+		$rule = $this->invoke_method( $this->channel, 'get_nginx_deny_rule', [] );
+		remove_filter( 'upload_dir', $fake_uploads );
+
+		$token = get_option( 'simple_history_file_channel_folder_token' );
+
+		$this->assertSame( 'https://example.org/wp-content/uploads/simple-history-logs-' . $token . '/', $url );
+		$this->assertSame( 'location ^~ /wp-content/uploads/simple-history-logs-' . $token . '/ { deny all; }', $rule );
+	}
+
+	/**
+	 * A folder outside every served folder has no URL and no Nginx rule.
+	 */
+	public function test_log_directory_url_outside_web_root() {
+		$outside = function () {
+			return '/var/log/simple-history';
+		};
+
+		add_filter( 'simple_history/file_channel/log_directory', $outside );
+		$url  = $this->invoke_method( $this->channel, 'get_log_directory_url', [] );
+		$rule = $this->invoke_method( $this->channel, 'get_nginx_deny_rule', [] );
+		remove_filter( 'simple_history/file_channel/log_directory', $outside );
+
+		$this->assertFalse( $url );
+		$this->assertFalse( $rule );
+	}
+
+	/**
+	 * The access check only says "blocked" when the server refuses the file,
+	 * and only "public" when it returns the test file's content.
+	 *
+	 * @dataProvider access_check_responses
+	 *
+	 * @param int    $code     HTTP status code.
+	 * @param bool   $marker   Whether the body contains the test file text.
+	 * @param string $expected Expected status.
+	 */
+	public function test_access_check_status( $code, $marker, $expected ) {
+		wp_mkdir_p( $this->channel->get_log_directory_path() );
+		delete_transient( $this->invoke_method( $this->channel, 'get_access_check_transient_key', [] ) );
+
+		$test_content = ( new \ReflectionClass( File_Channel::class ) )->getConstant( 'ACCESS_TEST_CONTENT' );
+		$body         = $marker ? $test_content : '<html>Some other page</html>';
+
+		$fake_response = function () use ( $code, $body ) {
+			return [
+				'headers'  => [],
+				'body'     => $body,
+				'response' => [
+					'code'    => $code,
+					'message' => '',
+				],
+				'cookies'  => [],
+			];
+		};
+
+		add_filter( 'pre_http_request', $fake_response );
+		$status = $this->invoke_method( $this->channel, 'get_access_check_status', [] );
+		remove_filter( 'pre_http_request', $fake_response );
+
+		delete_transient( $this->invoke_method( $this->channel, 'get_access_check_transient_key', [] ) );
+
+		$this->assertSame( $expected, $status );
+	}
+
+	/**
+	 * Responses for test_access_check_status.
+	 *
+	 * @return array
+	 */
+	public function access_check_responses() {
+		return [
+			'200 with test text'    => [ 200, true, 'public' ],
+			'200 without test text' => [ 200, false, 'unknown' ],
+			'401'                   => [ 401, false, 'blocked' ],
+			'403'                   => [ 403, false, 'blocked' ],
+			'301 redirect'          => [ 301, false, 'unknown' ],
+			'404'                   => [ 404, false, 'unknown' ],
+			'500'                   => [ 500, false, 'unknown' ],
+		];
 	}
 
 	/**

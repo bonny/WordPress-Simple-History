@@ -24,10 +24,9 @@
 		$card.on( 'click', '.sh-EmailPromoCard-dismiss', function ( e ) {
 			e.preventDefault();
 
-			// Fade out the card first for better UX
-			$card.fadeOut( 300, function () {
-				dismissPromo();
-			} );
+			// Remove at once: no animations in the plugin's admin UI.
+			$card.remove();
+			dismissPromo();
 		} );
 
 		/**
