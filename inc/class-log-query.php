@@ -174,6 +174,18 @@ class Log_Query {
 	private $last_db_error = '';
 
 	/**
+	 * Leave out context values longer than this many bytes. 0 loads them all.
+	 *
+	 * Set from the `context_value_max_length` argument of query(). Post events
+	 * can hold the full old and new post content, hundreds of KB each on
+	 * page-builder sites, and a caller that only shows the message, the user
+	 * and the IP addresses does not need those (issue 435).
+	 *
+	 * @var int
+	 */
+	private $context_value_max_length = 0;
+
+	/**
 	 * Turn the last database error into a WP_Error without the error text.
 	 *
 	 * @param mixed $data Optional. Error data.
@@ -287,6 +299,8 @@ class Log_Query {
 	 */
 	public function query( $args = [] ) {
 		$args = wp_parse_args( $args );
+
+		$this->context_value_max_length = max( 0, (int) ( $args['context_value_max_length'] ?? 0 ) );
 
 		// Check for surrounding events query (special mode that bypasses normal filtering).
 		if ( isset( $args['surrounding_event_id'] ) ) {
@@ -1615,49 +1629,49 @@ class Log_Query {
 			[
 				// overview | occasions | single.
 				// When type is occasions then logRowID, occasionsID, occasionsCount, occasionsCountMaxReturn are required.
-				'type'               => 'overview',
+				'type'                     => 'overview',
 
 				// Number of posts to show per page. 0 to show all.
-				'posts_per_page'     => 10,
+				'posts_per_page'           => 10,
 
 				// Page to show. 1 = first page.
-				'paged'              => 1,
+				'paged'                    => 1,
 
 				// Array. Only get posts that are in array.
-				'post__in'           => [],
+				'post__in'                 => [],
 
 				// If max_id_first_page is set then only get rows
 				// that have id equal or lower than this, to make.
-				'max_id_first_page'  => null,
+				'max_id_first_page'        => null,
 
 				// if since_id is set the rows returned will only be rows with an ID greater than (i.e. more recent than) since_id.
-				'since_id'           => null,
+				'since_id'                 => null,
 
 				// if since_date is set, used together with since_id to accurately detect new events with date ordering.
 				// Only returns events with date > since_date OR (date = since_date AND id > since_id).
-				'since_date'         => null,
+				'since_date'               => null,
 				/**
 				 * From date, as unix timestamp integer or as a format compatible with strtotime, for example 'Y-m-d H:i:s'.
 				 *
 				 * @var int|string
 				 */
-				'date_from'          => null,
+				'date_from'                => null,
 
 				/**
 				* To date, as unix timestamp integer or as a format compatible with strtotime, for example 'Y-m-d H:i:s'.
 				*
 				* @var int|string
 				*/
-				'date_to'            => null,
+				'date_to'                  => null,
 
 				// months in format "Y-m"
 				// array or comma separated.
-				'months'             => null,
+				'months'                   => null,
 
 				// dates in format
 				// "month:2015-06" for june 2015
 				// "lastdays:7" for the last 7 days.
-				'dates'              => null,
+				'dates'                    => null,
 
 				/**
 				 * Text to search for.
@@ -1666,84 +1680,88 @@ class Log_Query {
 				 *
 				 * @var string
 				 */
-				'search'             => null,
+				'search'                   => null,
 
 				// log levels to include. comma separated or as array. defaults to all.
-				'loglevels'          => null,
+				'loglevels'                => null,
 
 				// loggers to include. comma separated. defaults to all the user can read.
-				'loggers'            => null,
+				'loggers'                  => null,
 
-				'messages'           => null,
+				'messages'                 => null,
 
 				// userID as number.
-				'user'               => null,
+				'user'                     => null,
 
 				// User ids, comma separated or array.
-				'users'              => null,
+				'users'                    => null,
 
 				// Role slugs, comma separated or array.
-				'user_roles'         => null,
+				'user_roles'               => null,
 
 				// Initiator to filter by.
-				'initiator'          => null,
+				'initiator'                => null,
 
 				// IP address to filter by. Supports partial matching for anonymized IPs.
-				'ip_address'         => null,
+				'ip_address'               => null,
 
 				// Should sticky events be included in the result set.
-				'include_sticky'     => false,
+				'include_sticky'           => false,
 
 				// Only return sticky events.
-				'only_sticky'        => false,
+				'only_sticky'              => false,
 
 				// Context filters as key-value pairs.
-				'context_filters'    => null,
+				'context_filters'          => null,
 
 				// Metadata search: plain text search across all context values.
-				'metadata_search'    => null,
+				'metadata_search'          => null,
 
 				// When true, only return events that have an AI agent attribution
 				// (any value of the `_initiator_ai_agent` context key).
-				'ai_only'            => false,
+				'ai_only'                  => false,
 
 				// Return ungrouped events without occasions grouping.
-				'ungrouped'          => false,
+				'ungrouped'                => false,
 
 				// Skip the count query for total rows. Useful for feeds
 				// and other consumers that don't need pagination metadata.
-				'skip_count_query'   => false,
+				'skip_count_query'         => false,
+
+				// Leave out context values longer than this many bytes, for callers
+				// that only need short values like titles, user and IP. 0 loads all.
+				'context_value_max_length' => 0,
 
 				// Exclusion filters - hide events matching these criteria.
 				// Text to exclude from search.
-				'exclude_search'     => null,
+				'exclude_search'           => null,
 
 				// Log levels to exclude, comma separated or array.
-				'exclude_loglevels'  => null,
+				'exclude_loglevels'        => null,
 
 				// Loggers to exclude, comma separated or array.
-				'exclude_loggers'    => null,
+				'exclude_loggers'          => null,
 
 				// Messages to exclude, comma separated or array in format "LoggerSlug:Message".
-				'exclude_messages'   => null,
+				'exclude_messages'         => null,
 
 				// Single user ID to exclude.
-				'exclude_user'       => null,
+				'exclude_user'             => null,
 
 				// User IDs to exclude, comma separated or array.
-				'exclude_users'      => null,
+				'exclude_users'            => null,
 
 				// Role slugs to exclude, comma separated or array.
-				'exclude_user_roles' => null,
+				'exclude_user_roles'       => null,
 
 				// Initiator(s) to exclude.
-				'exclude_initiator'  => null,
+				'exclude_initiator'        => null,
 
 				// Column to sort by. See the query() docblock for accepted values.
-				'orderby'            => 'date',
+				'orderby'                  => 'date',
 
 				// Sort direction, ASC or DESC.
-				'order'              => 'DESC',
+				'order'                    => 'DESC',
 
 			// Can also contain:
 			// logRowID
@@ -2131,9 +2149,13 @@ class Log_Query {
 
 		$sql_context_query = sprintf(
 			'SELECT history_id, `key`, value FROM %2$s WHERE history_id IN (%1$s)',
-			join( ',', $post_ids ),
+			join( ',', array_map( 'intval', $post_ids ) ),
 			$table_contexts
 		);
+
+		if ( $this->context_value_max_length > 0 ) {
+			$sql_context_query .= sprintf( ' AND LENGTH(value) <= %d', $this->context_value_max_length );
+		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 		$context_results = $wpdb->get_results( $sql_context_query );
