@@ -2,7 +2,7 @@
 
 Contributors: eskapism, wpsimplehistory
 Donate link: https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_donate_link
-Tags: history, audit log, event log, user tracking, activity
+Tags: activity log, audit log, event log, user tracking, activity
 Tested up to: 7.2
 Stable tag: 5.39.1
 License: GPLv2 or later
@@ -127,6 +127,14 @@ Useful for site owners, agencies with client sites, and teams who want regular u
 -   **AI agents**: AI agents and scripts, such as Claude Code, can read the log through the REST API and the RSS feed
 -   **Stealth Mode**: Hide Simple History from the admin with code, and [Premium](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_stealth_mode) adds a settings screen for it. Useful on client sites
 
+### Privacy
+
+Simple History sends no log data to outside services, and Premium's log forwarding sends events only where you tell it to. The plugin itself contacts WordPress.org to check core files, ipinfo.io only when an administrator clicks an IP address, and GitHub only when an administrator opens the details of a plugin installed from GitHub. Paid add-ons check simple-history.com for updates. User pictures follow your WordPress avatar setting.
+
+### Accessibility
+
+I work to make Simple History's screens meet WCAG 2.2 AA. If something doesn't work with a keyboard or a screen reader, please tell me in the [support forum](https://wordpress.org/support/plugin/simple-history/).
+
 ### Add-ons
 
 #### [Simple History Premium](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_premium)
@@ -153,16 +161,11 @@ If you like this plugin, please consider [sponsoring the development of the free
 
 ### Is the plugin free?
 
-Yes. Simple History has been free since 2010 and will stay free. The Premium add-on adds more features and supports development. [View premium features](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=addons&utm_content=readme_addons_overview).
+Yes. Simple History has been free since 2010 and will stay free. The free plugin logs everything listed above. Premium adds alerts, more log forwarding destinations, your own retention period and filtered exports, and buying it supports development. [View premium features](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=addons&utm_content=readme_addons_overview).
 
 ### How do I view the log?
 
-You can see the log in several places:
-
--   The **dashboard** widget with activity stats summary
--   A **dedicated log page** in the WordPress admin area
--   The **admin bar** quick view dropdown on any admin page
--   The **WordPress command palette**: type "Simple History" to jump to the log for the current post
+On the log page in the WordPress admin, in the Dashboard widget, in the admin bar, and from the command palette. The weekly email, the RSS feed, WP-CLI and the REST API show it too. See "Where you can see the log" above.
 
 ### Can I change where the History menu appears in WordPress admin?
 
@@ -190,6 +193,14 @@ Yes. When the official WordPress AI plugin is active, Simple History logs when A
 
 API keys and AI prompts or responses are never logged. They stay in the AI plugin's own settings.
 
+### Does it work on multisite?
+
+Yes. Each site in the network has its own log. In the toolbar's My Sites menu, every site where Simple History is active gets a "View History" link.
+
+### Does it log WooCommerce?
+
+Products are logged like other posts. For orders, refunds, stock, coupons and WooCommerce settings, use the [WooCommerce Logger](https://simple-history.com/add-ons/woocommerce/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=addons&utm_content=readme_faq_woocommerce) add-on.
+
 ### Will this plugin slow down my website?
 
 No. Most logging happens in the WordPress admin, when a logged-in user does something.
@@ -211,9 +222,13 @@ For details, see the [hooks documentation](https://simple-history.com/docs/hooks
 
 ### How long is the history kept?
 
-By default, logs are stored for **30 days**. Sites that installed Simple History before version 5.25.0 keep **60 days**.
+By default, logs are stored for **30 days**. Sites that installed Simple History before version 5.25.0 keep **60 days**. Developers can change this with the `simple_history/db_purge_days_interval` filter.
 
 Upgrade to [Simple History Premium](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_premium) to change this from a settings screen.
+
+### What happens when I delete the plugin?
+
+Deleting Simple History from the Plugins screen removes its database tables, settings and scheduled tasks, so the whole log is gone. On multisite this happens on every site. Export the log first if you want to keep it.
 
 ### Can I track changes made by specific users?
 
