@@ -3760,4 +3760,25 @@ class Helpers {
 	public static function is_windows() {
 		return strtoupper( substr( PHP_OS, 0, 3 ) ) === 'WIN';
 	}
+
+	/**
+	 * Turn a message key from a logger's search labels into the "LoggerSlug:key"
+	 * form the events query filters on.
+	 *
+	 * A label may list an event that belongs to another logger, written with
+	 * that logger's prefix already (the user logger's "Failed user logins" label
+	 * includes the Simple History logger's not-recorded summary). Such values
+	 * are kept as they are.
+	 *
+	 * @param string $message_key Message key, optionally already prefixed.
+	 * @param string $logger_slug Slug of the logger whose labels are being read.
+	 * @return string
+	 */
+	public static function prefix_message_key_with_logger( $message_key, $logger_slug ) {
+		if ( strpos( $message_key, ':' ) !== false ) {
+			return $message_key;
+		}
+
+		return $logger_slug . ':' . $message_key;
+	}
 }

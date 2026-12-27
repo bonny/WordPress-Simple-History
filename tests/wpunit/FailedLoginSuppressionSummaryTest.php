@@ -98,6 +98,33 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 		$this->assertNotEmpty( $context['failed_login_last_date'] );
 	}
 
+	public function test_a_burst_record_written_back_after_the_burst_ended_is_ignored() {
+		$this->run_burst( self::THRESHOLD + 3 );
+
+		// An attempt that read the record before the burst ended writes it back
+		// after the delete. Its start is older than the end of the burst.
+		$stale               = get_option( 'sh_core_failed_login_burst' );
+		$stale['first_date'] = gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS );
+
+		$this->end_burst();
+		update_option( 'sh_core_failed_login_burst', $stale, false );
+		$this->writes = [];
+
+		// The next event must not summarise the leftover record.
+		$this->end_burst();
+		$this->assertNull( $this->get_summary_write(), 'A leftover record is never summarised' );
+
+		// The next real burst starts its own record.
+		update_option( 'sh_core_failed_login_burst', $stale, false );
+		$this->run_burst( self::THRESHOLD + 2 );
+		$this->end_burst();
+
+		[ , $context ] = $this->get_summary_write();
+
+		$this->assertSame( 2, (int) $context['failed_login_not_recorded_count'], 'Counts come from the new burst only' );
+		$this->assertNotSame( $stale['first_date'], $context['failed_login_first_not_recorded_date'], 'The start date comes from the new burst' );
+	}
+
 	public function test_summary_is_dated_at_the_last_suppressed_attempt() {
 		$this->run_burst( self::THRESHOLD + 2 );
 
@@ -510,5 +537,6 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 		delete_option( 'sh_core_failed_login_count' );
 		delete_option( 'sh_core_failed_login_total_suppressed' );
 		delete_option( 'sh_core_failed_login_burst' );
+		delete_option( 'sh_core_failed_login_burst_ended' );
 	}
 }

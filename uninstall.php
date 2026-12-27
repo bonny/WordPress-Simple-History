@@ -44,6 +44,7 @@ function simple_history_cleanup_site() {
 		'sh_core_failed_login_count',
 		'sh_core_failed_login_total_suppressed',
 		'sh_core_failed_login_burst',
+		'sh_core_failed_login_burst_ended',
 	);
 
 	foreach ( $arr_options as $one_option ) {

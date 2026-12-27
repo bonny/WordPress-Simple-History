@@ -48,6 +48,16 @@ class Failed_Login_Limit_Service extends Service {
 	private const OPTION_BURST = 'sh_core_failed_login_burst';
 
 	/**
+	 * Option name for when the last burst ended (UTC, Y-m-d H:i:s). A suppressed
+	 * attempt that read the burst record just before end_burst() deleted it can
+	 * write it back afterwards. A record that started before this time is such
+	 * a leftover: it is replaced, and never summarised.
+	 *
+	 * @var string
+	 */
+	private const OPTION_BURST_ENDED = 'sh_core_failed_login_burst_ended';
+
+	/**
 	 * @inheritdoc
 	 */
 	public function loaded() {
@@ -177,7 +187,7 @@ class Failed_Login_Limit_Service extends Service {
 		$now   = gmdate( 'Y-m-d H:i:s' );
 		$burst = get_option( self::OPTION_BURST, [] );
 
-		if ( ! is_array( $burst ) || empty( $burst['first_date'] ) ) {
+		if ( ! is_array( $burst ) || empty( $burst['first_date'] ) || self::is_stale_burst( $burst ) ) {
 			$burst = [
 				'first_date'         => $now,
 				'recorded_count'     => (int) $recorded_count,
@@ -191,6 +201,18 @@ class Failed_Login_Limit_Service extends Service {
 		$burst['request_context']    = array_map( [ self::class, 'to_valid_utf8' ], self::get_request_context( $context ) );
 
 		update_option( self::OPTION_BURST, $burst, false );
+	}
+
+	/**
+	 * Whether a burst record is left over from a burst that already ended.
+	 *
+	 * @param array $burst Burst record.
+	 * @return bool
+	 */
+	private static function is_stale_burst( $burst ) {
+		$ended = get_option( self::OPTION_BURST_ENDED, '' );
+
+		return is_string( $ended ) && $ended !== '' && (string) ( $burst['first_date'] ?? '' ) < $ended;
 	}
 
 	/**
@@ -216,13 +238,19 @@ class Failed_Login_Limit_Service extends Service {
 			return;
 		}
 
+		$stale = is_array( $burst ) && self::is_stale_burst( $burst );
+
+		// Saved before the record is deleted, so an attempt that writes the
+		// record back after the delete leaves one that is seen as stale.
+		update_option( self::OPTION_BURST_ENDED, gmdate( 'Y-m-d H:i:s' ), false );
+
 		// Two requests can end the same burst at once. Only the one that
 		// actually deletes the record writes the summary.
 		if ( ! delete_option( self::OPTION_BURST ) ) {
 			return;
 		}
 
-		if ( ! is_array( $burst ) || (int) ( $burst['not_recorded_count'] ?? 0 ) < 1 ) {
+		if ( $stale || ! is_array( $burst ) || (int) ( $burst['not_recorded_count'] ?? 0 ) < 1 ) {
 			return;
 		}
 

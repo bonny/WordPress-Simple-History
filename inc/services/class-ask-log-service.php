@@ -596,7 +596,7 @@ class Ask_Log_Service extends Service {
 
 			foreach ( $search['options'] ?? [] as $option_messages ) {
 				foreach ( (array) $option_messages as $message_key ) {
-					$all_messages[] = $logger_slug . ':' . $message_key;
+					$all_messages[] = Helpers::prefix_message_key_with_logger( (string) $message_key, $logger_slug );
 				}
 			}
 
@@ -614,7 +614,7 @@ class Ask_Log_Service extends Service {
 				$search_options = [];
 
 				foreach ( (array) $option_messages as $message_key ) {
-					$search_options[] = $logger_slug . ':' . $message_key;
+					$search_options[] = Helpers::prefix_message_key_with_logger( (string) $message_key, $logger_slug );
 				}
 
 				$options[] = [
