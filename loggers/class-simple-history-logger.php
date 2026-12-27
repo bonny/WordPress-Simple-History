@@ -7,7 +7,6 @@ use Simple_History\Event_Details\Event_Details_Item;
 use Simple_History\Helpers;
 use Simple_History\Simple_History;
 use Simple_History\Services\Channels_Settings_Page;
-use Simple_History\Services\Failed_Logins_Settings_Page_Teaser;
 use Simple_History\Services\Licences_Settings_Page;
 
 /**
@@ -740,7 +739,9 @@ class Simple_History_Logger extends Logger {
 	}
 
 	/**
-	 * Link the failed-logins summary event to the failed login settings.
+	 * Action links for the failed login summary: a support page on why sites
+	 * get so many failed logins, and, where the limit can be changed, the
+	 * settings for it.
 	 *
 	 * @param object $row Log row.
 	 * @return array<int,array<string,string>>
@@ -748,27 +749,28 @@ class Simple_History_Logger extends Logger {
 	public function get_action_links( $row ) {
 		$message_key = $row->context['_message_key'] ?? '';
 
-		if ( $message_key !== self::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED || ! current_user_can( 'manage_options' ) ) {
+		if ( $message_key !== self::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED ) {
 			return [];
 		}
 
-		// Premium replaces core's failed-logins settings sub-tab with its own
-		// top-level tab, so link to whichever this site has. Core's limiter
-		// only runs without premium, but premium can write this event too.
-		$url = Helpers::is_premium_add_on_active()
-			? Helpers::get_settings_page_tab_url( 'failed-login-attempts' )
-			: Helpers::get_settings_page_sub_tab_url( Failed_Logins_Settings_Page_Teaser::MENU_SLUG );
+		$links = [];
 
-		return [
-			[
-				'url'    => $url,
-				// On free sites the tab is a preview of Premium's settings.
-				'label'  => Helpers::is_premium_add_on_active()
-					? __( 'Configure failed login attempts', 'simple-history' )
-					: __( 'View failed login settings', 'simple-history' ),
+		// Only Premium can change the limit.
+		if ( Helpers::is_premium_add_on_active() && current_user_can( 'manage_options' ) ) {
+			$links[] = [
+				'url'    => Helpers::get_settings_page_tab_url( 'failed-login-attempts' ),
+				'label'  => __( 'Failed login settings', 'simple-history' ),
 				'action' => 'edit',
-			],
+			];
+		}
+
+		$links[] = [
+			'url'    => Helpers::get_tracking_url( 'https://simple-history.com/support/failed-login-attempts/', 'docs_failed_logins_summary' ),
+			'label'  => __( 'Why so many failed logins', 'simple-history' ),
+			'action' => 'view',
 		];
+
+		return $links;
 	}
 
 	/**

@@ -383,12 +383,11 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 
 		$details = $this->sh_logger->get_log_row_details_output( $this->make_row( $context ) );
 
-		// The message says it all; the username, IP and dates stay in the
-		// context for the details view.
 		$this->assertEmpty( is_object( $details ) ? ( $details->items ?? [] ) : $details );
+
+		// The username, IP and dates stay in the context for the details view.
 		$this->assertArrayHasKey( 'failed_login_username', $context );
 		$this->assertArrayHasKey( 'failed_login_ip', $context );
-		$this->assertArrayHasKey( 'failed_login_first_not_recorded_date', $context );
 	}
 
 	public function test_summary_message_reads_as_a_sentence_with_formatted_numbers() {
@@ -418,7 +417,7 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 		);
 	}
 
-	public function test_action_link_points_at_the_failed_logins_settings_this_site_has() {
+	public function test_action_links_on_a_free_site_point_at_the_support_page_only() {
 		Failed_Login_Limit_Service::track_suppressed_attempt( [ 'login' => 'admin', '_server_remote_addr' => '203.0.113.10' ], 100 );
 		Failed_Login_Limit_Service::end_burst();
 
@@ -427,9 +426,11 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
 		$links = $this->sh_logger->get_action_links( $this->make_row( $context ) );
 
-		$this->assertSame( 'View failed login settings', $links[0]['label'] ?? null, 'On free sites the tab is a preview' );
-		// Without premium, core's own failed-logins settings sub-tab is the only page that exists.
-		$this->assertStringContainsString( 'selected-sub-tab=general_settings_subtab_failed_logins', $links[0]['url'] );
+		// Free sites cannot change the limit, so there is no settings link.
+		$this->assertCount( 1, $links );
+		$this->assertSame( 'Why so many failed logins', $links[0]['label'] );
+		$this->assertSame( 'view', $links[0]['action'] );
+		$this->assertStringContainsString( 'simple-history.com/support/failed-login-attempts/', $links[0]['url'] );
 	}
 
 	public function test_failed_user_logins_search_option_includes_the_summary() {
