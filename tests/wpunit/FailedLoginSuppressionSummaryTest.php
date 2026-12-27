@@ -375,7 +375,7 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 		$this->assertFalse( get_option( 'sh_core_failed_login_burst' ) );
 	}
 
-	public function test_summary_renders_a_details_table() {
+	public function test_summary_has_no_details_rows() {
 		$this->run_burst( self::THRESHOLD + 5 );
 		$this->end_burst();
 
@@ -383,8 +383,12 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 
 		$details = $this->sh_logger->get_log_row_details_output( $this->make_row( $context ) );
 
-		$this->assertInstanceOf( \Simple_History\Event_Details\Event_Details_Group::class, $details );
-		$this->assertCount( 8, $details->items, 'Total, recorded, not recorded, first not recorded, last attempt, username, IP, forwarded IP (shown only when set)' );
+		// The message says it all; the username, IP and dates stay in the
+		// context for the details view.
+		$this->assertEmpty( is_object( $details ) ? ( $details->items ?? [] ) : $details );
+		$this->assertArrayHasKey( 'failed_login_username', $context );
+		$this->assertArrayHasKey( 'failed_login_ip', $context );
+		$this->assertArrayHasKey( 'failed_login_first_not_recorded_date', $context );
 	}
 
 	public function test_summary_message_reads_as_a_sentence_with_formatted_numbers() {
@@ -396,7 +400,7 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 		[ , $context ] = $this->get_summary_write();
 
 		$this->assertSame(
-			'Recorded 100 failed login attempts in a row, then stopped recording to keep the log small. At least 4,183 more attempts followed.',
+			'Stopped recording failed logins after 100 in a row. At least 4,183 more attempts followed.',
 			$this->sh_logger->get_log_row_plain_text_output( $this->make_row( $context ) )
 		);
 		$this->assertSame( '4183', (string) $context['failed_login_not_recorded_count'], 'Stored value stays a plain integer' );

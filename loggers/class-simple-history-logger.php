@@ -62,7 +62,7 @@ class Simple_History_Logger extends Logger {
 				'channel_auto_disabled'           => _x( 'Auto-disabled log forwarding channel "{channel_name}" after {failure_count} consecutive failures', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				'log_forwarding_settings_updated' => _x( 'Updated Log Forwarding settings', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				self::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED => _x(
-					'Recorded {failed_login_recorded_count} failed login attempts in a row, then stopped recording to keep the log small. At least {failed_login_not_recorded_count} more attempts followed.',
+					'Stopped recording failed logins after {failed_login_recorded_count} in a row. At least {failed_login_not_recorded_count} more attempts followed.',
 					'Logger: SimpleHistoryLogger',
 					'simple-history'
 				),
@@ -136,8 +136,8 @@ class Simple_History_Logger extends Logger {
 			// the other's count, so the number can come out a little low.
 			/* translators: Keep the placeholders: {failed_login_recorded_count} is how many attempts were logged, {failed_login_not_recorded_count} how many were not. */
 			return _nx(
-				'Recorded {failed_login_recorded_count} failed login attempts in a row, then stopped recording to keep the log small. At least {failed_login_not_recorded_count} more attempt followed.',
-				'Recorded {failed_login_recorded_count} failed login attempts in a row, then stopped recording to keep the log small. At least {failed_login_not_recorded_count} more attempts followed.',
+				'Stopped recording failed logins after {failed_login_recorded_count} in a row. At least {failed_login_not_recorded_count} more attempt followed.',
+				'Stopped recording failed logins after {failed_login_recorded_count} in a row. At least {failed_login_not_recorded_count} more attempts followed.',
 				(int) $context['failed_login_not_recorded_count'],
 				'Logger: SimpleHistoryLogger',
 				'simple-history'
@@ -780,10 +780,6 @@ class Simple_History_Logger extends Logger {
 	public function get_log_row_details_output( $row ) {
 		$message_key = $row->context_message_key ?? ( $row->context['_message_key'] ?? '' );
 
-		if ( $message_key === self::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED ) {
-			return $this->get_failed_logins_not_recorded_details( $row->context ?? [] );
-		}
-
 		if ( $message_key === 'purged_events' ) {
 			// Add a text with a link with information on how to modify retention.
 			if ( Helpers::is_premium_add_on_active() ) {
@@ -880,61 +876,6 @@ class Simple_History_Logger extends Logger {
 
 		$group->add_items( $items );
 		$group->set_title( __( 'Changed items', 'simple-history' ) );
-
-		return $group;
-	}
-
-	/**
-	 * Details table for the failed-logins-not-recorded summary, in the order a
-	 * worried admin reads them: how big, then when, then who was targeted.
-	 *
-	 * @param array $context Event context.
-	 * @return Event_Details_Group
-	 */
-	private function get_failed_logins_not_recorded_details( $context ) {
-		$group = new Event_Details_Group();
-
-		$counts = [
-			'failed_login_total_count'        => _x( 'Attempts in total', 'Logger: SimpleHistoryLogger', 'simple-history' ),
-			'failed_login_recorded_count'     => _x( 'Recorded', 'Logger: SimpleHistoryLogger', 'simple-history' ),
-			'failed_login_not_recorded_count' => _x( 'Not recorded', 'Logger: SimpleHistoryLogger', 'simple-history' ),
-		];
-
-		foreach ( $counts as $key => $label ) {
-			if ( ! isset( $context[ $key ] ) ) {
-				continue;
-			}
-
-			$group->add_item(
-				( new Event_Details_Item( null, $label ) )->set_new_value( number_format_i18n( (int) $context[ $key ] ) )
-			);
-		}
-
-		$dates = [
-			'failed_login_first_not_recorded_date' => _x( 'First attempt not recorded', 'Logger: SimpleHistoryLogger', 'simple-history' ),
-			'failed_login_last_date'               => _x( 'Last attempt', 'Logger: SimpleHistoryLogger', 'simple-history' ),
-		];
-
-		foreach ( $dates as $key => $label ) {
-			if ( empty( $context[ $key ] ) ) {
-				continue;
-			}
-
-			$group->add_item(
-				( new Event_Details_Item( null, $label ) )->set_new_value(
-					get_date_from_gmt( $context[ $key ], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) )
-				)
-			);
-		}
-
-		$group->add_items(
-			[
-				new Event_Details_Item( 'failed_login_username', _x( 'Last username tried', 'Logger: SimpleHistoryLogger', 'simple-history' ) ),
-				new Event_Details_Item( 'failed_login_ip', _x( 'Last IP address', 'Logger: SimpleHistoryLogger', 'simple-history' ) ),
-				// Sent by the client in a forwarding header, so it may be made up.
-				new Event_Details_Item( 'failed_login_forwarded_ip', _x( 'Forwarded IP address (not verified)', 'Logger: SimpleHistoryLogger', 'simple-history' ) ),
-			]
-		);
 
 		return $group;
 	}
