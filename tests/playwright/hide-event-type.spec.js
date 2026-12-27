@@ -46,6 +46,14 @@ test.describe( 'Hide event type from the current view', () => {
 	let originalExperimental;
 
 	test.beforeAll( async ( { requestUtils } ) => {
+		// These tests read the ordinary list, which is not shown when the
+		// user last used the table view.
+		await requestUtils.rest( {
+			method: 'POST',
+			path: 'simple-history/v1/events-view',
+			data: { view: 'detailed' },
+		} );
+
 		// Probe the dev-tools endpoint; skip loudly if it isn't available so the
 		// suite fails rather than silently passing in the wrong environment.
 		try {

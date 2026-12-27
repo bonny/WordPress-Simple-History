@@ -92,6 +92,31 @@ class Wpunit extends \Codeception\Module
 	}
 
 	/**
+	 * Drop temporary copies of the plugin's tables.
+	 *
+	 * WordPress' test case turns CREATE TABLE into CREATE TEMPORARY TABLE, so a
+	 * test that runs the table setup again leaves empty copies that hide the
+	 * real tables from every later test. MySQL can't use a temporary table twice
+	 * in one query either, so there those tests fail with "Can't reopen table".
+	 *
+	 * Not on SQLite, where the keyword can be ignored and the real tables dropped.
+	 *
+	 * @param \Codeception\TestInterface $test Test that has run.
+	 */
+	public function _after( \Codeception\TestInterface $test )
+	{
+		if ( ! class_exists( '\Simple_History\Simple_History' ) || \Simple_History\Log_Query::get_db_engine() !== 'mysql' ) {
+			return;
+		}
+
+		global $wpdb;
+
+		$simple_history = \Simple_History\Simple_History::get_instance();
+
+		$wpdb->query( "DROP TEMPORARY TABLE IF EXISTS {$simple_history->get_events_table_name()}, {$simple_history->get_contexts_table_name()}" );
+	}
+
+	/**
 	 * Leave wp-content/upgrade writable for the acceptance suite.
 	 *
 	 * WP_Upgrader creates that directory the first time a test installs a

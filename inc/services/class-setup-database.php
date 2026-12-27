@@ -50,13 +50,14 @@ class Setup_Database extends Service {
 	 *
 	 * This is called when a query or insert fails due to missing tables.
 	 * It resets the db_version to 0 and runs all setup steps to recreate tables.
+	 * Settings that the site already has are kept.
 	 *
 	 * This handles scenarios like:
 	 * - Site duplication where tables weren't copied
 	 * - MU plugin with orphaned db_version option
 	 * - Multisite network activation issues
 	 *
-	 * @return bool True if tables were recreated, false if already attempted.
+	 * @return bool True if tables were recreated, false if already attempted, if no table was missing or if it failed.
 	 */
 	public static function recreate_tables_if_missing() {
 		// Prevent infinite recursion - only try once per request.
@@ -68,6 +69,11 @@ class Setup_Database extends Service {
 
 		$already_attempted = true;
 
+		// The missing table can belong to another plugin that has added its own SQL to the query.
+		if ( self::tables_exist() ) {
+			return false;
+		}
+
 		// Reset db_version to 0 to trigger fresh table creation.
 		delete_option( 'simple_history_db_version' );
 
@@ -77,6 +83,11 @@ class Setup_Database extends Service {
 
 		if ( $setup_service instanceof self ) {
 			$setup_service->run_setup_steps();
+
+			// The database user may not be allowed to create tables.
+			if ( ! self::tables_exist() ) {
+				return false;
+			}
 
 			// Log recovery for debugging purposes.
 			if ( WP_DEBUG && WP_DEBUG_LOG ) {
@@ -88,6 +99,22 @@ class Setup_Database extends Service {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Check if both the events table and the contexts table exist.
+	 *
+	 * @phpstan-impure
+	 * @return bool
+	 */
+	private static function tables_exist() {
+		foreach ( Helpers::required_tables_exist() as $table ) {
+			if ( empty( $table['table_exists'] ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
@@ -157,6 +184,12 @@ class Setup_Database extends Service {
 		dbDelta( $sql );
 
 		$this->update_db_to_version( 1 );
+
+		// The site has been set up before and only gets its missing tables back,
+		// so it is not a fresh install.
+		if ( get_option( 'simple_history_install_date_gmt' ) !== false ) {
+			return;
+		}
 
 		// Flag auto-backfill to run on next admin page load.
 		// This populates the history with existing WordPress data (posts, pages, users)
@@ -392,7 +425,10 @@ class Setup_Database extends Service {
 		}
 
 		// Set default value for simple_history_show_in_admin_bar.
-		update_option( 'simple_history_show_in_admin_bar', 1, true );
+		// Keep the value if tables are being recreated.
+		if ( get_option( 'simple_history_show_in_admin_bar' ) === false ) {
+			update_option( 'simple_history_show_in_admin_bar', 1, true );
+		}
 
 		$this->update_db_to_version( 6 );
 	}
@@ -407,7 +443,10 @@ class Setup_Database extends Service {
 			return;
 		}
 
-		update_option( 'simple_history_install_date_gmt', gmdate( 'Y-m-d H:i:s' ), false );
+		// Keep the date if tables are being recreated.
+		if ( get_option( 'simple_history_install_date_gmt' ) === false ) {
+			update_option( 'simple_history_install_date_gmt', gmdate( 'Y-m-d H:i:s' ), false );
+		}
 
 		$this->update_db_to_version( 7 );
 	}
@@ -442,8 +481,12 @@ class Setup_Database extends Service {
 			return;
 		}
 
-		$retention_days = $this->is_fresh_install ? 30 : 60;
-		update_option( 'simple_history_retention_days', $retention_days, true );
+		// Keep the value if tables are being recreated. A lower value would
+		// make the next cleanup remove events that the site wants to keep.
+		if ( get_option( 'simple_history_retention_days' ) === false ) {
+			$retention_days = $this->is_fresh_install ? 30 : 60;
+			update_option( 'simple_history_retention_days', $retention_days, true );
+		}
 
 		$this->update_db_to_version( 9 );
 	}

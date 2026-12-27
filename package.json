@@ -1,6 +1,6 @@
 {
 	"name": "simple-history",
-	"version": "5.38.1-dev",
+	"version": "5.40.0-dev",
 	"description": "WordPress audit log and history plugin with nice GUI",
 	"author": "Pär Thernström",
 	"license": "GPL",
@@ -50,6 +50,7 @@
 		"test:php74-mysql55": "PHP_CLI_VERSION=74 DB_IMAGE=biarms/mysql:5.5 DB_DATA_DIR=./data/mysql-5.5 sh -c 'npm run test:wpunit && npm run test:functional && npm run test:acceptance'",
 		"test:mysql55": "DB_IMAGE=biarms/mysql:5.5 DB_DATA_DIR=./data/mysql-5.5 sh -c 'npm run test:wpunit && npm run test:functional && npm run test:acceptance'",
 		"test:mysql57": "DB_IMAGE=biarms/mysql:5.7 DB_DATA_DIR=./data/mysql-5.7 sh -c 'npm run test:wpunit && npm run test:functional && npm run test:acceptance'",
+		"test:mysql80": "DB_IMAGE=mysql:8.0 DB_DATA_DIR=./data/mysql-8.0 npm run test:wpunit",
 		"test:wpunit": "docker compose run --rm php-cli vendor/bin/codecept run wpunit",
 		"test:functional": "docker compose run --rm php-cli vendor/bin/codecept run functional",
 		"test:acceptance": "docker compose up -d --wait chrome && docker compose run --rm php-cli vendor/bin/codecept clean && docker compose run --rm php-cli vendor/bin/codecept run acceptance",

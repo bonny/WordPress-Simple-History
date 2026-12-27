@@ -175,6 +175,9 @@ class Log_Query {
 	 */
 	const METADATA_SEARCH_EXCLUDED_KEYS = [ '_annotation' ];
 
+	/** @var bool Whether another plugin changed the clauses in the last get_inner_where() call. */
+	private $is_inner_where_filtered = false;
+
 	/**
 	 * Get the exact context keys the current user may not search or filter on.
 	 *
@@ -215,6 +218,48 @@ class Log_Query {
 	}
 
 	/**
+	 * Error text of the last query that failed.
+	 *
+	 * Kept here and not in the WP_Error, because the REST API sends the data of
+	 * a WP_Error to the client.
+	 *
+	 * @var string
+	 */
+	private $last_db_error = '';
+
+	/**
+	 * Leave out context values longer than this many bytes. 0 loads them all.
+	 *
+	 * Set from the `context_value_max_length` argument of query(). Post events
+	 * can hold the full old and new post content, hundreds of KB each on
+	 * page-builder sites, and a caller that only shows the message, the user
+	 * and the IP addresses does not need those (issue 435).
+	 *
+	 * @var int
+	 */
+	private $context_value_max_length = 0;
+
+	/**
+	 * Turn the last database error into a WP_Error without the error text.
+	 *
+	 * @param mixed $data Optional. Error data.
+	 * @return \WP_Error
+	 */
+	private function get_db_error( $data = '' ) {
+		global $wpdb;
+
+		$this->last_db_error = $wpdb->last_error;
+
+		self::write_db_error_to_log( $this->last_db_error );
+
+		return new \WP_Error(
+			'simple_history_db_error',
+			__( 'Database query failed.', 'simple-history' ),
+			$data
+		);
+	}
+
+	/**
 	 * Send a database error to the error log rather than to the client.
 	 *
 	 * Every caller of this class that can fail is reachable over REST by
@@ -226,7 +271,7 @@ class Log_Query {
 	 * @since 5.34.0
 	 * @param string $error The database error.
 	 */
-	private static function log_db_error( $error ) {
+	private static function write_db_error_to_log( $error ) {
 		if ( ! defined( 'WP_DEBUG' ) || ! WP_DEBUG ) {
 			return;
 		}
@@ -309,51 +354,48 @@ class Log_Query {
 	public function query( $args = [] ) {
 		$args = wp_parse_args( $args );
 
+		$this->context_value_max_length = max( 0, (int) ( $args['context_value_max_length'] ?? 0 ) );
+
 		// Check for surrounding events query (special mode that bypasses normal filtering).
 		if ( isset( $args['surrounding_event_id'] ) ) {
 			return $this->query_surrounding_events( $args );
 		}
 
-		// Determine kind of query.
-		$type = $args['type'] ?? 'overview';
-		if ( $type === 'overview' || $type === 'single' ) {
-			$result = $this->query_overview( $args );
-		} elseif ( $type === 'occasions' ) {
-			$result = $this->query_occasions( $args );
-		} else {
-			throw new \InvalidArgumentException( 'Invalid query type' );
-		}
+		$this->last_db_error = '';
+
+		$result = $this->query_by_type( $args );
 
 		// Auto-recover from missing tables.
-		if ( is_wp_error( $result ) ) {
-			$db_error = $result->get_error_data( 'simple_history_db_error' )['db_error'] ?? '';
-
-			if ( Services\Setup_Database::is_table_missing_error( $db_error ) ) {
-				// Ask whoever owns the missing table to recreate it. Core's
-				// Setup_Database only knows the per-site tables — running it
-				// for a missing network table would reset this site's schema
-				// version and re-run its setup without creating anything the
-				// query needs, so the network path goes through the callback
-				// the provider registered, or gives up.
-				if ( $this->is_network_query() ) {
-					$recreate  = Simple_History::get_instance()->get_network_tables_recreate_callback();
-					$recreated = $recreate === null ? false : (bool) $recreate();
-				} else {
-					$recreated = Services\Setup_Database::recreate_tables_if_missing();
-				}
-
-				if ( $recreated ) {
-					// Retry the query after recreating tables.
-					if ( $type === 'overview' || $type === 'single' ) {
-						$result = $this->query_overview( $args );
-					} elseif ( $type === 'occasions' ) {
-						$result = $this->query_occasions( $args );
-					}
-				}
-			}
+		if (
+			is_wp_error( $result ) &&
+			Services\Setup_Database::is_table_missing_error( $this->last_db_error ) &&
+			$this->recreate_missing_tables()
+		) {
+			$result = $this->query_by_type( $args );
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Run the kind of query that the type argument asks for.
+	 *
+	 * @param array $args Query arguments.
+	 * @return array|\WP_Error Query results or WP_Error on database error.
+	 * @throws \InvalidArgumentException If invalid query type.
+	 */
+	private function query_by_type( $args ) {
+		$type = $args['type'] ?? 'overview';
+
+		if ( $type === 'overview' || $type === 'single' ) {
+			return $this->query_overview( $args );
+		}
+
+		if ( $type === 'occasions' ) {
+			return $this->query_occasions( $args );
+		}
+
+		throw new \InvalidArgumentException( 'Invalid query type' );
 	}
 
 	/**
@@ -410,8 +452,15 @@ class Log_Query {
 		}
 
 		if ( $db_engine === 'sqlite' ) {
-			// Call sqlite method.
-			return $this->query_overview_simple( $args );
+			// Occasions are not grouped on SQLite, but this is still the regular
+			// view of the log, so pinned events belong on top of it.
+			$result = $this->query_overview_simple( $args );
+
+			if ( ! is_wp_error( $result ) && ! empty( $args['include_sticky'] ) ) {
+				$result['log_rows'] = $this->prepend_sticky_events( $result['log_rows'] );
+			}
+
+			return $result;
 		}
 
 		throw new \ErrorException( 'Invalid DB engine' );
@@ -429,21 +478,11 @@ class Log_Query {
 	protected function query_overview_simple( $args ) {
 		$args = $this->prepare_args( $args );
 
-		// Create cache key based on args and current user. The events table
-		// is part of the key: a subclass reading the shared network tables
-		// must not collide with the per-site query that has the same args
-		// and the same current user.
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
-		$cache_key   = md5( __METHOD__ . serialize( $args ) . $this->get_events_table_name() ) . '_userid_' . get_current_user_id();
-		$cache_group = $this->get_cache_group();
+		$cache_key     = $this->get_cache_key( __METHOD__, $args );
+		$cached_result = $this->get_cached_result( $cache_key );
 
-		/** @var array|false Return value. */
-		$arr_return = wp_cache_get( $cache_key, $cache_group );
-
-		// Return cached value if it exists.
-		if ( $arr_return !== false ) {
-			$arr_return['cached_result'] = true;
-			return $arr_return;
+		if ( $cached_result !== null ) {
+			return $cached_result;
 		}
 
 		global $wpdb;
@@ -454,7 +493,7 @@ class Log_Query {
 		 *             This final statement gets all columns we finally need.
 		 */
 		$sql_statement_log_rows = '
-			SELECT
+			SELECT %5$s
 				simple_history_1.id,
 				simple_history_1.logger,
 				simple_history_1.level,
@@ -470,69 +509,46 @@ class Log_Query {
 			%3$s
 		';
 
-		$inner_where_array  = $this->get_inner_where( $args );
-		$inner_where_string = empty( $inner_where_array ) ? '' : "\nWHERE " . implode( "\nAND ", $inner_where_array );
+		$this->allow_big_joins();
 
-		/** @var int $limit_offset */
-		$limit_offset = ( $args['paged'] - 1 ) * $args['posts_per_page'];
+		$inner_where_string = $this->get_where_string( $this->get_inner_where( $args ) );
 
-		/** @var string Limit clause. */
-		$limit_clause = sprintf( 'LIMIT %1$d, %2$d', $limit_offset, $args['posts_per_page'] );
+		$limit_clause = sprintf(
+			'LIMIT %1$d, %2$d',
+			( $args['paged'] - 1 ) * $args['posts_per_page'],
+			$args['posts_per_page']
+		);
+
+		// A search reads the text of all context, which takes seconds on large
+		// logs. Get the total from the same query then, instead of searching
+		// again. Other queries are faster with a count query of their own.
+		$has_search        = ! empty( $args['search'] ) || ! empty( $args['metadata_search'] ) || ! empty( $args['exclude_search'] );
+		$count_in_same_sql = $has_search && ! $args['skip_count_query'] && $this->get_db_engine() === 'mysql';
 
 		$sql_query_log_rows = sprintf(
 			$sql_statement_log_rows,
 			$this->get_events_table_name(), // 1
 			$inner_where_string, // 2
 			$limit_clause, // 3
-			$this->get_order_by_clause( $args, 'simple_history_1' ) // 4
+			$this->get_order_by_clause( $args, 'simple_history_1' ), // 4
+			$count_in_same_sql ? 'SQL_CALC_FOUND_ROWS' : '' // 5
 		);
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
-		$result_log_rows = $wpdb->get_results( $sql_query_log_rows, OBJECT_K );
+		$total_found_rows = null;
+		$result_log_rows  = $this->get_log_rows( $sql_query_log_rows, $total_found_rows );
 
-		if ( ! empty( $wpdb->last_error ) ) {
-			// Not in the error data either: rest_convert_error_to_response()
-			// hands WP_Error data back to the client, so `db_error` here was
-			// the same disclosure as putting it in the message.
-			self::log_db_error( $wpdb->last_error );
-
-			return new \WP_Error(
-				'simple_history_db_error',
-				__( 'Database query failed.', 'simple-history' )
-			);
+		if ( is_wp_error( $result_log_rows ) ) {
+			return $result_log_rows;
 		}
 
-		// Append context to log rows.
-		$result_log_rows = $this->add_contexts_to_log_rows( $result_log_rows );
-
-		// Re-index array.
-		$result_log_rows = array_values( $result_log_rows );
-
-		$total_found_rows = null;
-		$pages_count      = null;
-		$log_rows_count   = count( $result_log_rows );
-		$page_rows_from   = ( $args['paged'] * $args['posts_per_page'] ) - $args['posts_per_page'] + 1;
-		$page_rows_to     = $page_rows_from + $log_rows_count - 1;
-
-		if ( ! $args['skip_count_query'] ) {
-			// Like $sql_statement_log_rows but all columns is replaced by a single COUNT(*).
-			$sql_statement_log_rows_count = '
-				SELECT count(*) as count
-				FROM %1$s AS simple_history_1
-				%2$s
-			';
-
-			$sql_query_log_rows_count = sprintf(
-				$sql_statement_log_rows_count,
-				$this->get_events_table_name(), // 1
-				$inner_where_string, // 2
+		if ( ! $args['skip_count_query'] && ! $count_in_same_sql ) {
+			$total_found_rows = $this->get_row_count(
+				sprintf(
+					'SELECT count(*) as count FROM %1$s AS simple_history_1 %2$s',
+					$this->get_events_table_name(), // 1
+					$inner_where_string // 2
+				)
 			);
-
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$total_found_rows = $wpdb->get_var( $sql_query_log_rows_count );
-
-			// Calc pages.
-			$pages_count = Ceil( $total_found_rows / $args['posts_per_page'] );
 		}
 
 		// Get maxId, minId, and maxDate.
@@ -574,24 +590,7 @@ class Log_Query {
 			}
 		}
 
-		// Create array to return.
-		// Add log rows to sub key 'log_rows' because meta info is also added.
-		$arr_return = [
-			'total_row_count' => $total_found_rows !== null ? (int) $total_found_rows : null,
-			'pages_count'     => $pages_count,
-			'page_current'    => $args['paged'],
-			'page_rows_from'  => $page_rows_from,
-			'page_rows_to'    => $page_rows_to,
-			'max_id'          => (int) $max_id,
-			'min_id'          => (int) $min_id,
-			'max_date'        => $max_date,
-			'log_rows_count'  => $log_rows_count,
-			'log_rows'        => $result_log_rows,
-		];
-
-		wp_cache_set( $cache_key, $arr_return, $cache_group );
-
-		return $arr_return;
+		return $this->build_overview_result( $args, $cache_key, $result_log_rows, $total_found_rows, $max_id, $min_id, $max_date );
 	}
 
 	/**
@@ -603,21 +602,11 @@ class Log_Query {
 		// Parse and prepare args.
 		$args = $this->prepare_args( $args );
 
-		// Create cache key based on args and current user. The events table
-		// is part of the key: a subclass reading the shared network tables
-		// must not collide with the per-site query that has the same args
-		// and the same current user.
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
-		$cache_key   = md5( __METHOD__ . serialize( $args ) . $this->get_events_table_name() ) . '_userid_' . get_current_user_id();
-		$cache_group = $this->get_cache_group();
+		$cache_key     = $this->get_cache_key( __METHOD__, $args );
+		$cached_result = $this->get_cached_result( $cache_key );
 
-		/** @var array|false Return value. */
-		$arr_return = wp_cache_get( $cache_key, $cache_group );
-
-		// Return cached value if it exists.
-		if ( $arr_return !== false ) {
-			$arr_return['cached_result'] = true;
-			return $arr_return;
+		if ( $cached_result !== null ) {
+			return $cached_result;
 		}
 
 		global $wpdb;
@@ -628,13 +617,15 @@ class Log_Query {
 		/**
 		 *  @var string SQL statement that will be used for inner join.
 		 *
+		 * The events are sorted in a subquery of their own, because the variables
+		 * count repeats in the order the rows are read. In a single query the
+		 * database can count first and sort afterwards.
+		 *
 		 * Template uses number argument to sprintf to insert values.
 		 * Arguments:
 		 * 1 = table name for events.
-		 * 2 = table name for contexts.
-		 * 2 = where clause.
-		 *
-		 * TODO: Add where for messages. Check that both logger and key are correct.
+		 * 2 = join with the message key, or an empty string.
+		 * 3 = where clause.
 		 */
 		$inner_sql_statement_template = '
 
@@ -644,28 +635,42 @@ class Log_Query {
 				#message,
 				IF(@a=occasionsID,@counter:=@counter+1,@counter:=1) AS repeatCount,
 				IF(@counter=1,@groupby:=@groupby+1,@groupby) AS repeated,
-				@a:=occasionsId,
-				contexts.value as context_message_key
-			FROM %1$s AS h2
+				@a:=occasionsID
+			FROM (
+				SELECT id, occasionsID
+				FROM %1$s AS h2
 
-			# Join column with message key so its searchable/filterable.
-			LEFT OUTER JOIN %2$s AS contexts ON (contexts.history_id = h2.id AND contexts.key = \'_message_key\')
+				%2$s
 
-			# Where statement.
-			%3$s
+				# Where statement.
+				%3$s
 
-			ORDER BY date DESC, id DESC
+				ORDER BY date DESC, id DESC
+
+				# All rows. Without a limit the database can ignore the order.
+				LIMIT 18446744073709551615
+			) AS ordered_events
 			## END INNER_SQL_QUERY_STATEMENT
 
 		';
 
-		$inner_where_array  = $this->get_inner_where( $args );
-		$inner_where_string = empty( $inner_where_array ) ? '' : "\nWHERE " . implode( "\nAND ", $inner_where_array );
+		$inner_where_string = $this->get_where_string( $this->get_inner_where( $args ) );
+		$message_key_join   = '';
+
+		// The join reads context for every event in the log, which takes seconds
+		// on large logs. No clause here needs it, but clauses that other plugins
+		// add with simple_history/log_query_inner_where_array can use its columns.
+		if ( $this->is_inner_where_filtered ) {
+			$message_key_join = sprintf(
+				'LEFT OUTER JOIN %1$s AS contexts ON (contexts.history_id = h2.id AND contexts.key = \'_message_key\')',
+				$this->get_contexts_table_name()
+			);
+		}
 
 		$inner_sql_query_statement = sprintf(
 			$inner_sql_statement_template,
 			$this->get_events_table_name(), // 1
-			$this->get_contexts_table_name(), // 2
+			$message_key_join, // 2
 			$inner_where_string // 3
 		);
 
@@ -706,19 +711,13 @@ class Log_Query {
 			## END SQL_STATEMENT_MAX_IDS_AND_COUNT_TEMPLATE
 		';
 
-		/** @var string Outer where clause, including "where" if has values. */
-		$outer_where_string = '';
+		$outer_where_string = $this->get_where_string( $this->get_outer_where( $args ) );
 
-		$outer_where_array = $this->get_outer_where( $args );
-		if ( ! empty( $outer_where_array ) ) {
-			$outer_where_string = "\nWHERE " . implode( "\nAND ", $outer_where_array );
-		}
-
-		/** @var int $limit_offset */
-		$limit_offset = ( $args['paged'] - 1 ) * $args['posts_per_page'];
-
-		/** @var string Limit clause. */
-		$limit_clause = sprintf( 'LIMIT %1$d, %2$d', $limit_offset, $args['posts_per_page'] );
+		$limit_clause = sprintf(
+			'LIMIT %1$d, %2$d',
+			( $args['paged'] - 1 ) * $args['posts_per_page'],
+			$args['posts_per_page']
+		);
 
 		$max_ids_and_count_sql_statement = sprintf(
 			$sql_statement_max_ids_and_count_template,
@@ -767,26 +766,12 @@ class Log_Query {
 			$max_ids_and_count_sql_statement // 2
 		);
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
-		$result_log_rows = $wpdb->get_results( $sql_query_log_rows, OBJECT_K );
+		$found_rows      = null;
+		$result_log_rows = $this->get_log_rows( $sql_query_log_rows, $found_rows, true );
 
-		if ( ! empty( $wpdb->last_error ) ) {
-			// Not in the error data either: rest_convert_error_to_response()
-			// hands WP_Error data back to the client, so `db_error` here was
-			// the same disclosure as putting it in the message.
-			self::log_db_error( $wpdb->last_error );
-
-			return new \WP_Error(
-				'simple_history_db_error',
-				__( 'Database query failed.', 'simple-history' )
-			);
+		if ( is_wp_error( $result_log_rows ) ) {
+			return $result_log_rows;
 		}
-
-		// Append context to log rows.
-		$result_log_rows = $this->add_contexts_to_log_rows( $result_log_rows );
-
-		// Re-index array.
-		$result_log_rows = array_values( $result_log_rows );
 
 		// Get max id, min id, and max date.
 		// Max id is the id of the first row in the result (i.e. the latest entry).
@@ -802,10 +787,6 @@ class Log_Query {
 		}
 
 		$total_found_rows = null;
-		$pages_count      = null;
-		$log_rows_count   = count( $result_log_rows );
-		$page_rows_from   = ( $args['paged'] * $args['posts_per_page'] ) - $args['posts_per_page'] + 1;
-		$page_rows_to     = $page_rows_from + $log_rows_count - 1;
 
 		if ( ! $args['skip_count_query'] ) {
 			// Like $sql_statement_log_rows but all columns is replaced by a single COUNT(*).
@@ -841,64 +822,220 @@ class Log_Query {
 				$max_ids_and_count_without_limit_sql_statement // 2
 			);
 
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$total_found_rows = $wpdb->get_var( $sql_query_log_rows_count );
-
-			// Calc pages.
-			$pages_count = Ceil( $total_found_rows / $args['posts_per_page'] );
+			$total_found_rows = $this->get_row_count( $sql_query_log_rows_count );
 		}
 
-		// Prepend sticky events to the result.
-		// Sticky events are added first in the result set and does not
-		// count towards the total found rows or modify pagination, etc.
-		if ( $args['include_sticky'] ) {
-			$sticky_events = $this->get_sticky_events();
+		return $this->build_overview_result( $args, $cache_key, $result_log_rows, $total_found_rows, $max_id, $min_id, $max_date, (bool) $args['include_sticky'] );
+	}
 
-			if ( ! empty( $sticky_events ) ) {
-				$query_sticky_events = $this->query(
-					[
-						'post__in'  => $sticky_events,
-						'ungrouped' => true,
-					]
-				);
+	/**
+	 * Recreate the tables this query reads, after a "table doesn't exist" error.
+	 *
+	 * Core's Setup_Database only knows the per-site tables. Running it for a
+	 * missing network table would reset this site's schema version and re-run
+	 * its setup without creating anything the query needs, so a network query
+	 * asks the callback that the network tables' provider registered, or gives up.
+	 *
+	 * @return bool True if the tables were recreated.
+	 */
+	private function recreate_missing_tables() {
+		if ( $this->is_network_query() ) {
+			$recreate = Simple_History::get_instance()->get_network_tables_recreate_callback();
 
-				$sticky_log_rows = $query_sticky_events['log_rows'];
+			return $recreate === null ? false : (bool) $recreate();
+		}
 
-				// Append sticky_appended=true to each event,
-				// so we on client side can differentiate between sticky events and other events.
-				$sticky_log_rows = array_map(
-					function ( $log_row ) {
-						$log_row->sticky_appended = true;
+		return Services\Setup_Database::recreate_tables_if_missing();
+	}
 
-						return $log_row;
-					},
-					$sticky_log_rows
-				);
+	/**
+	 * Get the cache key for a query, based on its args and the current user.
+	 *
+	 * @param string $method Method that runs the query.
+	 * @param array  $args   Prepared query arguments.
+	 * @return string
+	 */
+	private function get_cache_key( $method, $args ) {
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+		return md5( $method . serialize( $args ) . $this->get_events_table_name() ) . '_userid_' . get_current_user_id();
+	}
 
-				// Prepend sticky events to the result, at the top.
-				$result_log_rows = array_merge( $sticky_log_rows, $result_log_rows );
+	/**
+	 * Get a cached query result.
+	 *
+	 * @param string $cache_key Key from get_cache_key().
+	 * @return array|null Result with `cached_result` set to true, or null if not cached.
+	 */
+	private function get_cached_result( $cache_key ) {
+		$result = wp_cache_get( $cache_key, $this->get_cache_group() );
+
+		if ( $result === false ) {
+			return null;
+		}
+
+		$result['cached_result'] = true;
+
+		return $result;
+	}
+
+	/**
+	 * Join where clauses with AND.
+	 *
+	 * @param array<string> $clauses Where clauses.
+	 * @return string Where statement including WHERE, or an empty string if there are no clauses.
+	 */
+	private function get_where_string( $clauses ) {
+		return empty( $clauses ) ? '' : "\nWHERE " . implode( "\nAND ", $clauses );
+	}
+
+	/**
+	 * Lift the limit some hosts have on how many rows a query may join.
+	 *
+	 * Filters on context join the contexts table, and on a large log the
+	 * database would refuse to run them.
+	 */
+	private function allow_big_joins() {
+		global $wpdb;
+
+		if ( $this->get_db_engine() !== 'mysql' ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query( 'SET SQL_BIG_SELECTS=1' );
+	}
+
+	/**
+	 * Run an overview query and add context to the rows it returns.
+	 *
+	 * @param string   $sql        SQL query.
+	 * @param int|null $found_rows Set to the number of rows without the limit, if the query has SQL_CALC_FOUND_ROWS.
+	 * @param bool     $require_contexts Return an error if the context can not be read, instead of rows without context.
+	 * @return array<object>|\WP_Error Log rows or WP_Error on database error.
+	 */
+	private function get_log_rows( $sql, &$found_rows = null, $require_contexts = false ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+		$log_rows = $wpdb->get_results( $sql, OBJECT_K );
+
+		if ( ! empty( $wpdb->last_error ) ) {
+			return $this->get_db_error();
+		}
+
+		// Must be the next query, before the one that gets the context.
+		if ( preg_match( '/^\s*SELECT SQL_CALC_FOUND_ROWS\s/', $sql ) ) {
+			$found_rows = $this->get_row_count( 'SELECT FOUND_ROWS()' );
+		}
+
+		$log_rows = $this->add_contexts_to_log_rows( $log_rows );
+
+		// The context has a table of its own, that can be missing too.
+		if ( ! empty( $wpdb->last_error ) ) {
+			$db_error = $this->get_db_error();
+
+			// With a new and empty table, rows without context are correct.
+			$recreated = Services\Setup_Database::is_table_missing_error( $this->last_db_error ) &&
+				$this->recreate_missing_tables();
+
+			if ( $require_contexts && ! $recreated ) {
+				return $db_error;
 			}
 		}
 
-		// Create array to return.
-		// Add log rows to sub key 'log_rows' because meta info is also added.
-		$arr_return = [
-			'total_row_count' => $total_found_rows !== null ? (int) $total_found_rows : null,
-			'pages_count'     => $pages_count,
+		// Remove id from keys, because they are cumbersome when working with JSON.
+		return array_values( $log_rows );
+	}
+
+	/**
+	 * Run a query that counts rows.
+	 *
+	 * @param string $sql SQL query.
+	 * @return int
+	 */
+	private function get_row_count( $sql ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var( $sql );
+	}
+
+	/**
+	 * Build the array that the overview queries return, and cache it.
+	 *
+	 * @param array       $args            Prepared query arguments.
+	 * @param string      $cache_key       Key to cache the result with.
+	 * @param array       $log_rows        Log rows on this page.
+	 * @param int|null    $total_row_count Rows on all pages, or null if they were not counted.
+	 * @param int|null    $max_id          Highest id on this page.
+	 * @param int|null    $min_id          Lowest id on this page.
+	 * @param string|null $max_date        Latest date on this page.
+	 * @param bool        $include_sticky  Put pinned events first.
+	 * @return array
+	 */
+	private function build_overview_result( $args, $cache_key, $log_rows, $total_row_count, $max_id, $min_id, $max_date, $include_sticky = false ) {
+		$log_rows_count = count( $log_rows );
+		$page_rows_from = ( $args['paged'] - 1 ) * $args['posts_per_page'] + 1;
+
+		$result = [
+			'total_row_count' => $total_row_count,
+			'pages_count'     => $total_row_count === null ? null : ceil( $total_row_count / $args['posts_per_page'] ),
 			'page_current'    => $args['paged'],
 			'page_rows_from'  => $page_rows_from,
-			'page_rows_to'    => $page_rows_to,
+			'page_rows_to'    => $page_rows_from + $log_rows_count - 1,
 			'max_id'          => (int) $max_id,
 			'min_id'          => (int) $min_id,
 			'max_date'        => $max_date,
 			'log_rows_count'  => $log_rows_count,
-			// Remove id from keys, because they are cumbersome when working with JSON.
-			'log_rows'        => $result_log_rows,
+			'log_rows'        => $include_sticky ? $this->prepend_sticky_events( $log_rows ) : $log_rows,
 		];
 
-		wp_cache_set( $cache_key, $arr_return, $cache_group );
+		wp_cache_set( $cache_key, $result, $this->get_cache_group() );
 
-		return $arr_return;
+		return $result;
+	}
+
+	/**
+	 * Put pinned (sticky) events before other events.
+	 *
+	 * They do not count towards the total number of rows and do not change
+	 * the paging.
+	 *
+	 * @param array $log_rows Log rows.
+	 * @return array Log rows with pinned events first.
+	 */
+	private function prepend_sticky_events( $log_rows ) {
+		$sticky_event_ids = $this->get_sticky_events();
+
+		if ( empty( $sticky_event_ids ) ) {
+			return $log_rows;
+		}
+
+		$sticky_result = $this->query(
+			[
+				'post__in'  => $sticky_event_ids,
+				'ungrouped' => true,
+			]
+		);
+
+		if ( is_wp_error( $sticky_result ) ) {
+			return $log_rows;
+		}
+
+		$sticky_log_rows = array_map(
+			static function ( $log_row ) {
+				// Clone, because the cached result of the query has the same object.
+				$log_row = clone $log_row;
+
+				// Lets the client tell pinned events from the regular ones.
+				$log_row->sticky_appended = true;
+
+				return $log_row;
+			},
+			$sticky_result['log_rows']
+		);
+
+		return array_merge( $sticky_log_rows, $log_rows );
 	}
 
 	/**
@@ -915,23 +1052,7 @@ class Log_Query {
 	 * @return array|\WP_Error Log rows or WP_Error on database error.
 	 */
 	protected function query_occasions( $args ) {
-		// Create cache key based on args and current user. The events table
-		// is part of the key: a subclass reading the shared network tables
-		// must not collide with the per-site query that has the same args
-		// and the same current user.
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
-		$cache_key   = 'SimpleHistoryLogQuery_' . md5( serialize( $args ) . $this->get_events_table_name() ) . '_userid_' . get_current_user_id();
-		$cache_group = $this->get_cache_group();
-
-		/** @var array Return value. */
-		$arr_return = wp_cache_get( $cache_key, $cache_group );
-
-		// Return cached value if it exists.
-		if ( $arr_return !== false ) {
-			$arr_return['cached_result'] = true;
-			return $arr_return;
-		}
-
+		$simple_history      = Simple_History::get_instance();
 		$events_table_name   = $this->get_events_table_name();
 		$contexts_table_name = $this->get_contexts_table_name();
 
@@ -981,7 +1102,7 @@ class Log_Query {
 				c1.value AS context_message_key,
 				1 as subsequentOccasions
 			FROM %3$s AS h
-			LEFT OUTER JOIN %4$s AS c1 ON (c1.history_id = h.id AND c1.key = "_message_key")
+			LEFT OUTER JOIN %4$s AS c1 ON (c1.history_id = h.id AND c1.key = \'_message_key\')
 			%1$s
 			
 			ORDER BY date DESC, id DESC
@@ -997,7 +1118,7 @@ class Log_Query {
 		// Occasion IDs are predictable, so without this a user could read events
 		// from loggers they have no access to by guessing an occasion ID.
 		if ( empty( $args['ignore_logger_capabilities'] ) ) {
-			$sql_loggers_user_can_view = Simple_History::get_instance()->get_loggers_that_user_can_read( get_current_user_id(), 'sql' );
+			$sql_loggers_user_can_view = $simple_history->get_loggers_that_user_can_read( get_current_user_id(), 'sql' );
 			$outer_where[]             = "h.logger IN {$sql_loggers_user_can_view}";
 		}
 
@@ -1342,13 +1463,11 @@ class Log_Query {
 
 		global $wpdb;
 
-		// Through the overridable getter, so a network query aggregates the network table.
 		$table_name = $this->get_events_table_name();
 
-		$inner_where_array  = $this->get_inner_where( $args );
-		$inner_where_string = empty( $inner_where_array )
-			? ''
-			: "\nWHERE " . implode( "\nAND ", $inner_where_array );
+		$this->allow_big_joins();
+
+		$inner_where_string = $this->get_where_string( $this->get_inner_where( $args ) );
 
 		$select_parts   = [ $bucket_expression . ' AS bucket' ];
 		$group_by_parts = [ 'bucket' ];
@@ -1407,13 +1526,7 @@ class Log_Query {
 			// and MySQL error strings carry table prefixes, column names and
 			// fragments of the statement. The reader can do nothing with the
 			// detail anyway; whoever can fix it reads the error log.
-			self::log_db_error( $wpdb->last_error );
-
-			return new \WP_Error(
-				'simple_history_db_error',
-				__( 'Database query failed.', 'simple-history' ),
-				[ 'status' => 500 ]
-			);
+			return $this->get_db_error( [ 'status' => 500 ] );
 		}
 
 		$rows = (array) $rows;
@@ -1585,49 +1698,49 @@ class Log_Query {
 			[
 				// overview | occasions | single.
 				// When type is occasions then logRowID, occasionsID, occasionsCount, occasionsCountMaxReturn are required.
-				'type'               => 'overview',
+				'type'                     => 'overview',
 
 				// Number of posts to show per page. 0 to show all.
-				'posts_per_page'     => 10,
+				'posts_per_page'           => 10,
 
 				// Page to show. 1 = first page.
-				'paged'              => 1,
+				'paged'                    => 1,
 
 				// Array. Only get posts that are in array.
-				'post__in'           => [],
+				'post__in'                 => [],
 
 				// If max_id_first_page is set then only get rows
 				// that have id equal or lower than this, to make.
-				'max_id_first_page'  => null,
+				'max_id_first_page'        => null,
 
 				// if since_id is set the rows returned will only be rows with an ID greater than (i.e. more recent than) since_id.
-				'since_id'           => null,
+				'since_id'                 => null,
 
 				// if since_date is set, used together with since_id to accurately detect new events with date ordering.
 				// Only returns events with date > since_date OR (date = since_date AND id > since_id).
-				'since_date'         => null,
+				'since_date'               => null,
 				/**
 				 * From date, as unix timestamp integer or as a format compatible with strtotime, for example 'Y-m-d H:i:s'.
 				 *
 				 * @var int|string
 				 */
-				'date_from'          => null,
+				'date_from'                => null,
 
 				/**
 				* To date, as unix timestamp integer or as a format compatible with strtotime, for example 'Y-m-d H:i:s'.
 				*
 				* @var int|string
 				*/
-				'date_to'            => null,
+				'date_to'                  => null,
 
 				// months in format "Y-m"
 				// array or comma separated.
-				'months'             => null,
+				'months'                   => null,
 
 				// dates in format
 				// "month:2015-06" for june 2015
 				// "lastdays:7" for the last 7 days.
-				'dates'              => null,
+				'dates'                    => null,
 
 				/**
 				 * Text to search for.
@@ -1636,84 +1749,88 @@ class Log_Query {
 				 *
 				 * @var string
 				 */
-				'search'             => null,
+				'search'                   => null,
 
 				// log levels to include. comma separated or as array. defaults to all.
-				'loglevels'          => null,
+				'loglevels'                => null,
 
 				// loggers to include. comma separated. defaults to all the user can read.
-				'loggers'            => null,
+				'loggers'                  => null,
 
-				'messages'           => null,
+				'messages'                 => null,
 
 				// userID as number.
-				'user'               => null,
+				'user'                     => null,
 
 				// User ids, comma separated or array.
-				'users'              => null,
+				'users'                    => null,
 
 				// Role slugs, comma separated or array.
-				'user_roles'         => null,
+				'user_roles'               => null,
 
 				// Initiator to filter by.
-				'initiator'          => null,
+				'initiator'                => null,
 
 				// IP address to filter by. Supports partial matching for anonymized IPs.
-				'ip_address'         => null,
+				'ip_address'               => null,
 
 				// Should sticky events be included in the result set.
-				'include_sticky'     => false,
+				'include_sticky'           => false,
 
 				// Only return sticky events.
-				'only_sticky'        => false,
+				'only_sticky'              => false,
 
 				// Context filters as key-value pairs.
-				'context_filters'    => null,
+				'context_filters'          => null,
 
 				// Metadata search: plain text search across all context values.
-				'metadata_search'    => null,
+				'metadata_search'          => null,
 
 				// When true, only return events that have an AI agent attribution
 				// (any value of the `_initiator_ai_agent` context key).
-				'ai_only'            => false,
+				'ai_only'                  => false,
 
 				// Return ungrouped events without occasions grouping.
-				'ungrouped'          => false,
+				'ungrouped'                => false,
 
 				// Skip the count query for total rows. Useful for feeds
 				// and other consumers that don't need pagination metadata.
-				'skip_count_query'   => false,
+				'skip_count_query'         => false,
+
+				// Leave out context values longer than this many bytes, for callers
+				// that only need short values like titles, user and IP. 0 loads all.
+				'context_value_max_length' => 0,
 
 				// Exclusion filters - hide events matching these criteria.
 				// Text to exclude from search.
-				'exclude_search'     => null,
+				'exclude_search'           => null,
 
 				// Log levels to exclude, comma separated or array.
-				'exclude_loglevels'  => null,
+				'exclude_loglevels'        => null,
 
 				// Loggers to exclude, comma separated or array.
-				'exclude_loggers'    => null,
+				'exclude_loggers'          => null,
 
 				// Messages to exclude, comma separated or array in format "LoggerSlug:Message".
-				'exclude_messages'   => null,
+				'exclude_messages'         => null,
 
 				// Single user ID to exclude.
-				'exclude_user'       => null,
+				'exclude_user'             => null,
 
 				// User IDs to exclude, comma separated or array.
-				'exclude_users'      => null,
+				'exclude_users'            => null,
 
 				// Role slugs to exclude, comma separated or array.
-				'exclude_user_roles' => null,
+				'exclude_user_roles'       => null,
 
 				// Initiator(s) to exclude.
-				'exclude_initiator'  => null,
+				'exclude_initiator'        => null,
 
 				// Column to sort by. See the query() docblock for accepted values.
-				'orderby'            => 'date',
+				'orderby'                  => 'date',
 
 				// Sort direction, ASC or DESC.
-				'order'              => 'DESC',
+				'order'                    => 'DESC',
 
 			// Can also contain:
 			// logRowID
@@ -1723,46 +1840,15 @@ class Log_Query {
 			]
 		);
 
-		// Type must be string and any of "overview", "occasions", "single".
-		if ( ! is_string( $args['type'] ) && ! in_array( $args['type'], [ 'overview', 'occasions', 'single' ], true ) ) {
+		// Type must be string. query() checks that it is one of the valid types.
+		if ( ! is_string( $args['type'] ) ) {
 			throw new \InvalidArgumentException( 'Invalid type' );
 		}
 
-		// If occasionsCountMaxReturn is set then it must be an integer.
-		if ( isset( $args['occasionsCountMaxReturn'] ) && ! is_numeric( $args['occasionsCountMaxReturn'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid occasionsCountMaxReturn' );
-		}
-
-		if ( isset( $args['occasionsCountMaxReturn'] ) ) {
-			$args['occasionsCountMaxReturn'] = (int) $args['occasionsCountMaxReturn'];
-		}
-
-		// If occasionsCount is set then it must be an integer.
-		if ( isset( $args['occasionsCount'] ) && ! is_numeric( $args['occasionsCount'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid occasionsCount' );
-		}
-
-		if ( isset( $args['occasionsCount'] ) ) {
-			$args['occasionsCount'] = (int) $args['occasionsCount'];
-		}
-
-		// If posts_per_page is set then it must be a positive integer.
-		if ( isset( $args['posts_per_page'] ) && ( ! is_numeric( $args['posts_per_page'] ) || $args['posts_per_page'] < 1 ) ) {
-			throw new \InvalidArgumentException( 'Invalid posts_per_page' );
-		}
-
-		if ( isset( $args['posts_per_page'] ) ) {
-			$args['posts_per_page'] = (int) $args['posts_per_page'];
-		}
-
-		// paged must be must be a positive integer.
-		if ( isset( $args['paged'] ) && ( ! is_numeric( $args['paged'] ) || $args['paged'] < 1 ) ) {
-			throw new \InvalidArgumentException( 'Invalid paged' );
-		}
-
-		if ( isset( $args['paged'] ) ) {
-			$args['paged'] = (int) $args['paged'];
-		}
+		$args = $this->prepare_int_arg( $args, 'occasionsCountMaxReturn' );
+		$args = $this->prepare_int_arg( $args, 'occasionsCount' );
+		$args = $this->prepare_int_arg( $args, 'posts_per_page', 1 );
+		$args = $this->prepare_int_arg( $args, 'paged', 1 );
 
 		// Normalise orderby to a known column. An unknown value falls back to
 		// the default rather than throwing, the same way an out-of-range
@@ -1795,23 +1881,8 @@ class Log_Query {
 			$args['post__in'] = array_filter( $args['post__in'] );
 		}
 
-		// "max_id_first_page" must be integer.
-		if ( isset( $args['max_id_first_page'] ) && ! is_numeric( $args['max_id_first_page'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid max_id_first_page' );
-		}
-
-		if ( isset( $args['max_id_first_page'] ) ) {
-			$args['max_id_first_page'] = (int) $args['max_id_first_page'];
-		}
-
-		// "since_id" must be integer.
-		if ( isset( $args['since_id'] ) && ! is_numeric( $args['since_id'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid since_id' );
-		}
-
-		if ( isset( $args['since_id'] ) ) {
-			$args['since_id'] = (int) $args['since_id'];
-		}
+		$args = $this->prepare_int_arg( $args, 'max_id_first_page' );
+		$args = $this->prepare_int_arg( $args, 'since_id' );
 
 		// "since_date" must be valid date string in format Y-m-d H:i:s.
 		if ( isset( $args['since_date'] ) ) {
@@ -1854,264 +1925,192 @@ class Log_Query {
 			throw new \InvalidArgumentException( 'Invalid search' );
 		}
 
-		// "loglevels" must be comma separated string "info,debug"
-		// or array of log level strings.
-		if ( isset( $args['loglevels'] ) && ! is_string( $args['loglevels'] ) && ! is_array( $args['loglevels'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid loglevels' );
+		$args = $this->prepare_strings_arg( $args, 'loglevels' );
+		$args = $this->prepare_messages_arg( $args, 'messages' );
+
+		// Not trimmed and cleaned like the other lists. An empty string is a
+		// logger slug that matches nothing, not a missing filter.
+		$args = $this->prepare_list_arg( $args, 'loggers' );
+
+		$args = $this->prepare_int_arg( $args, 'user' );
+
+		// No users is no filter, like "user_roles". Values without a usable id
+		// among them become an empty array, which matches nothing.
+		if ( $args['users'] === [] || $args['users'] === '' ) {
+			$args['users'] = null;
 		}
 
-		if ( isset( $args['loglevels'] ) && is_string( $args['loglevels'] ) ) {
-			$args['loglevels'] = explode( ',', $args['loglevels'] );
-		}
-
-		// Make sure loglevels are trimmed, strings, and empty vals removed.
-		if ( isset( $args['loglevels'] ) ) {
-			$args['loglevels'] = array_map( 'trim', $args['loglevels'] );
-			$args['loglevels'] = array_map( 'strval', $args['loglevels'] );
-			$args['loglevels'] = array_filter( $args['loglevels'] );
-		}
-
-		// phpcs:ignore Squiz.PHP.CommentedOutCode.Found
-		// "messages" is string with comma separated loggers and messages,
-		// or array with comma separated loggers and messages.
-		// Array example:
-		// Array
-		// (
-		// [0] => SimpleCommentsLogger:anon_comment_added,SimpleCommentsLogger:user_comment_added,SimpleCommentsLogger:anon_trackback_added,SimpleCommentsLogger:user_trackback_added,SimpleCommentsLogger:anon_pingback_added,SimpleCommentsLogger:user_pingback_added,SimpleCommentsLogger:comment_edited,SimpleCommentsLogger:trackback_edited,SimpleCommentsLogger:pingback_edited,SimpleCommentsLogger:comment_status_approve,SimpleCommentsLogger:trackback_status_approve,SimpleCommentsLogger:pingback_status_approve,SimpleCommentsLogger:comment_status_hold,SimpleCommentsLogger:trackback_status_hold,SimpleCommentsLogger:pingback_status_hold,SimpleCommentsLogger:comment_status_spam,SimpleCommentsLogger:trackback_status_spam,SimpleCommentsLogger:pingback_status_spam,SimpleCommentsLogger:comment_status_trash,SimpleCommentsLogger:trackback_status_trash,SimpleCommentsLogger:pingback_status_trash,SimpleCommentsLogger:comment_untrashed,SimpleCommentsLogger:trackback_untrashed,SimpleCommentsLogger:pingback_untrashed,SimpleCommentsLogger:comment_deleted,SimpleCommentsLogger:trackback_deleted,SimpleCommentsLogger:pingback_deleted
-		// [1] => SimpleCommentsLogger:SimpleCommentsLogger:comment_status_spam,SimpleCommentsLogger:trackback_status_spam,SimpleCommentsLogger:pingback_status_spam
-		// )
-		if ( isset( $args['messages'] ) && ! is_string( $args['messages'] ) && ! is_array( $args['messages'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid messages' );
-		}
-
-		if ( isset( $args['messages'] ) && is_string( $args['messages'] ) ) {
-			$args['messages'] = explode( ',', $args['messages'] );
-		} elseif ( isset( $args['messages'] ) && is_array( $args['messages'] ) ) {
-			// Turn multi dimensional array into single array with strings.
-			$arr_messages = [];
-			foreach ( $args['messages'] as $one_arr_messages_row ) {
-				$arr_messages = array_merge( $arr_messages, explode( ',', $one_arr_messages_row ) );
-			}
-
-			$args['messages'] = $arr_messages;
-		}
-
-		// Make sure messages are trimmed, strings, and empty vals removed.
-		if ( isset( $args['messages'] ) ) {
-			$args['messages'] = array_map( 'trim', $args['messages'] );
-			$args['messages'] = array_map( 'strval', $args['messages'] );
-			$args['messages'] = array_filter( $args['messages'] );
-
-			$arr_loggers_and_messages = [];
-
-			// Transform to format where
-			// - key = logger slug.
-			// - value = array of logger messages..
-			foreach ( $args['messages'] as $one_row_logger_and_message ) {
-				$arr_one_logger_and_message = explode( ':', $one_row_logger_and_message );
-
-				// Skip malformed entries without colon (must have at least logger:message format).
-				if ( count( $arr_one_logger_and_message ) < 2 ) {
-					continue;
-				}
-
-				$logger_slug = $arr_one_logger_and_message[0];
-				$message_key = $arr_one_logger_and_message[1];
-
-				if ( ! isset( $arr_loggers_and_messages[ $logger_slug ] ) ) {
-					$arr_loggers_and_messages[ $logger_slug ] = array();
-				}
-
-				$arr_loggers_and_messages[ $logger_slug ][] = $message_key;
-			}
-
-			$args['messages'] = $arr_loggers_and_messages;
-		}
-
-		// "loggers", comma separated string or array with strings.
-		// Example format: "AvailableUpdatesLogger,SimpleuserLogger".
-		if ( isset( $args['loggers'] ) && ! is_string( $args['loggers'] ) && ! is_array( $args['loggers'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid loggers' );
-		}
-
-		if ( isset( $args['loggers'] ) && is_string( $args['loggers'] ) ) {
-			$args['loggers'] = explode( ',', $args['loggers'] );
-		}
-
-		// "user" must be integer.
-		if ( isset( $args['user'] ) && ! is_numeric( $args['user'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid user' );
-		}
-
-		if ( isset( $args['user'] ) ) {
-			$args['user'] = (int) $args['user'];
-		}
-
-		// "users" must be comma separated string or array with integers.
-		if ( isset( $args['users'] ) && ! is_string( $args['users'] ) && ! is_array( $args['users'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid users' );
-		}
-
-		if ( isset( $args['users'] ) && is_string( $args['users'] ) ) {
-			$args['users'] = explode( ',', $args['users'] );
-		}
-
-		// Make sure users are integers and remove empty vals.
-		if ( isset( $args['users'] ) ) {
-			$args['users'] = array_map( 'intval', $args['users'] );
-			$args['users'] = array_filter( $args['users'] );
-		}
-
+		$args = $this->prepare_ids_arg( $args, 'users' );
 		$args = $this->prepare_user_roles_arg( $args, 'user_roles' );
+		$args = $this->prepare_initiator_arg( $args, 'initiator' );
 
-		// "initiator" must be string or array of strings and contain valid initiator constants.
-		if ( isset( $args['initiator'] ) ) {
-			if ( is_string( $args['initiator'] ) ) {
-				// Single initiator - validate it's a valid constant.
-				if ( ! in_array( $args['initiator'], Log_Initiators::get_valid_initiators(), true ) ) {
-					throw new \InvalidArgumentException( 'Invalid initiator value' );
-				}
-			} elseif ( is_array( $args['initiator'] ) ) {
-				// Multiple initiators - validate each one and filter out empty values.
-				$args['initiator'] = array_filter( $args['initiator'] );
-				foreach ( $args['initiator'] as $initiator ) {
-					if ( ! is_string( $initiator ) || ! in_array( $initiator, Log_Initiators::get_valid_initiators(), true ) ) {
-						throw new \InvalidArgumentException( 'Invalid initiator value: ' . esc_html( $initiator ) );
-					}
-				}
-			} else {
-				throw new \InvalidArgumentException( 'Invalid initiator type' );
-			}
-		}
-
-		// Process exclusion filters using the same validation logic as inclusion filters.
-		// "exclude_search" must be string.
+		// Exclusion filters take the same values as the inclusion filters above.
 		if ( isset( $args['exclude_search'] ) && ! is_string( $args['exclude_search'] ) ) {
 			throw new \InvalidArgumentException( 'Invalid exclude_search' );
 		}
 
-		// "exclude_loglevels", comma separated string or array with strings.
-		if ( isset( $args['exclude_loglevels'] ) && ! is_string( $args['exclude_loglevels'] ) && ! is_array( $args['exclude_loglevels'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid exclude_loglevels' );
-		}
-
-		if ( isset( $args['exclude_loglevels'] ) && is_string( $args['exclude_loglevels'] ) ) {
-			$args['exclude_loglevels'] = explode( ',', $args['exclude_loglevels'] );
-		}
-
-		// Make sure exclude_loglevels are trimmed, strings, and empty vals removed.
-		if ( isset( $args['exclude_loglevels'] ) ) {
-			$args['exclude_loglevels'] = array_map( 'trim', $args['exclude_loglevels'] );
-			$args['exclude_loglevels'] = array_map( 'strval', $args['exclude_loglevels'] );
-			$args['exclude_loglevels'] = array_filter( $args['exclude_loglevels'] );
-		}
-
-		// "exclude_loggers", comma separated string or array with strings.
-		if ( isset( $args['exclude_loggers'] ) && ! is_string( $args['exclude_loggers'] ) && ! is_array( $args['exclude_loggers'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid exclude_loggers' );
-		}
-
-		if ( isset( $args['exclude_loggers'] ) && is_string( $args['exclude_loggers'] ) ) {
-			$args['exclude_loggers'] = explode( ',', $args['exclude_loggers'] );
-		}
-
-		// Make sure exclude_loggers are trimmed, strings, and empty vals removed.
-		if ( isset( $args['exclude_loggers'] ) ) {
-			$args['exclude_loggers'] = array_map( 'trim', $args['exclude_loggers'] );
-			$args['exclude_loggers'] = array_map( 'strval', $args['exclude_loggers'] );
-			$args['exclude_loggers'] = array_filter( $args['exclude_loggers'] );
-		}
-
-		// "exclude_messages" is string with comma separated loggers and messages, or array.
-		if ( isset( $args['exclude_messages'] ) && ! is_string( $args['exclude_messages'] ) && ! is_array( $args['exclude_messages'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid exclude_messages' );
-		}
-
-		if ( isset( $args['exclude_messages'] ) && is_string( $args['exclude_messages'] ) ) {
-			$args['exclude_messages'] = explode( ',', $args['exclude_messages'] );
-		} elseif ( isset( $args['exclude_messages'] ) && is_array( $args['exclude_messages'] ) ) {
-			// Turn multi dimensional array into single array with strings.
-			$arr_exclude_messages = [];
-			foreach ( $args['exclude_messages'] as $one_arr_messages_row ) {
-				$arr_exclude_messages = array_merge( $arr_exclude_messages, explode( ',', $one_arr_messages_row ) );
-			}
-
-			$args['exclude_messages'] = $arr_exclude_messages;
-		}
-
-		// Make sure exclude_messages are trimmed, strings, and empty vals removed.
-		// Transform to format where key = logger slug, value = array of logger messages.
-		if ( isset( $args['exclude_messages'] ) ) {
-			$args['exclude_messages'] = array_map( 'trim', $args['exclude_messages'] );
-			$args['exclude_messages'] = array_map( 'strval', $args['exclude_messages'] );
-			$args['exclude_messages'] = array_filter( $args['exclude_messages'] );
-
-			$arr_exclude_loggers_and_messages = [];
-
-			foreach ( $args['exclude_messages'] as $one_row_logger_and_message ) {
-				$arr_one_logger_and_message = explode( ':', $one_row_logger_and_message );
-
-				// Skip malformed entries without colon (must have at least logger:message format).
-				if ( count( $arr_one_logger_and_message ) < 2 ) {
-					continue;
-				}
-
-				$logger_slug = $arr_one_logger_and_message[0];
-				$message_key = $arr_one_logger_and_message[1];
-
-				if ( ! isset( $arr_exclude_loggers_and_messages[ $logger_slug ] ) ) {
-					$arr_exclude_loggers_and_messages[ $logger_slug ] = array();
-				}
-
-				$arr_exclude_loggers_and_messages[ $logger_slug ][] = $message_key;
-			}
-
-			$args['exclude_messages'] = $arr_exclude_loggers_and_messages;
-		}
-
-		// "exclude_user" must be integer.
-		if ( isset( $args['exclude_user'] ) && ! is_numeric( $args['exclude_user'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid exclude_user' );
-		}
-
-		if ( isset( $args['exclude_user'] ) ) {
-			$args['exclude_user'] = (int) $args['exclude_user'];
-		}
-
-		// "exclude_users" must be comma separated string or array with integers.
-		if ( isset( $args['exclude_users'] ) && ! is_string( $args['exclude_users'] ) && ! is_array( $args['exclude_users'] ) ) {
-			throw new \InvalidArgumentException( 'Invalid exclude_users' );
-		}
-
-		if ( isset( $args['exclude_users'] ) && is_string( $args['exclude_users'] ) ) {
-			$args['exclude_users'] = explode( ',', $args['exclude_users'] );
-		}
-
-		// Make sure exclude_users are integers and remove empty vals.
-		if ( isset( $args['exclude_users'] ) ) {
-			$args['exclude_users'] = array_map( 'intval', $args['exclude_users'] );
-			$args['exclude_users'] = array_filter( $args['exclude_users'] );
-		}
-
+		$args = $this->prepare_strings_arg( $args, 'exclude_loglevels' );
+		$args = $this->prepare_strings_arg( $args, 'exclude_loggers' );
+		$args = $this->prepare_messages_arg( $args, 'exclude_messages' );
+		$args = $this->prepare_int_arg( $args, 'exclude_user' );
+		$args = $this->prepare_ids_arg( $args, 'exclude_users' );
 		$args = $this->prepare_user_roles_arg( $args, 'exclude_user_roles' );
+		$args = $this->prepare_initiator_arg( $args, 'exclude_initiator' );
 
-		// "exclude_initiator" must be string or array of strings and contain valid initiator constants.
-		if ( isset( $args['exclude_initiator'] ) ) {
-			if ( is_string( $args['exclude_initiator'] ) ) {
-				// Single initiator - validate it's a valid constant.
-				if ( ! in_array( $args['exclude_initiator'], Log_Initiators::get_valid_initiators(), true ) ) {
-					throw new \InvalidArgumentException( 'Invalid exclude_initiator value' );
-				}
-			} elseif ( is_array( $args['exclude_initiator'] ) ) {
-				// Multiple initiators - validate each one and filter out empty values.
-				$args['exclude_initiator'] = array_filter( $args['exclude_initiator'] );
-				foreach ( $args['exclude_initiator'] as $initiator ) {
-					if ( ! is_string( $initiator ) || ! in_array( $initiator, Log_Initiators::get_valid_initiators(), true ) ) {
-						throw new \InvalidArgumentException( 'Invalid exclude_initiator value: ' . esc_html( $initiator ) );
-					}
-				}
-			} else {
-				throw new \InvalidArgumentException( 'Invalid exclude_initiator type' );
+		return $args;
+	}
+
+	/**
+	 * Convert a numeric argument to an integer.
+	 *
+	 * @param array    $args Query arguments.
+	 * @param string   $key  Argument key.
+	 * @param int|null $min  Lowest valid value, or null for no limit.
+	 * @return array Query arguments.
+	 * @throws \InvalidArgumentException If the value is not numeric or too low.
+	 */
+	private function prepare_int_arg( $args, $key, $min = null ) {
+		if ( ! isset( $args[ $key ] ) ) {
+			return $args;
+		}
+
+		if ( ! is_numeric( $args[ $key ] ) || ( $min !== null && $args[ $key ] < $min ) ) {
+			throw new \InvalidArgumentException( 'Invalid ' . esc_html( $key ) );
+		}
+
+		$args[ $key ] = (int) $args[ $key ];
+
+		return $args;
+	}
+
+	/**
+	 * Convert a list argument to an array.
+	 *
+	 * @param array  $args Query arguments.
+	 * @param string $key  Argument key. The value is an array or a comma separated string.
+	 * @return array Query arguments.
+	 * @throws \InvalidArgumentException If the value is neither a string nor an array.
+	 */
+	private function prepare_list_arg( $args, $key ) {
+		if ( ! isset( $args[ $key ] ) ) {
+			return $args;
+		}
+
+		if ( ! is_string( $args[ $key ] ) && ! is_array( $args[ $key ] ) ) {
+			throw new \InvalidArgumentException( 'Invalid ' . esc_html( $key ) );
+		}
+
+		if ( is_string( $args[ $key ] ) ) {
+			$args[ $key ] = explode( ',', $args[ $key ] );
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Convert a list argument to an array of trimmed strings, without empty values.
+	 *
+	 * @param array  $args Query arguments.
+	 * @param string $key  Argument key. The value is an array or a comma separated string.
+	 * @return array Query arguments.
+	 */
+	private function prepare_strings_arg( $args, $key ) {
+		$args = $this->prepare_list_arg( $args, $key );
+
+		if ( isset( $args[ $key ] ) ) {
+			$args[ $key ] = array_filter( array_map( 'trim', $args[ $key ] ) );
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Convert a list argument to an array of ids, without empty values.
+	 *
+	 * @param array  $args Query arguments.
+	 * @param string $key  Argument key. The value is an array or a comma separated string.
+	 * @return array Query arguments.
+	 */
+	private function prepare_ids_arg( $args, $key ) {
+		$args = $this->prepare_list_arg( $args, $key );
+
+		if ( isset( $args[ $key ] ) ) {
+			$args[ $key ] = array_filter( array_map( 'intval', $args[ $key ] ) );
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Convert a messages argument to message keys grouped by logger.
+	 *
+	 * The value is a comma separated string, or an array of such strings:
+	 * "SimpleCommentsLogger:comment_edited,SimpleCommentsLogger:comment_deleted"
+	 *
+	 * The result is an array with logger slugs as keys:
+	 * [ 'SimpleCommentsLogger' => [ 'comment_edited', 'comment_deleted' ] ]
+	 *
+	 * @param array  $args Query arguments.
+	 * @param string $key  Argument key.
+	 * @return array Query arguments.
+	 */
+	private function prepare_messages_arg( $args, $key ) {
+		// Each array item can hold several messages, so split them all.
+		if ( isset( $args[ $key ] ) && is_array( $args[ $key ] ) ) {
+			$args[ $key ] = array_merge(
+				[],
+				...array_map( static fn( $messages ) => explode( ',', $messages ), array_values( $args[ $key ] ) )
+			);
+		}
+
+		$args = $this->prepare_strings_arg( $args, $key );
+
+		if ( ! isset( $args[ $key ] ) ) {
+			return $args;
+		}
+
+		$messages_by_logger = [];
+
+		foreach ( $args[ $key ] as $logger_and_message ) {
+			$parts = explode( ':', $logger_and_message );
+
+			// Skip malformed entries without colon.
+			if ( count( $parts ) < 2 ) {
+				continue;
+			}
+
+			$messages_by_logger[ $parts[0] ][] = $parts[1];
+		}
+
+		$args[ $key ] = $messages_by_logger;
+
+		return $args;
+	}
+
+	/**
+	 * Validate an initiator argument.
+	 *
+	 * @param array  $args Query arguments.
+	 * @param string $key  Argument key. The value is an initiator or an array of initiators.
+	 * @return array Query arguments, with empty values removed from an array.
+	 * @throws \InvalidArgumentException If the value is not a valid initiator.
+	 */
+	private function prepare_initiator_arg( $args, $key ) {
+		if ( ! isset( $args[ $key ] ) ) {
+			return $args;
+		}
+
+		if ( ! is_string( $args[ $key ] ) && ! is_array( $args[ $key ] ) ) {
+			throw new \InvalidArgumentException( esc_html( "Invalid $key type" ) );
+		}
+
+		if ( is_array( $args[ $key ] ) ) {
+			$args[ $key ] = array_filter( $args[ $key ] );
+		}
+
+		foreach ( (array) $args[ $key ] as $initiator ) {
+			if ( ! in_array( $initiator, Log_Initiators::get_valid_initiators(), true ) ) {
+				throw new \InvalidArgumentException( esc_html( "Invalid $key value" ) );
 			}
 		}
 
@@ -2218,9 +2217,13 @@ class Log_Query {
 
 		$sql_context_query = sprintf(
 			'SELECT history_id, `key`, value FROM %2$s WHERE history_id IN (%1$s)',
-			join( ',', $post_ids ),
+			join( ',', array_map( 'intval', $post_ids ) ),
 			$table_contexts
 		);
+
+		if ( $this->context_value_max_length > 0 ) {
+			$sql_context_query .= sprintf( ' AND LENGTH(value) <= %d', $this->context_value_max_length );
+		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 		$context_results = $wpdb->get_results( $sql_context_query );
@@ -2540,18 +2543,137 @@ class Log_Query {
 			);
 		}
 
-		// Append date where clause.
-		// If date_from is set it is a timestamp.
-		if ( ! empty( $args['date_from'] ) ) {
-			$inner_where[] = sprintf( 'date >= \'%1$s\'', gmdate( 'Y-m-d H:i:s', $args['date_from'] ) );
+		// Expand first: the filter at the end gets the expanded args.
+		$args        = $this->expand_dates_arg( $args );
+		$inner_where = array_merge( $inner_where, $this->get_date_clauses( $args ) );
+
+		$search_condition = $this->get_search_condition( $args['search'] ?? null );
+
+		if ( $search_condition !== '' ) {
+			$inner_where[] = $search_condition;
 		}
 
-		// Date to.
-		// If date_to is set it is a timestamp.
-		if ( ! empty( $args['date_to'] ) ) {
-			$inner_where[] = sprintf( 'date <= \'%1$s\'', gmdate( 'Y-m-d H:i:s', $args['date_to'] ) );
+		if ( ! empty( $args['loglevels'] ) ) {
+			$inner_where[] = $this->get_in_clause( 'level', $args['loglevels'] );
 		}
 
+		// Example REST API call: /wp-json/simple-history/v1/events?per_page=10&page=1&loggers=SimpleCommentsLogger,SimpleCoreUpdatesLogger.
+		if ( ! empty( $args['loggers'] ) ) {
+			$inner_where[] = $this->get_in_clause( 'logger', $args['loggers'] );
+		}
+
+		if ( ! empty( $args['messages'] ) ) {
+			$inner_where[] = $this->get_messages_clause( $args['messages'] );
+		}
+
+		if ( isset( $args['user'] ) ) {
+			$inner_where[] = 'id IN ' . $this->get_user_events_subquery( [ $args['user'] ] );
+		}
+
+		if ( isset( $args['users'] ) ) {
+			// An empty array is a filter with nothing usable in it. See prepare_args().
+			$inner_where[] = $args['users'] === [] ? '1 = 0' : 'id IN ' . $this->get_user_events_subquery( $args['users'] );
+		}
+
+		if ( isset( $args['user_roles'] ) ) {
+			// An empty array is a filter with nothing usable in it. See prepare_user_roles_arg().
+			$inner_where[] = $args['user_roles'] === [] ? '1 = 0' : 'id IN ' . $this->get_user_roles_events_subquery( $args['user_roles'] );
+		}
+
+		// If only_sticky is true, only return sticky events.
+		if ( ! empty( $args['only_sticky'] ) ) {
+			$inner_where[] = sprintf(
+				'id IN ( SELECT history_id FROM %1$s AS c WHERE c.key = \'_sticky\' )',
+				$contexts_table_name
+			);
+		}
+
+		if ( ! empty( $args['initiator'] ) ) {
+			$inner_where[] = $this->get_in_clause( 'initiator', (array) $args['initiator'] );
+		}
+
+		if ( ! empty( $args['ip_address'] ) ) {
+			$inner_where[] = $this->get_ip_address_clause( $args['ip_address'] );
+		}
+
+		if ( ! empty( $args['context_filters'] ) && is_array( $args['context_filters'] ) ) {
+			$inner_where = array_merge( $inner_where, $this->get_context_filters_clauses( $args['context_filters'] ) );
+		}
+
+		// Show only events that carry an AI agent attribution.
+		if ( ! empty( $args['ai_only'] ) ) {
+			$inner_where[] = $wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.`key` = %s )",
+				\Simple_History\Services\AI_Initiator_Detector::CONTEXT_KEY_AGENT
+			);
+		}
+
+		if ( ! empty( $args['metadata_search'] ) ) {
+			$inner_where = array_merge( $inner_where, $this->get_metadata_search_clauses( $args['metadata_search'] ) );
+		}
+
+		// Exclusion filters - add NOT IN clauses to hide events matching these criteria.
+		// Exclusions are processed after inclusions so they can filter out included items.
+		// When both inclusion and exclusion filters are specified, the SQL AND logic ensures exclusion takes precedence.
+		$exclude_search_condition = $this->get_search_condition( $args['exclude_search'] ?? null );
+
+		if ( $exclude_search_condition !== '' ) {
+			$inner_where[] = 'NOT ' . $exclude_search_condition;
+		}
+
+		if ( ! empty( $args['exclude_loglevels'] ) ) {
+			$inner_where[] = $this->get_in_clause( 'level', $args['exclude_loglevels'], 'NOT IN' );
+		}
+
+		if ( ! empty( $args['exclude_loggers'] ) ) {
+			$inner_where[] = $this->get_in_clause( 'logger', $args['exclude_loggers'], 'NOT IN' );
+		}
+
+		if ( ! empty( $args['exclude_messages'] ) ) {
+			$inner_where[] = $this->get_exclude_messages_clause( $args['exclude_messages'] );
+		}
+
+		if ( isset( $args['exclude_user'] ) ) {
+			$inner_where[] = 'id NOT IN ' . $this->get_user_events_subquery( [ $args['exclude_user'] ] );
+		}
+
+		if ( ! empty( $args['exclude_users'] ) ) {
+			$inner_where[] = 'id NOT IN ' . $this->get_user_events_subquery( $args['exclude_users'] );
+		}
+
+		// Events without a stored role (anonymous visitors, cron, events from
+		// before 5.23.0) are kept.
+		if ( ! empty( $args['exclude_user_roles'] ) ) {
+			$inner_where[] = 'id NOT IN ' . $this->get_user_roles_events_subquery( $args['exclude_user_roles'] );
+		}
+
+		if ( ! empty( $args['exclude_initiator'] ) ) {
+			$inner_where[] = $this->get_in_clause( 'initiator', (array) $args['exclude_initiator'], 'NOT IN' );
+		}
+
+		/**
+		 * Filter the where clauses that select which events a query returns.
+		 *
+		 * @since 4.17.0
+		 *
+		 * @param array $inner_where The inner where array.
+		 * @param array $args The arguments passed to the query.
+		 */
+		$filtered_inner_where = apply_filters( 'simple_history/log_query_inner_where_array', $inner_where, $args );
+
+		$this->is_inner_where_filtered = $filtered_inner_where !== $inner_where;
+
+		return $filtered_inner_where;
+	}
+
+	/**
+	 * Expand the dates argument to the months, lastdays and yesterday arguments.
+	 *
+	 * @param array $args Query arguments.
+	 * @return array Query arguments.
+	 */
+	private function expand_dates_arg( $args ) {
 		// If "months" they translate to $args["months"] because we already have support for that
 		// can't use months and dates and the same time.
 		if ( ! empty( $args['dates'] ) ) {
@@ -2600,22 +2722,47 @@ class Log_Query {
 			}
 		}
 
+		return $args;
+	}
+
+	/**
+	 * Get where clauses for the arguments that limit the events to a period.
+	 *
+	 * @param array $args Query arguments, from expand_dates_arg().
+	 * @return array<string> Where clauses.
+	 * @throws \InvalidArgumentException If a months value is not in valid Y-m format.
+	 */
+	private function get_date_clauses( $args ) {
+		$clauses = [];
+
+		// Append date where clause.
+		// If date_from is set it is a timestamp.
+		if ( ! empty( $args['date_from'] ) ) {
+			$clauses[] = sprintf( 'date >= \'%1$s\'', gmdate( 'Y-m-d H:i:s', $args['date_from'] ) );
+		}
+
+		// Date to.
+		// If date_to is set it is a timestamp.
+		if ( ! empty( $args['date_to'] ) ) {
+			$clauses[] = sprintf( 'date <= \'%1$s\'', gmdate( 'Y-m-d H:i:s', $args['date_to'] ) );
+		}
+
 		// Add where clause for "lastdays", as int.
 		// Uses Date_Helper to ensure WordPress timezone is respected.
 		if ( ! empty( $args['lastdays'] ) ) {
 			// Validate lastdays is a positive integer.
 			$lastdays = (int) $args['lastdays'];
 			if ( $lastdays > 0 ) {
-				$timestamp     = Date_Helper::get_last_n_days_start_timestamp( $lastdays );
-				$inner_where[] = sprintf( 'date >= \'%1$s\'', gmdate( 'Y-m-d H:i:s', $timestamp ) );
+				$timestamp = Date_Helper::get_last_n_days_start_timestamp( $lastdays );
+				$clauses[] = sprintf( 'date >= \'%1$s\'', gmdate( 'Y-m-d H:i:s', $timestamp ) );
 			}
 		}
 
 		// Add where clause for "yesterday".
 		// Uses Date_Helper which respects WordPress timezone.
 		if ( ! empty( $args['yesterday'] ) ) {
-			$range         = Date_Helper::get_last_n_complete_days_range( 1 );
-			$inner_where[] = sprintf(
+			$range     = Date_Helper::get_last_n_complete_days_range( 1 );
+			$clauses[] = sprintf(
 				'(date >= \'%1$s\' AND date <= \'%2$s\')',
 				gmdate( 'Y-m-d H:i:s', $range['from'] ),
 				gmdate( 'Y-m-d H:i:s', $range['to'] )
@@ -2660,7 +2807,7 @@ class Log_Query {
 				$date_month_end     = $date_month_end_obj->getTimestamp();
 
 				$sql_month_clauses[] = sprintf(
-					'( date >= "%1$s" AND date <= "%2$s" )',
+					'( date >= \'%1$s\' AND date <= \'%2$s\' )',
 					gmdate( 'Y-m-d H:i:s', $date_month_beginning ), // 1
 					gmdate( 'Y-m-d H:i:s', $date_month_end ) // 2
 				);
@@ -2669,376 +2816,287 @@ class Log_Query {
 			// Only add the clause when at least one valid month survived —
 			// an empty group "()" would be a SQL syntax error.
 			if ( $sql_month_clauses !== [] ) {
-				$inner_where[] = '( ' . implode( ' OR ', $sql_month_clauses ) . ' )';
+				$clauses[] = '( ' . implode( ' OR ', $sql_month_clauses ) . ' )';
 			}
 		}
 
-		// Search.
-		$inner_where = $this->add_search_to_inner_where_query( $inner_where, $args );
+		return $clauses;
+	}
 
-		// "loglevels", array with loglevels.
-		// e.g. info, debug, and so on.
-		if ( ! empty( $args['loglevels'] ) ) {
-			// Create placeholders for prepared statement.
-			$placeholders  = implode( ', ', array_fill( 0, count( $args['loglevels'] ), '%s' ) );
-			$inner_where[] = $wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Dynamic placeholders in $placeholders variable matched with spread operator
-				"level IN ({$placeholders})",
-				...$args['loglevels']
-			);
+	/**
+	 * Get placeholders for an IN clause, e.g. "%s, %s, %s".
+	 *
+	 * @param array $values Values that will go in the clause.
+	 * @return string
+	 */
+	private function get_placeholders( $values ) {
+		return implode( ', ', array_fill( 0, count( $values ), '%s' ) );
+	}
+
+	/**
+	 * Get a where clause that compares a column with a list of values.
+	 *
+	 * @param string $column   Column name. Not escaped, so never user input.
+	 * @param array  $values   Values, at least one.
+	 * @param string $operator "IN" or "NOT IN".
+	 * @return string
+	 */
+	private function get_in_clause( $column, $values, $operator = 'IN' ) {
+		global $wpdb;
+
+		return $wpdb->prepare(
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder for each value.
+			"{$column} {$operator} (" . $this->get_placeholders( $values ) . ')',
+			...array_values( $values )
+		);
+	}
+
+	/**
+	 * Get a where clause for events with any of the messages.
+	 *
+	 * The value is read through a second join, by primary key. The database
+	 * often checks one event at a time, and then reads every column used from
+	 * `message_keys` for all context rows of the event. If `value` was one of
+	 * them that would be the full text of posts, which can take seconds.
+	 *
+	 * @param array<string,array<string>> $messages Message keys grouped by logger slug.
+	 * @return string
+	 */
+	private function get_messages_clause( $messages ) {
+		global $wpdb;
+
+		$contexts_table_name = $this->get_contexts_table_name();
+		$conditions          = [];
+
+		foreach ( $messages as $logger_slug => $message_keys ) {
+			$conditions[] = $wpdb->prepare( '(logger = %s AND id IN ', $logger_slug )
+				. "( SELECT message_keys.history_id FROM {$contexts_table_name} AS message_keys"
+				. " INNER JOIN {$contexts_table_name} AS message_values ON message_values.context_id = message_keys.context_id"
+				. " WHERE message_keys.key = '_message_key' AND "
+				. $this->get_in_clause( 'message_values.value', $message_keys ) . ' ))';
 		}
 
-		// loggers, comma separated or array.
-		// Example REST API call: /wp-json/simple-history/v1/events?per_page=10&page=1&loggers=SimpleCommentsLogger,SimpleCoreUpdatesLogger.
-		if ( ! empty( $args['loggers'] ) ) {
-			// Create placeholders for prepared statement.
-			$placeholders  = implode( ', ', array_fill( 0, count( $args['loggers'] ), '%s' ) );
-			$inner_where[] = $wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Dynamic placeholders in $placeholders variable matched with spread operator
-				"logger IN ({$placeholders})",
-				...$args['loggers']
-			);
+		return '(' . implode( ' OR ', $conditions ) . ')';
+	}
+
+	/**
+	 * Get a where clause for events with none of the messages.
+	 *
+	 * Reads the value directly, unlike `get_messages_clause()`: the database
+	 * collects the ids of the excluded events once, and an extra join only
+	 * makes that slower.
+	 *
+	 * @param array<string,array<string>> $messages Message keys grouped by logger slug.
+	 * @return string
+	 */
+	private function get_exclude_messages_clause( $messages ) {
+		global $wpdb;
+
+		$contexts_table_name = $this->get_contexts_table_name();
+		$conditions          = [];
+
+		foreach ( $messages as $logger_slug => $message_keys ) {
+			$conditions[] = $wpdb->prepare( '(logger = %s AND id IN ', $logger_slug )
+				. "( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.key = '_message_key' AND "
+				. $this->get_in_clause( 'c.value', $message_keys ) . ' ))';
 		}
 
-		// "messages" - filter by logger slug + message key pairs.
-		if ( ! empty( $args['messages'] ) ) {
-			$sql_messages_where_parts = [];
+		return 'NOT (' . implode( ' OR ', $conditions ) . ')';
+	}
 
-			foreach ( $args['messages'] as $logger_slug => $logger_messages ) {
-				$placeholders = implode( ', ', array_fill( 0, count( $logger_messages ), '%s' ) );
+	/**
+	 * Get a subquery with the ids of all events by some users.
+	 *
+	 * @param array<int> $user_ids User ids.
+	 * @return string
+	 */
+	private function get_user_events_subquery( $user_ids ) {
+		$contexts_table_name = $this->get_contexts_table_name();
 
-				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders in $placeholders variable matched with spread operator
-				$sql_messages_where_parts[] = $wpdb->prepare(
-					'(logger = %s AND id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = \'_message_key\' AND c.value IN (' . $placeholders . ') ))', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-					$logger_slug,
-					...$logger_messages
-				);
+		return "( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.key = '_user_id' AND " . $this->get_in_clause( 'c.value', $user_ids ) . ' )';
+	}
+
+	/**
+	 * Get a subquery with the ids of all events by users with some roles.
+	 *
+	 * Matches any of the roles the user had when the event was logged
+	 * (`_user_role`, `_user_role_2` and up), not the roles they have now: an
+	 * audit log answers "what did editors do", and resolving roles to today's
+	 * user ids would get that wrong for everyone whose role has changed.
+	 *
+	 * @param array<string> $roles Role slugs.
+	 * @return string
+	 */
+	private function get_user_roles_events_subquery( $roles ) {
+		$contexts_table_name = $this->get_contexts_table_name();
+
+		return "( SELECT history_id FROM {$contexts_table_name} AS c WHERE "
+			. $this->get_in_clause( 'c.key', Helpers::get_user_role_context_keys() )
+			. ' AND ' . $this->get_in_clause( $this->get_role_value_column(), $roles ) . ' )';
+	}
+
+	/**
+	 * Get the where clause for an IP address.
+	 *
+	 * Uses LIKE to support anonymized IPs where the last octet is replaced with "x".
+	 * For example, "192.168.1.x" will match by searching for "192.168.1.%".
+	 *
+	 * Matches every context key that can hold an address, not just the one the
+	 * web server saw. Behind a proxy or load balancer _server_remote_addr is the
+	 * same on every event and the visitor's real address lives in a forwarding
+	 * header, so matching only the former would make the filter useless on
+	 * exactly the sites that need it most. The UI shows all of an event's
+	 * addresses, so all of them are filterable.
+	 *
+	 * @param string $ip_address IP address.
+	 * @return string
+	 */
+	private function get_ip_address_clause( $ip_address ) {
+		global $wpdb;
+
+		// Filtering on an address is reading it, one guess at a time. Match
+		// nothing rather than ignoring the filter, so the result does not
+		// pretend to be filtered.
+		if ( ! Helpers::current_user_can_view_ip_addresses() ) {
+			return '1 = 0';
+		}
+
+		$contexts_table_name = $this->get_contexts_table_name();
+
+		// Replace ".x" octets (anonymized IP) with ".%" for LIKE matching.
+		$ip_like = preg_replace( '/\.x\b/', '.%', $ip_address );
+
+		// Any of the IP-holding keys will do. esc_like() is required because "_"
+		// is a single character wildcard in LIKE and these keys are full of them.
+		$key_where = array();
+
+		foreach ( Helpers::get_ip_address_context_key_prefixes() as $key_prefix ) {
+			$key_where[] = $wpdb->prepare( 'c.key LIKE %s', $wpdb->esc_like( $key_prefix ) . '%' );
+		}
+
+		$key_where_sql = '( ' . implode( ' OR ', $key_where ) . ' )';
+
+		// If the IP doesn't end with a wildcard, use exact match.
+		if ( str_contains( $ip_like, '%' ) ) {
+			$value_where_sql = $wpdb->prepare( 'c.value LIKE %s', $ip_like );
+		} else {
+			$value_where_sql = $wpdb->prepare( 'c.value = %s', $ip_address );
+		}
+
+		// Value before keys, deliberately. Once the contexts table is large enough
+		// that the key index stops being selective — every event carries an IP, so
+		// that happens early — the planner scans, and then the address comparison
+		// wants to run before the key patterns. Measured on 400k context rows:
+		// keys first 126ms, value first 48ms, versus 50ms for the old single-key
+		// query. Ordering is what keeps this change free.
+		return 'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE ' . $value_where_sql . ' AND ' . $key_where_sql . ' )'; // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	}
+
+	/**
+	 * Get where clauses for context filters.
+	 *
+	 * @param array<string,string> $context_filters Context keys and the values they must have.
+	 * @return array<string> Where clauses.
+	 */
+	private function get_context_filters_clauses( $context_filters ) {
+		global $wpdb;
+
+		$contexts_table_name   = $this->get_contexts_table_name();
+		$unsearchable_keys     = self::get_unsearchable_context_keys();
+		$unsearchable_prefixes = self::get_unsearchable_context_key_prefixes();
+		$clauses               = [];
+
+		[ $unsearchable_sql, $unsearchable_args ] = $this->get_unsearchable_keys_condition();
+
+		foreach ( $context_filters as $context_key => $context_value ) {
+			// Filtering on a value is reading it, one guess at a time.
+			if ( in_array( (string) $context_key, $unsearchable_keys, true ) ) {
+				continue;
 			}
 
-			$inner_where[] = '(' . implode( ' OR ', $sql_messages_where_parts ) . ')';
-		}
-
-		// Add where for a single user ID.
-		if ( isset( $args['user'] ) ) {
-			$inner_where[] = $wpdb->prepare(
-				'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value = %s )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-				'_user_id',
-				$args['user']
-			);
-		}
-
-		// Users, array with user ids.
-		if ( isset( $args['users'] ) ) {
-			// Create placeholders for prepared statement.
-			$placeholders = implode( ', ', array_fill( 0, count( $args['users'] ), '%s' ) );
-
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders in $placeholders variable matched with spread operator
-			$inner_where[] = $wpdb->prepare(
-				'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-				'_user_id',
-				...$args['users']
-			);
-		}
-
-		// Roles, array with role slugs. Matches any of the roles the user had
-		// when the event was logged (`_user_role`, `_user_role_2` and up), not
-		// the roles they have now: an audit log answers "what
-		// did editors do", and resolving roles to today's user ids would get
-		// that wrong for everyone whose role has changed.
-		if ( isset( $args['user_roles'] ) && $args['user_roles'] === [] ) {
-			// Given, but nothing usable in it. See prepare_user_roles_arg().
-			$inner_where[] = '1 = 0';
-		} elseif ( ! empty( $args['user_roles'] ) ) {
-			$placeholders     = implode( ', ', array_fill( 0, count( $args['user_roles'] ), '%s' ) );
-			$role_keys        = Helpers::get_user_role_context_keys();
-			$key_placeholders = implode( ', ', array_fill( 0, count( $role_keys ), '%s' ) );
-			$role_column      = $this->get_role_value_column();
-
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders in $key_placeholders and $placeholders matched with the spread operators
-			$inner_where[] = $wpdb->prepare(
-				'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key IN (' . $key_placeholders . ') AND ' . $role_column . ' IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-				...$role_keys,
-				...$args['user_roles']
-			);
-		}
-
-		// If only_sticky is true, only return sticky events.
-		if ( ! empty( $args['only_sticky'] ) ) {
-			$inner_where[] = sprintf(
-				'id IN ( SELECT history_id FROM %1$s AS c WHERE c.key = \'_sticky\' )',
-				$contexts_table_name
-			);
-		}
-
-		// Add where clause for initiator filter.
-		if ( isset( $args['initiator'] ) ) {
-			if ( is_string( $args['initiator'] ) ) {
-				// Single initiator.
-				$inner_where[] = sprintf(
-					'initiator = \'%s\'',
-					esc_sql( $args['initiator'] )
-				);
-			} elseif ( is_array( $args['initiator'] ) && ! empty( $args['initiator'] ) ) {
-				// Multiple initiators - use IN clause.
-				$escaped_initiators = array_map( 'esc_sql', $args['initiator'] );
-				$inner_where[]      = sprintf(
-					'initiator IN (\'%s\')',
-					implode( '\',\'', $escaped_initiators )
-				);
-			}
-		}
-
-		// Add where clause for IP address filtering.
-		// Uses LIKE to support anonymized IPs where the last octet is replaced with "x".
-		// For example, "192.168.1.x" will match by searching for "192.168.1.%".
-		//
-		// Matches every context key that can hold an address, not just the one the
-		// web server saw. Behind a proxy or load balancer _server_remote_addr is the
-		// same on every event and the visitor's real address lives in a forwarding
-		// header, so matching only the former would make the filter useless on
-		// exactly the sites that need it most. The UI shows all of an event's
-		// addresses, so all of them are filterable.
-		if ( ! empty( $args['ip_address'] ) && ! Helpers::current_user_can_view_ip_addresses() ) {
-			// Filtering on an address is reading it, one guess at a time. Match
-			// nothing rather than ignoring the filter, so the result does not
-			// pretend to be filtered.
-			$inner_where[] = '1 = 0';
-		} elseif ( ! empty( $args['ip_address'] ) ) {
-			$ip_address = $args['ip_address'];
-
-			// Replace ".x" octets (anonymized IP) with ".%" for LIKE matching.
-			$ip_like = preg_replace( '/\.x\b/', '.%', $ip_address );
-
-			// Any of the IP-holding keys will do. esc_like() is required because "_"
-			// is a single character wildcard in LIKE and these keys are full of them.
-			$key_where = array();
-
-			foreach ( Helpers::get_ip_address_context_key_prefixes() as $key_prefix ) {
-				$key_where[] = $wpdb->prepare( 'c.key LIKE %s', $wpdb->esc_like( $key_prefix ) . '%' );
-			}
-
-			$key_where_sql = '( ' . implode( ' OR ', $key_where ) . ' )';
-
-			// If the IP doesn't end with a wildcard, use exact match.
-			if ( str_contains( $ip_like, '%' ) ) {
-				$value_where_sql = $wpdb->prepare( 'c.value LIKE %s', $ip_like );
-			} else {
-				$value_where_sql = $wpdb->prepare( 'c.value = %s', $ip_address );
-			}
-
-			// Value before keys, deliberately. Once the contexts table is large enough
-			// that the key index stops being selective — every event carries an IP, so
-			// that happens early — the planner scans, and then the address comparison
-			// wants to run before the key patterns. Measured on 400k context rows:
-			// keys first 126ms, value first 48ms, versus 50ms for the old single-key
-			// query. Ordering is what keeps this change free.
-			$inner_where[] = 'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE ' . $value_where_sql . ' AND ' . $key_where_sql . ' )'; // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		}
-
-		// Add where clause for context filters.
-		if ( ! empty( $args['context_filters'] ) && is_array( $args['context_filters'] ) ) {
-			$unsearchable_keys     = self::get_unsearchable_context_keys();
-			$unsearchable_prefixes = self::get_unsearchable_context_key_prefixes();
-
-			// esc_like() because "_" is a single character wildcard in LIKE.
-			$unsearchable_patterns = array_map(
-				static fn( $prefix ) => $wpdb->esc_like( $prefix ) . '%',
-				$unsearchable_prefixes
-			);
-
-			$unsearchable_keys_sql = ' AND c.key NOT IN ( ' . implode( ', ', array_fill( 0, count( $unsearchable_keys ), '%s' ) ) . ' )'
-				. str_repeat( ' AND c.key NOT LIKE %s', count( $unsearchable_patterns ) );
-
-			foreach ( $args['context_filters'] as $context_key => $context_value ) {
-				// Filtering on a value is reading it, one guess at a time.
-				if ( in_array( (string) $context_key, $unsearchable_keys, true ) ) {
-					continue;
-				}
-
-				foreach ( $unsearchable_prefixes as $unsearchable_prefix ) {
-					if ( str_starts_with( (string) $context_key, $unsearchable_prefix ) ) {
-						continue 2;
-					}
-				}
-
-				// The checks above compare exactly, but `c.key = %s` uses the
-				// table's collation, which usually ignores case and trailing
-				// spaces: "_SERVER_REMOTE_ADDR" gets past them and still
-				// matches. So the database excludes the same keys itself, with
-				// the same collation, and such a filter matches nothing.
-				// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders in $unsearchable_keys_sql match the merged array.
-				$inner_where[] = $wpdb->prepare(
-					'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value = %s' . $unsearchable_keys_sql . ' )',
-					array_merge( [ $context_key, $context_value ], $unsearchable_keys, $unsearchable_patterns )
-				);
-				// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-			}
-		}
-
-		// Show only events that carry an AI agent attribution.
-		if ( ! empty( $args['ai_only'] ) ) {
-			$inner_where[] = $wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				"id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.`key` = %s )",
-				\Simple_History\Services\AI_Initiator_Detector::CONTEXT_KEY_AGENT
-			);
-		}
-
-		// Metadata search: plain text search across all context values.
-		// Unlike the main search which only searches visible message text,
-		// this searches ALL context values (for advanced users who need to
-		// find events by IP address, email, etc.).
-		//
-		// All of them except the ones from
-		// self::get_unsearchable_context_keys(), which are context rows the
-		// REST API deliberately does not hand out whole. Searching a value
-		// is reading it: a reader who can ask "does any event contain this
-		// phrase" and get a yes can recover the phrase itself, one guess at
-		// a time, from a field the API took care to withhold.
-		if ( ! empty( $args['metadata_search'] ) ) {
-			$metadata_words = $this->get_sanitized_search_words( $args['metadata_search'] );
-			$excluded_keys  = self::get_unsearchable_context_keys();
-
-			$excluded_keys_placeholders = implode(
-				', ',
-				array_fill( 0, count( $excluded_keys ), '%s' )
-			);
-
-			// esc_like() because "_" is a single character wildcard in LIKE.
-			$excluded_prefix_patterns = array_map(
-				static fn( $prefix ) => $wpdb->esc_like( $prefix ) . '%',
-				self::get_unsearchable_context_key_prefixes()
-			);
-
-			$excluded_prefixes_sql = str_repeat( ' AND c.`key` NOT LIKE %s', count( $excluded_prefix_patterns ) );
-
-			foreach ( $metadata_words as $word ) {
-				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$inner_where[] = $wpdb->prepare(
-					"id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.value LIKE %s AND c.`key` NOT IN ( {$excluded_keys_placeholders} ){$excluded_prefixes_sql} )",
-					array_merge(
-						[ '%' . $wpdb->esc_like( $word ) . '%' ],
-						$excluded_keys,
-						$excluded_prefix_patterns
-					)
-				);
-				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			}
-		}
-
-		// Exclusion filters - add NOT IN clauses to hide events matching these criteria.
-		// Exclusions are processed after inclusions so they can filter out included items.
-		// When both inclusion and exclusion filters are specified, the SQL AND logic ensures exclusion takes precedence.
-		// "exclude_search" - text to exclude from search results.
-		$inner_where = $this->add_exclude_search_to_inner_where_query( $inner_where, $args );
-
-		// "exclude_loglevels" - array with log levels to exclude.
-		if ( ! empty( $args['exclude_loglevels'] ) ) {
-			// Create placeholders for prepared statement.
-			$placeholders  = implode( ', ', array_fill( 0, count( $args['exclude_loglevels'] ), '%s' ) );
-			$inner_where[] = $wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Dynamic placeholders in $placeholders variable matched with spread operator
-				"level NOT IN ({$placeholders})",
-				...$args['exclude_loglevels']
-			);
-		}
-
-		// "exclude_loggers" - array with logger slugs to exclude.
-		if ( ! empty( $args['exclude_loggers'] ) ) {
-			// Create placeholders for prepared statement.
-			$placeholders  = implode( ', ', array_fill( 0, count( $args['exclude_loggers'] ), '%s' ) );
-			$inner_where[] = $wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Dynamic placeholders in $placeholders variable matched with spread operator
-				"logger NOT IN ({$placeholders})",
-				...$args['exclude_loggers']
-			);
-		}
-
-		// "exclude_messages" - array with logger:message pairs to exclude.
-		if ( ! empty( $args['exclude_messages'] ) && is_array( $args['exclude_messages'] ) ) {
-			$sql_exclude_messages_parts = [];
-
-			foreach ( $args['exclude_messages'] as $exclude_logger_slug => $exclude_logger_messages ) {
-				foreach ( $exclude_logger_messages as $one_exclude_message_key ) {
-					$sql_exclude_messages_parts[] = $wpdb->prepare(
-						'NOT ( logger = %s AND id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = \'_message_key\' AND c.value = %s ) )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-						$exclude_logger_slug,
-						$one_exclude_message_key
-					);
+			foreach ( $unsearchable_prefixes as $unsearchable_prefix ) {
+				if ( str_starts_with( (string) $context_key, $unsearchable_prefix ) ) {
+					continue 2;
 				}
 			}
 
-			if ( ! empty( $sql_exclude_messages_parts ) ) {
-				$inner_where[] = implode( ' AND ', $sql_exclude_messages_parts );
-			}
-		}
-
-		// "exclude_user" - single user ID to exclude.
-		if ( isset( $args['exclude_user'] ) ) {
-			$inner_where[] = $wpdb->prepare(
-				'id NOT IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value = %s )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-				'_user_id',
-				$args['exclude_user']
+			// The checks above compare exactly, but `c.key = %s` uses the
+			// table's collation, which usually ignores case and trailing
+			// spaces: "_SERVER_REMOTE_ADDR" gets past them and still
+			// matches. So the database excludes the same keys itself, with
+			// the same collation, and such a filter matches nothing.
+			//
+			// The value is read through a join for speed, see get_messages_clause().
+			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders in $unsearchable_sql match the merged array.
+			$clauses[] = $wpdb->prepare(
+				'id IN ( SELECT c.history_id FROM ' . $contexts_table_name . ' AS c'
+				. ' INNER JOIN ' . $contexts_table_name . ' AS context_values ON context_values.context_id = c.context_id'
+				. ' WHERE c.key = %s AND context_values.value = %s' . $unsearchable_sql . ' )',
+				array_merge( [ $context_key, $context_value ], $unsearchable_args )
 			);
+			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 		}
 
-		// "exclude_users" - array with user IDs to exclude.
-		if ( isset( $args['exclude_users'] ) && ! empty( $args['exclude_users'] ) ) {
-			// Create placeholders for prepared statement.
-			$placeholders = implode( ', ', array_fill( 0, count( $args['exclude_users'] ), '%s' ) );
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders in $placeholders variable matched with spread operator
-			$inner_where[] = $wpdb->prepare(
-				'id NOT IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key = %s AND c.value IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-				'_user_id',
-				...$args['exclude_users']
+		return $clauses;
+	}
+
+	/**
+	 * Get where clauses for a plain text search across all context values.
+	 *
+	 * Unlike the main search which only searches visible message text,
+	 * this searches ALL context values (for advanced users who need to
+	 * find events by IP address, email, etc.).
+	 *
+	 * All of them except the ones from
+	 * self::get_unsearchable_context_keys(), which are context rows the
+	 * REST API deliberately does not hand out whole. Searching a value
+	 * is reading it: a reader who can ask "does any event contain this
+	 * phrase" and get a yes can recover the phrase itself, one guess at
+	 * a time, from a field the API took care to withhold.
+	 *
+	 * @param string $search Text to search for.
+	 * @return array<string> Where clauses, one for each word.
+	 */
+	private function get_metadata_search_clauses( $search ) {
+		global $wpdb;
+
+		$contexts_table_name = $this->get_contexts_table_name();
+		$clauses             = [];
+
+		[ $unsearchable_sql, $unsearchable_args ] = $this->get_unsearchable_keys_condition();
+
+		foreach ( $this->get_sanitized_search_words( $search ) as $word ) {
+			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders in $unsearchable_sql match the merged array.
+			$clauses[] = $wpdb->prepare(
+				'id IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.value LIKE %s' . $unsearchable_sql . ' )',
+				array_merge( [ '%' . $wpdb->esc_like( $word ) . '%' ], $unsearchable_args )
 			);
+			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 		}
 
-		// "exclude_user_roles" - role slugs to exclude. Events without a stored
-		// role (anonymous visitors, cron, events from before 5.23.0) are kept.
-		if ( ! empty( $args['exclude_user_roles'] ) ) {
-			$placeholders     = implode( ', ', array_fill( 0, count( $args['exclude_user_roles'] ), '%s' ) );
-			$role_keys        = Helpers::get_user_role_context_keys();
-			$key_placeholders = implode( ', ', array_fill( 0, count( $role_keys ), '%s' ) );
-			$role_column      = $this->get_role_value_column();
+		return $clauses;
+	}
 
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic placeholders in $key_placeholders and $placeholders matched with the spread operators
-			$inner_where[] = $wpdb->prepare(
-				'id NOT IN ( SELECT history_id FROM ' . $contexts_table_name . ' AS c WHERE c.key IN (' . $key_placeholders . ') AND ' . $role_column . ' IN (' . $placeholders . ') )', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-				...$role_keys,
-				...$args['exclude_user_roles']
-			);
-		}
+	/**
+	 * Get the condition that leaves out context keys the current user may not search.
+	 *
+	 * @return array{string,array<string>} SQL with placeholders, and the values for them.
+	 */
+	private function get_unsearchable_keys_condition() {
+		global $wpdb;
 
-		// "exclude_initiator" - initiator(s) to exclude.
-		if ( isset( $args['exclude_initiator'] ) ) {
-			if ( is_string( $args['exclude_initiator'] ) ) {
-				// Single initiator.
-				$inner_where[] = sprintf(
-					'initiator != \'%s\'',
-					esc_sql( $args['exclude_initiator'] )
-				);
-			} elseif ( is_array( $args['exclude_initiator'] ) && ! empty( $args['exclude_initiator'] ) ) {
-				// Multiple initiators - use NOT IN clause.
-				$escaped_initiators = array_map( 'esc_sql', $args['exclude_initiator'] );
-				$inner_where[]      = sprintf(
-					'initiator NOT IN (\'%s\')',
-					implode( '\',\'', $escaped_initiators )
-				);
-			}
-		}
+		$keys = self::get_unsearchable_context_keys();
 
-		/**
-		 * Filter the default boxes to output in the sidebar
-		 *
-		 * @since 4.17.0
-		 *
-		 * @param array $inner_where The inner where array.
-		 * @param array $args The arguments passed to the query.
-		 */
-		$inner_where = apply_filters( 'simple_history/log_query_inner_where_array', $inner_where, $args );
+		// esc_like() because "_" is a single character wildcard in LIKE.
+		$patterns = array_map(
+			static fn( $prefix ) => $wpdb->esc_like( $prefix ) . '%',
+			self::get_unsearchable_context_key_prefixes()
+		);
 
-		return $inner_where;
+		return [
+			' AND c.key NOT IN ( ' . $this->get_placeholders( $keys ) . ' )' . str_repeat( ' AND c.key NOT LIKE %s', count( $patterns ) ),
+			array_merge( $keys, $patterns ),
+		];
 	}
 
 	/**
@@ -3065,25 +3123,24 @@ class Log_Query {
 	}
 
 	/**
-	 * Add search queries to inner where array.
+	 * Get the condition for events that match a search text.
 	 *
-	 * @param array $inner_where Existing inner where query.
-	 * @param array $args Arguments passed to API.
-	 * @return array $inner_where, possibly modified.
+	 * @param string|null $search Text to search for.
+	 * @return string SQL condition in parentheses, or an empty string if there is nothing to search for.
 	 */
-	private function add_search_to_inner_where_query( $inner_where, $args ) {
-		if ( ! isset( $args['search'] ) || ! is_string( $args['search'] ) || $args['search'] === '' ) {
-			return $inner_where;
+	private function get_search_condition( $search ) {
+		if ( ! is_string( $search ) || $search === '' ) {
+			return '';
 		}
 
 		global $wpdb;
 
 		$contexts_table_name = $this->get_contexts_table_name();
 
-		$arr_search_words = $this->get_sanitized_search_words( $args['search'] );
+		$arr_search_words = $this->get_sanitized_search_words( $search );
 
 		if ( empty( $arr_search_words ) ) {
-			return $inner_where;
+			return '';
 		}
 
 		// Build per-word conditions: each word must match in at least one source
@@ -3101,72 +3158,18 @@ class Log_Query {
 		// Translated logger messages: match the full search string against translated
 		// message templates, then look up by _message_key. This is a separate OR path
 		// because the match is on the whole template, not per-word.
-		$logger_messages_with_search_string_matches = $this->match_logger_messages_with_search( $args['search'] );
+		$logger_messages_with_search_string_matches = $this->match_logger_messages_with_search( $search );
+		$matching_messages                          = [];
+
 		foreach ( $logger_messages_with_search_string_matches as $one_logger_message ) {
-			$top_conditions[] = $wpdb->prepare(
-				"( logger = %s AND id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.key = '_message_key' AND c.value = %s ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$one_logger_message['logger_slug'],
-				$one_logger_message['message_key']
-			);
+			$matching_messages[ $one_logger_message['logger_slug'] ][] = $one_logger_message['message_key'];
 		}
 
-		if ( ! empty( $top_conditions ) ) {
-			$inner_where[] = "\n(\n " . implode( "\n OR ", $top_conditions ) . " \n)";
+		if ( ! empty( $matching_messages ) ) {
+			$top_conditions[] = $this->get_messages_clause( $matching_messages );
 		}
 
-		return $inner_where;
-	}
-
-	/**
-	 * Add exclude search queries to inner where array.
-	 *
-	 * This method builds WHERE conditions to exclude events containing the specified search terms.
-	 * It mirrors the logic of add_search_to_inner_where_query() but uses NOT logic instead.
-	 *
-	 * @param array $inner_where Existing inner where query.
-	 * @param array $args Arguments passed to API.
-	 * @return array $inner_where, possibly modified.
-	 */
-	private function add_exclude_search_to_inner_where_query( $inner_where, $args ) {
-		if ( ! isset( $args['exclude_search'] ) || ! is_string( $args['exclude_search'] ) || $args['exclude_search'] === '' ) {
-			return $inner_where;
-		}
-
-		global $wpdb;
-
-		$contexts_table_name = $this->get_contexts_table_name();
-
-		$arr_exclude_words = $this->get_sanitized_search_words( $args['exclude_search'] );
-
-		if ( empty( $arr_exclude_words ) ) {
-			return $inner_where;
-		}
-
-		// Same per-word structure as search, but wrapped in NOT.
-		$per_word_conditions = $this->build_per_word_search_conditions( $arr_exclude_words, $contexts_table_name );
-
-		$top_conditions = [];
-
-		if ( ! empty( $per_word_conditions ) ) {
-			$top_conditions[] = '( ' . implode( "\n AND ", $per_word_conditions ) . ' )';
-		}
-
-		// Exclude translated logger messages.
-		$logger_messages_with_exclude_string_matches = $this->match_logger_messages_with_search( $args['exclude_search'] );
-		foreach ( $logger_messages_with_exclude_string_matches as $one_logger_message ) {
-			$top_conditions[] = $wpdb->prepare(
-				"( logger = %s AND id IN ( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.key = '_message_key' AND c.value = %s ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$one_logger_message['logger_slug'],
-				$one_logger_message['message_key']
-			);
-		}
-
-		if ( ! empty( $top_conditions ) ) {
-			// Wrap everything in NOT to exclude matching events.
-			$inner_where[] = "\nNOT (\n " . implode( "\n OR ", $top_conditions ) . " \n)";
-		}
-
-		return $inner_where;
+		return "(\n " . implode( "\n OR ", $top_conditions ) . " \n)";
 	}
 
 	/**

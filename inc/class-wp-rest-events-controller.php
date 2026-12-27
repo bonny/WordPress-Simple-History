@@ -24,6 +24,49 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 	protected Simple_History $simple_history;
 
 	/**
+	 * Longest context value, in bytes, loaded for a request that only asks for
+	 * fields in SHORT_CONTEXT_FIELDS.
+	 *
+	 * Titles, links, user and IP values are far shorter. Post content is not,
+	 * and the table view asks for 100 events at a time (issue 435).
+	 */
+	const SHORT_CONTEXT_VALUE_MAX_LENGTH = 16384;
+
+	/**
+	 * Response fields that only read short context values.
+	 *
+	 * A request whose `_fields` are all in this list gets its events without
+	 * long context values. Any other field, including `context`, the details
+	 * fields and fields added with register_rest_field(), loads them all.
+	 */
+	const SHORT_CONTEXT_FIELDS = [
+		'id',
+		'date_local',
+		'date_gmt',
+		'via',
+		'message',
+		'message_html',
+		'message_uninterpolated',
+		'message_template',
+		'link',
+		'logger',
+		'message_key',
+		'loglevel',
+		'initiator',
+		'initiator_data',
+		'ip_addresses',
+		'occasions_id',
+		'subsequent_occasions_count',
+		'sticky',
+		'annotation',
+		'sticky_appended',
+		'backfilled',
+		'reactions',
+		'ai_origin',
+		'permalink',
+	];
+
+	/**
 	 * Constructor.
 	 */
 	public function __construct() {
@@ -1230,6 +1273,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 
 		$args = $this->get_query_args_from_request( $request );
 
+		if ( $this->request_needs_only_short_context( $request ) ) {
+			$args['context_value_max_length'] = self::SHORT_CONTEXT_VALUE_MAX_LENGTH;
+		}
+
 		$query_result = $this->run_log_query( $args );
 
 		if ( is_wp_error( $query_result ) ) {
@@ -1306,6 +1353,30 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Does the request only ask for fields that read short context values?
+	 *
+	 * Only true when `_fields` is given and every field in it is in
+	 * SHORT_CONTEXT_FIELDS. Without `_fields` every field is returned,
+	 * `context` and the details included.
+	 *
+	 * @param \WP_REST_Request $request Request.
+	 * @return bool
+	 */
+	protected function request_needs_only_short_context( $request ) {
+		if ( empty( $request['_fields'] ) ) {
+			return false;
+		}
+
+		$fields = $this->get_fields_for_response( $request );
+
+		if ( $fields === [] ) {
+			return false;
+		}
+
+		return array_diff( $fields, self::SHORT_CONTEXT_FIELDS ) === [];
 	}
 
 	/**

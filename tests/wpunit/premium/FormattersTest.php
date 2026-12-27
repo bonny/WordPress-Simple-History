@@ -445,6 +445,45 @@ class FormattersTest extends PremiumTestCase {
 		$this->assertStringNotContainsString( "\r", $output );
 	}
 
+	public function test_local_syslog_message_includes_event_id_user_and_ip(): void {
+		$event       = $this->get_sample_event_data();
+		$event['id'] = 123;
+
+		$event['context']['_user_login']         = "John \"Doe\"\nforged";
+		$event['context']['_server_remote_addr'] = '203.0.113.5';
+
+		$method = new \ReflectionMethod( Local_Syslog_Channel::class, 'format_message' );
+		$method->setAccessible( true );
+		$output = $method->invoke( new Local_Syslog_Channel(), $event, 'Logged in' );
+
+		$this->assertSame(
+			'[SimpleUserLogger] INFO initiator=wp_user event_id=123 user_id=42 user_login="John \"Doe\"\nforged" server_remote_addr=203.0.113.5 message_key=user_logged_in: Logged in',
+			$output
+		);
+		$this->assertStringNotContainsString( "\n", $output );
+
+		// No event ID, user or IP: the line has no empty pairs.
+		$output = $method->invoke( new Local_Syslog_Channel(), [ 'context' => [] ], 'Test' );
+
+		$this->assertSame( '[Unknown] INFO initiator=unknown message_key=-: Test', $output );
+	}
+
+	public function test_splunk_and_datadog_include_event_id(): void {
+		$event       = $this->get_sample_event_data();
+		$event['id'] = 123;
+
+		$splunk  = ( new Splunk_Formatter() )->format_as_array( $event, 'Logged in' );
+		$datadog = ( new Datadog_Formatter() )->format_as_array( $event, 'Logged in' );
+
+		$this->assertSame( 123, $splunk['event']['event_id'] );
+		$this->assertSame( 123, $datadog['event_id'] );
+
+		// No event ID: no key.
+		$splunk = ( new Splunk_Formatter() )->format_as_array( $this->get_sample_event_data(), 'Logged in' );
+
+		$this->assertArrayNotHasKey( 'event_id', $splunk['event'] );
+	}
+
 	public function test_webhook_details_placeholders(): void {
 		$method = new \ReflectionMethod( Webhook_Channel::class, 'process_template' );
 		$method->setAccessible( true );
@@ -463,6 +502,41 @@ class FormattersTest extends PremiumTestCase {
 
 		$this->assertSame( '', $decoded['details'] );
 		$this->assertSame( [], $decoded['changes'] );
+	}
+
+	public function test_webhook_context_placeholders(): void {
+		$method = new \ReflectionMethod( Webhook_Channel::class, 'process_template' );
+		$method->setAccessible( true );
+
+		$event       = $this->get_sample_event_data();
+		$event['id'] = 123;
+
+		$event['context']['_server_remote_addr']     = '203.0.113.5';
+		$event['context']['_user_id']                = 7;
+		$event['context']['_user_login']             = 'ad"min';
+		$event['context']['login']                   = 'eve';
+		$event['context']['_server_http_user_agent'] = 'curl/8.0';
+
+		$template = '{"id": {event_id}, "ip": "{client_ip}", "user_id": "{user_id}", "login": "{user_login}", "context": {context_json}}';
+		$output   = $method->invoke( new Webhook_Channel(), $template, $event, 'Failed login' );
+		$decoded  = json_decode( $output, true );
+
+		$this->assertIsArray( $decoded, 'Template output must be valid JSON: ' . $output );
+		$this->assertSame( 123, $decoded['id'] );
+		$this->assertSame( '203.0.113.5', $decoded['ip'] );
+		$this->assertSame( '7', $decoded['user_id'] );
+		$this->assertSame( 'ad"min', $decoded['login'] );
+		$this->assertSame( 'eve', $decoded['context']['login'] );
+		$this->assertSame( 'curl/8.0', $decoded['context']['_server_http_user_agent'] );
+
+		// No event ID and no context, like the test event: still valid JSON.
+		$output  = $method->invoke( new Webhook_Channel(), $template, [ 'context' => [] ], 'Test' );
+		$decoded = json_decode( $output, true );
+
+		$this->assertIsArray( $decoded, 'Template output must be valid JSON: ' . $output );
+		$this->assertNull( $decoded['id'] );
+		$this->assertSame( '', $decoded['ip'] );
+		$this->assertSame( [], $decoded['context'] );
 	}
 
 	/**

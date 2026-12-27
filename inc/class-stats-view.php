@@ -868,7 +868,8 @@ class Stats_View {
 		self::output_stats_box_section(
 			_x( 'Notes', 'stats section title', 'simple-history' ),
 			$stats_data,
-			'--sh-color-blue',
+			// The light tint: black text on the full blue is only 3.5:1.
+			'--sh-color-blue-light',
 			__( 'Premium users get detailed stats on collaborative notes activity from the block editor.', 'simple-history' )
 		);
 	}

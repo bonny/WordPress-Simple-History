@@ -5,6 +5,7 @@ import { settings, chevronDown } from '@wordpress/icons';
 import { DefaultFilters } from './DefaultFilters';
 import { ExpandedFilters } from './ExpandedFilters';
 import { HiddenMessageTypes } from './HiddenMessageTypes';
+import { AskLogPanel } from './AskLogPanel';
 
 /**
  * Search component with a search input visible by default.
@@ -54,7 +55,12 @@ export function EventsSearchFilters( props ) {
 		setExcludeMessages,
 		handleClearFilters,
 		hasAnyActiveFilters,
+		onApplyAskLogFilters,
 	} = props;
+
+	// Experimental "Ask in your own words". The server says whether this
+	// user may ask; the box itself finds out whether a provider can answer.
+	const isAskLogEnabled = Boolean( searchOptions?.ask_log?.enabled );
 
 	// Count active expanded filters — used for badge and auto-expand logic.
 	const activeExpandedFilterCount = useMemo( () => {
@@ -207,6 +213,9 @@ export function EventsSearchFilters( props ) {
 						) }
 					</DefaultFilters>
 				</div>
+				{ isAskLogEnabled && onApplyAskLogFilters && (
+					<AskLogPanel onApplyFilters={ onApplyAskLogFilters } />
+				) }
 				<HiddenMessageTypes
 					excludeMessages={ excludeMessages }
 					setExcludeMessages={ setExcludeMessages }

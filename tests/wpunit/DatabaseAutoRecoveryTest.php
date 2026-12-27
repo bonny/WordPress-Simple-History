@@ -133,6 +133,51 @@ class DatabaseAutoRecoveryTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Setup steps that run again must not change settings, and most of all not
+	 * the number of days that events are kept.
+	 */
+	public function test_recovery_keeps_settings() {
+		$kept = [
+			'simple_history_retention_days'           => '90',
+			'simple_history_show_in_admin_bar'        => '0',
+			'simple_history_install_date_gmt'         => '2020-01-02 03:04:05',
+			'simple_history_pager_size'               => '55',
+			'simple_history_auto_backfill_pending'    => '0',
+			\Simple_History\Services\First_Purge_Notice_Service::OPTION_NAME => 'dismissed',
+			\Simple_History\Services\Welcome_Message_Service::OPTION_NAME    => 'seen',
+		];
+
+		foreach ( $kept as $name => $value ) {
+			update_option( $name, $value );
+		}
+
+		delete_option( 'simple_history_db_version' );
+		$this->simple_history->get_service( Setup_Database::class )->run_setup_steps();
+
+		$this->assertEquals( 10, get_option( 'simple_history_db_version' ) );
+
+		foreach ( $kept as $name => $value ) {
+			$this->assertSame( $value, (string) get_option( $name ), $name );
+		}
+	}
+
+	/**
+	 * A fresh install still gets the default values.
+	 */
+	public function test_fresh_install_gets_defaults() {
+		foreach ( [ 'db_version', 'retention_days', 'show_in_admin_bar', 'install_date_gmt' ] as $name ) {
+			delete_option( 'simple_history_' . $name );
+		}
+
+		( new Setup_Database( $this->simple_history ) )->run_setup_steps();
+
+		$this->assertEquals( 30, get_option( 'simple_history_retention_days' ) );
+		$this->assertEquals( 1, get_option( 'simple_history_show_in_admin_bar' ) );
+		$this->assertNotEmpty( get_option( 'simple_history_install_date_gmt' ) );
+		$this->assertNotEmpty( get_option( 'simple_history_auto_backfill_pending' ) );
+	}
+
+	/**
 	 * Test Log_Query auto-recovers when tables are missing.
 	 *
 	 * Note: This test may not work perfectly in the test environment because

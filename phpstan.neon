@@ -11,6 +11,7 @@ parameters:
     - templates/
   scanFiles:
     - vendor/php-stubs/wp-cli-stubs/wp-cli-stubs.php
+    - tests/phpstan/wp-ai-client-stubs.php
   scanDirectories:
     - tests/plugins/
   bootstrapFiles:

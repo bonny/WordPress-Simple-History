@@ -113,13 +113,25 @@ class Sidebar_Mail_Failures_Dropin extends Dropin {
 		}
 
 		?>
-		<div class="postbox sh-MailFailuresPostbox">
-			<div class="inside">
+		<div class="postbox sh-SidebarCard sh-SidebarCard--attention sh-MailFailuresPostbox">
+			<div class="sh-SidebarCard-header">
+				<h2 class="sh-SidebarCard-title">
+					<?php
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
+					echo Helpers::get_sidebar_card_icon_html( 'error' );
+					esc_html_e( 'Failed emails', 'simple-history' );
+					?>
+				</h2>
 				<?php
-				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in get_notice_html().
-				echo $html;
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
+				echo Helpers::get_experimental_tag_html();
 				?>
 			</div>
+
+			<?php
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in get_notice_html().
+			echo $html;
+			?>
 		</div>
 		<?php
 	}
@@ -194,13 +206,6 @@ class Sidebar_Mail_Failures_Dropin extends Dropin {
 		?>
 
 		<?php
-		if ( self::failures_are_logged() ) {
-			?>
-			<p>
-				<a href="<?php echo esc_url( $events_url ); ?>"><?php esc_html_e( 'View failed emails', 'simple-history' ); ?></a>
-			</p>
-			<?php
-		}
 
 		if ( Helpers::show_promo_boxes() && ! self::debug_and_monitor_logs_mail() ) {
 			$debug_and_monitor_url = Helpers::get_tracking_url(
@@ -234,8 +239,15 @@ class Sidebar_Mail_Failures_Dropin extends Dropin {
 			self::DISMISS_ACTION
 		);
 		?>
-		<p>
-			<a href="<?php echo esc_url( $dismiss_url ); ?>"><?php esc_html_e( 'Dismiss until the next failure', 'simple-history' ); ?></a>
+		<p class="sh-SidebarCard-actions">
+			<?php
+			if ( self::failures_are_logged() ) {
+				?>
+				<a href="<?php echo esc_url( $events_url ); ?>"><?php esc_html_e( 'View failed emails', 'simple-history' ); ?></a>
+				<?php
+			}
+			?>
+			<a class="sh-SidebarCard-dismiss" href="<?php echo esc_url( $dismiss_url ); ?>"><?php esc_html_e( 'Dismiss until the next failure', 'simple-history' ); ?></a>
 		</p>
 		<?php
 

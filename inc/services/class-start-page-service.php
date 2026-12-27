@@ -6,7 +6,8 @@ use Simple_History\Helpers;
 use WP_User;
 
 /**
- * Lets a user open the event log instead of the Dashboard after logging in.
+ * Lets a user use the event log as their start page instead of the Dashboard:
+ * after logging in, and from the site name in the toolbar on the front end.
  *
  * Experimental. Each user opts in on their own profile screen, so nothing
  * changes for anyone who has not ticked the box.
@@ -27,8 +28,12 @@ class Start_Page_Service extends Service {
 		}
 
 		add_action( 'personal_options', [ $this, 'output_profile_field' ] );
+		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_experimental_tag_style' ] );
 		add_action( 'personal_options_update', [ $this, 'save_profile_field' ] );
 		add_filter( 'login_redirect', [ $this, 'maybe_redirect_to_history' ], 10, 3 );
+
+		// WordPress adds the site name menu at priority 30. Change it after that.
+		add_action( 'admin_bar_menu', [ $this, 'maybe_link_site_name_to_history' ], 100 );
 	}
 
 	/**
@@ -92,14 +97,37 @@ class Start_Page_Service extends Service {
 						value="1"
 						<?php checked( $checked ); ?>
 					/>
-					<?php esc_html_e( 'Open Simple History after login', 'simple-history' ); ?>
+					<?php esc_html_e( 'Use Simple History as my start page', 'simple-history' ); ?>
 				</label>
 				<p class="description">
-					<?php esc_html_e( '🧪 Experimental: show the event log instead of the Dashboard when you log in. Links to other admin pages still open as usual.', 'simple-history' ); ?>
+					<?php
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
+					echo Helpers::get_experimental_tag_html();
+					?>
+					<?php esc_html_e( 'Open the event log instead of the Dashboard when you log in or go to the admin from the toolbar. The Dashboard is still in the menu.', 'simple-history' ); ?>
 				</p>
 			</td>
 		</tr>
 		<?php
+	}
+
+	/**
+	 * Load the "Experimental" tag's styles on the user's own profile screen,
+	 * where the option is shown. The plugin's own styles are not loaded there.
+	 *
+	 * @param string $hook_suffix The current admin page.
+	 */
+	public function enqueue_experimental_tag_style( $hook_suffix ) {
+		if ( $hook_suffix !== 'profile.php' ) {
+			return;
+		}
+
+		wp_enqueue_style(
+			'simple_history_experimental_tag',
+			SIMPLE_HISTORY_DIR_URL . 'css/experimental-tag.css',
+			[],
+			SIMPLE_HISTORY_VERSION
+		);
 	}
 
 	/**
@@ -170,6 +198,42 @@ class Start_Page_Service extends Service {
 		}
 
 		return Helpers::get_history_admin_url();
+	}
+
+	/**
+	 * Point the site name in the front-end toolbar at the event log for opted-in users.
+	 *
+	 * Only the link changes. In wp-admin the site name links to the front end, so
+	 * it is left alone there. The "Dashboard" item in the site name menu, and
+	 * the sites under "My Sites" on multisite, keep linking to the Dashboard.
+	 *
+	 * @param \WP_Admin_Bar $wp_admin_bar The toolbar.
+	 */
+	public function maybe_link_site_name_to_history( $wp_admin_bar ) {
+		if ( is_admin() ) {
+			return;
+		}
+
+		if ( ! $wp_admin_bar->get_node( 'site-name' ) ) {
+			return;
+		}
+
+		$user = wp_get_current_user();
+
+		if ( ! $user->exists() || ! self::user_has_opted_in( $user->ID ) ) {
+			return;
+		}
+
+		if ( ! self::user_can_use( $user ) ) {
+			return;
+		}
+
+		$wp_admin_bar->add_node(
+			[
+				'id'   => 'site-name',
+				'href' => Helpers::get_history_admin_url(),
+			]
+		);
 	}
 
 	/**

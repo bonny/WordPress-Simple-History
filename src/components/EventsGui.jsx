@@ -648,6 +648,150 @@ function EventsGUI() {
 		setExcludeContextFilters,
 	] );
 
+	// Apply the filters an "Ask in your own words" answer came back with
+	// (see AskLogPanel and Ask_Log_Service), replacing the filters the
+	// question is about. Hidden message types and other exclusions stay:
+	// they are the user's own choice of what not to see, not part of the
+	// question. Returns a function that puts the previous filters back.
+	const applyAskLogFilters = useCallback(
+		( filters ) => {
+			const previous = {
+				date: selectedDateOption,
+				from: selectedCustomDateFrom,
+				to: selectedCustomDateTo,
+				q: enteredSearchText,
+				levels: selectedLogLevels,
+				messages: selectedMessageTypes,
+				users: selectedUsersWithId,
+				initiator: selectedInitiator,
+				roles: selectedUserRoles,
+				ip: enteredIPAddress,
+				context: selectedContextFilters,
+				metadata: enteredMetadataSearch,
+				aiOnly: showAIOnly,
+				excludeUsers,
+			};
+
+			// Users the answer asks about are shown even if they were hidden,
+			// for example "What did I change today?" with "Hide my own events"
+			// on. The box says so.
+			const answerUserIds = ( filters?.users || [] ).map( ( user ) =>
+				String( user.id )
+			);
+			const shownHiddenUsers = excludeUsers
+				.filter( ( user ) => answerUserIds.includes( String( user.id ) ) )
+				.map( ( user ) => user.value );
+
+			if ( shownHiddenUsers.length > 0 ) {
+				setExcludeUsers(
+					excludeUsers.filter(
+						( user ) => ! answerUserIds.includes( String( user.id ) )
+					)
+				);
+			}
+
+			// UTC midnight of the day, as the date pickers store it, so the
+			// URL keeps the same calendar day in every time zone.
+			const toUtcDay = ( value, fallback ) => {
+				const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec( value || '' );
+
+				return match
+					? new Date(
+							Date.UTC(
+								Number( match[ 1 ] ),
+								Number( match[ 2 ] ) - 1,
+								Number( match[ 3 ] )
+							)
+					  )
+					: fallback;
+			};
+
+			// The level filter holds translated labels, the answer has slugs.
+			const levelLabels = ( filters?.levels || [] )
+				.map(
+					( slug ) =>
+						LOGLEVELS_OPTIONS.find(
+							( option ) => option.value === slug
+						)?.label
+				)
+				.filter( Boolean );
+
+			// A question that names no time keeps the dates already chosen,
+			// so "When was Akismet deactivated?" also finds older events
+			// when "All dates" is selected.
+			if ( filters?.date ) {
+				setSelectedDateOption( filters.date );
+				setSelectedCustomDateFrom(
+					toUtcDay( filters?.from, SEARCH_FILTER_DEFAULT_START_DATE )
+				);
+				setSelectedCustomDateTo(
+					toUtcDay( filters?.to, SEARCH_FILTER_DEFAULT_END_DATE )
+				);
+			}
+			setEnteredSearchText( filters?.q || '' );
+			setSelectedLogLevels( levelLabels );
+			setSelectedMessageTypes( filters?.messages || [] );
+			setSelectedUsersWithId( filters?.users || [] );
+			setSelectedInitiator( filters?.initiator || [] );
+			setSelectedUserRoles( filters?.roles || [] );
+			setEnteredIPAddress( '' );
+			setSelectedContextFilters( '' );
+			setEnteredMetadataSearch( '' );
+			setShowAIOnly( false );
+
+			const undo = () => {
+				setExcludeUsers( previous.excludeUsers );
+				setSelectedDateOption( previous.date );
+				setSelectedCustomDateFrom( previous.from );
+				setSelectedCustomDateTo( previous.to );
+				setEnteredSearchText( previous.q );
+				setSelectedLogLevels( previous.levels );
+				setSelectedMessageTypes( previous.messages );
+				setSelectedUsersWithId( previous.users );
+				setSelectedInitiator( previous.initiator );
+				setSelectedUserRoles( previous.roles );
+				setEnteredIPAddress( previous.ip );
+				setSelectedContextFilters( previous.context );
+				setEnteredMetadataSearch( previous.metadata );
+				setShowAIOnly( previous.aiOnly );
+			};
+
+			undo.shownHiddenUsers = shownHiddenUsers;
+
+			return undo;
+		},
+		[
+			selectedDateOption,
+			selectedCustomDateFrom,
+			selectedCustomDateTo,
+			enteredSearchText,
+			selectedLogLevels,
+			selectedMessageTypes,
+			selectedUsersWithId,
+			selectedInitiator,
+			selectedUserRoles,
+			enteredIPAddress,
+			selectedContextFilters,
+			enteredMetadataSearch,
+			showAIOnly,
+			excludeUsers,
+			setExcludeUsers,
+			setSelectedDateOption,
+			setSelectedCustomDateFrom,
+			setSelectedCustomDateTo,
+			setEnteredSearchText,
+			setSelectedLogLevels,
+			setSelectedMessageTypes,
+			setSelectedUsersWithId,
+			setSelectedInitiator,
+			setSelectedUserRoles,
+			setEnteredIPAddress,
+			setSelectedContextFilters,
+			setEnteredMetadataSearch,
+			setShowAIOnly,
+		]
+	);
+
 	// Hide every event with the same logger and message key as this event
 	// from the current list. Subtractive search: the user cannot say what
 	// they are looking for, but can recognise what it is not.
@@ -1174,6 +1318,7 @@ function EventsGUI() {
 					setHideOwnEvents={ setHideOwnEvents }
 					handleClearFilters={ handleClearFilters }
 					hasAnyActiveFilters={ hasAnyActiveFilters }
+					onApplyAskLogFilters={ applyAskLogFilters }
 				/>
 			) }
 

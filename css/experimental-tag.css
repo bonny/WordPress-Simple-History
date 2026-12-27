@@ -1,0 +1,42 @@
+/**
+ * The "Experimental" tag shown next to experimental features.
+ *
+ * A file of its own because the tag also appears outside the plugin's pages,
+ * on the user profile screen, where styles.css is not loaded. Markup comes
+ * from Helpers::get_experimental_tag_html() and the ExperimentalTag component.
+ *
+ * Quiet on purpose: grey text and a thin outline, no colour, no hover effect.
+ * #50575e on white is 7.4:1.
+ */
+.sh-ExperimentalTag {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	box-sizing: border-box;
+	min-height: 20px;
+	padding: 1px 7px 1px 5px;
+	border: 1px solid #c3c4c7;
+	border-radius: 999px;
+	color: #50575e;
+	background-color: #fff;
+	font-size: 11px;
+	font-weight: 400;
+	line-height: 16px;
+	letter-spacing: normal;
+	text-transform: none;
+	text-decoration: none;
+	white-space: nowrap;
+	vertical-align: middle;
+}
+
+a.sh-ExperimentalTag:hover,
+a.sh-ExperimentalTag:focus {
+	color: #50575e;
+}
+
+.sh-ExperimentalTag-icon {
+	flex: none;
+	width: 12px;
+	height: 12px;
+	fill: currentColor;
+}

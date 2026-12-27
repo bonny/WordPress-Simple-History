@@ -1243,6 +1243,9 @@ class Post_Logger extends Logger {
 			'attachment',
 			// SecuPress logs.
 			'secupress_log_action',
+			// WordPress's internal cache for embeds, created when the_content
+			// runs outside a post, for example on outgoing emails.
+			'oembed_cache',
 		);
 
 		/**
