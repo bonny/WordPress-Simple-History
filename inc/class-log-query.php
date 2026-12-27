@@ -186,6 +186,16 @@ class Log_Query {
 	private $context_value_max_length = 0;
 
 	/**
+	 * Context keys loaded whatever their length, even with a
+	 * context_value_max_length set.
+	 *
+	 * The event's own state, not logged data: a note keeps up to 20 earlier
+	 * versions and can pass the length limit, and leaving it out would hide
+	 * the note in views that ask only for short values.
+	 */
+	const CONTEXT_KEYS_ALWAYS_LOADED = [ '_annotation', '_reactions', '_sticky' ];
+
+	/**
 	 * Turn the last database error into a WP_Error without the error text.
 	 *
 	 * @param mixed $data Optional. Error data.
@@ -2154,7 +2164,11 @@ class Log_Query {
 		);
 
 		if ( $this->context_value_max_length > 0 ) {
-			$sql_context_query .= sprintf( ' AND LENGTH(value) <= %d', $this->context_value_max_length );
+			$sql_context_query .= sprintf(
+				" AND ( LENGTH(value) <= %d OR `key` IN ('%s') )",
+				$this->context_value_max_length,
+				implode( "','", self::CONTEXT_KEYS_ALWAYS_LOADED )
+			);
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared

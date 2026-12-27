@@ -77,6 +77,34 @@ class ContextValueMaxLengthTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertArrayHasKey( '_user_id', $event->context, 'Short internal keys are still loaded' );
 	}
 
+	public function test_log_query_loads_long_note_over_the_limit() {
+		global $wpdb;
+
+		$event_id = $this->query_newest_event()->id;
+		$long_note = wp_json_encode( [ 'text' => $this->long_value ] );
+
+		$wpdb->insert(
+			\Simple_History\Simple_History::get_instance()->get_contexts_table_name(),
+			[
+				'history_id' => $event_id,
+				'key'        => '_annotation',
+				'value'      => $long_note,
+			]
+		);
+
+		wp_cache_flush();
+
+		$event = ( new Log_Query() )->query(
+			[
+				'posts_per_page'           => 1,
+				'context_value_max_length' => WP_REST_Events_Controller::SHORT_CONTEXT_VALUE_MAX_LENGTH,
+			]
+		)['log_rows'][0];
+
+		$this->assertArrayNotHasKey( 'long_value', $event->context );
+		$this->assertSame( $long_note, $event->context['_annotation'], 'A note past the limit is still loaded' );
+	}
+
 	public function test_rest_short_fields_leave_out_long_values() {
 		// The message shows whether the long value was loaded: without it, its
 		// placeholder stays as it is. Short values still fill theirs.
