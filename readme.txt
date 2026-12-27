@@ -8,33 +8,33 @@ Stable tag: 5.39.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
-Track changes and user activities on your WordPress site. See who created a page, uploaded an attachment, and more, for a complete audit trail.
+See who changed what on your WordPress site: page edits, logins, plugin updates, settings and more, in a log that is easy to read.
 
 ## Description
 
-Trusted by 300,000+ WordPress sites, rated 4.9 stars with [470+ five-star reviews](https://wordpress.org/support/plugin/simple-history/reviews/?filter=5), actively developed since 2010, and translated into 20+ languages.
+Used on 300,000+ WordPress sites, rated 4.9 stars with [470+ five-star reviews](https://wordpress.org/support/plugin/simple-history/reviews/?filter=5), developed since 2010 and translated into 20+ languages.
 
-Simple History is the complete audit log for WordPress. It tracks every meaningful change — content edits, user logins, plugin updates, security events, and more — so site owners, teams, agencies, and developers always know who did what and when. Just install and activate; no configuration required.
+Simple History is an activity log for WordPress. It records content edits, logins, plugin updates, security events and more, so site owners, teams, agencies and developers can see who did what and when. Install and activate it, and it starts logging. There is nothing to set up.
 
-Every event is written to be read: plain language like _Updated page "About us"_, relative timestamps such as "5 minutes ago", and before/after comparisons instead of raw data dumps.
+Every event is written to be read: plain language like _Updated page "About us"_, relative times such as "5 minutes ago", and before and after values instead of raw data.
 
-### 🔍 How Simple History Helps in Real Situations
+### How Simple History helps in real situations
 
 **Track what's happening on your site**
-_"Has anyone done anything today? Ah, Sarah uploaded the new press release and created an article for it. Great — now I don't have to do that."_
+_"Has anyone done anything today? Ah, Sarah uploaded the new press release and created an article for it. Good, now I don't have to do that."_
 
 **Identify issues and debug faster**
 _"The site feels slow since yesterday. Has anyone done anything special? ... Ah, Steven activated 'naughty-plugin-x', that must be it."_
 
 **Keep freelancers & agencies accountable**
-_"I hired a developer to optimize my site. But did they actually do anything? A quick glance at Simple History shows me exactly what they worked on."_
+_"I hired a developer to make my site faster. Did they actually do anything? A quick look at Simple History shows me what they worked on."_
 
 **Spot suspicious activity early**
-_"I see three failed logins from an unfamiliar IP address overnight. Let me click the IP to check all activity from that address — just those attempts, nothing else. Good to know."_
+_"I see three failed logins from an unfamiliar IP address overnight. I click the IP to see all activity from that address. Just those attempts, nothing else. Good to know."_
 
-### ✨ What Simple History Tracks
+### What Simple History logs
 
-#### Security & Monitoring
+#### Security and monitoring
 
 -   Failed user logins with IP tracking and filtering by type (wrong password vs. non-existent username)
 -   Core file integrity checks against official checksums
@@ -42,25 +42,25 @@ _"I see three failed logins from an unfamiliar IP address overnight. Let me clic
 -   Site Health status changes
 -   Admin page access denied events
 
-#### Content & Users
+#### Content and users
 
--   Posts, pages, and custom post types — create, edit, delete, and homepage assignment
--   Attachments with image edit details (crop, rotate, flip, scale) and thumbnail previews
--   Taxonomies with detailed diffs of name, slug, description, and parent
+-   Posts, pages and custom post types: created, edited, deleted, and set as the homepage
+-   Attachments, with image edit details (crop, rotate, flip, scale) and thumbnail previews
+-   Taxonomies, with changes to name, slug, description and parent
 -   Comments, menus (with item-level detail), and widgets
 -   User profiles, logins, logouts, and role changes
--   Notes — the collaboration feature in WordPress 6.9
+-   Notes, the collaboration feature added in WordPress 6.9
 
-#### System & Updates
+#### System and updates
 
--   Plugin lifecycle: install, update, activate, deactivate, delete, and auto-update toggle
--   Theme install, update, activate, switch, and delete
+-   Plugins: installed, updated, activated, deactivated, deleted, and auto-updates turned on or off
+-   Themes: installed, updated, activated, switched and deleted
 -   WordPress core updates (manual and automatic)
 -   Translation and language pack updates
 -   Available update notifications
 -   Settings and option screen changes
 
-#### Privacy & Compliance
+#### Privacy and compliance
 
 -   Privacy data export and user data erasure requests
 -   Privacy page changes
@@ -68,109 +68,109 @@ _"I see three failed logins from an unfamiliar IP address overnight. Let me clic
 -   Sets no cookies and loads no external fonts
 -   WordPress AI plugin activity is logged without ever storing API keys or prompt content
 
-### 🔌 Built-in Third-Party Plugin Support
+### Built-in support for other plugins
 
 Simple History includes built-in logging for:
 
--   **Two Factor** – Logins are logged when the two-factor code is accepted, with the method used, and wrong codes as failed logins
--   **Wordfence** – Whether a login used two-factor authentication and which method, and wrong codes as failed logins
--   **Kadence Security (formerly Solid Security)** – Wrong two-factor codes as failed logins
--   **WordPress AI plugin** – Feature toggles, AI provider and model changes, and connector approval requests, grants, and revocations
--   **Jetpack** – Module activations and deactivations
--   **Advanced Custom Fields (ACF)** – Field group and field changes
--   **User Switching** – User switch events
--   **WP Crontrol** – Cron event and schedule changes
--   **Enable Media Replace** – File replacement details
--   **Limit Login Attempts** – Login attempts, lockouts, and config changes
--   **Redirection** – Redirect and group changes, global settings
--   **Duplicate Post** – Post and page cloning
--   **Beaver Builder** – Layout, template, and settings saves
+-   **Two Factor**: Logins are logged when the two-factor code is accepted, with the method used, and wrong codes as failed logins
+-   **Wordfence**: Whether a login used two-factor authentication and which method, and wrong codes as failed logins
+-   **Kadence Security (formerly Solid Security)**: Wrong two-factor codes as failed logins
+-   **WordPress AI plugin**: Feature toggles, AI provider and model changes, and connector approval requests, grants, and revocations
+-   **Jetpack**: Module activations and deactivations
+-   **Advanced Custom Fields (ACF)**: Field group and field changes
+-   **User Switching**: User switch events
+-   **WP Crontrol**: Cron event and schedule changes
+-   **Enable Media Replace**: File replacement details
+-   **Limit Login Attempts**: Login attempts, lockouts, and config changes
+-   **Redirection**: Redirect and group changes, global settings
+-   **Duplicate Post**: Post and page cloning
+-   **Beaver Builder**: Layout, template, and settings saves
 
 Plugins that log to Simple History themselves include my [CMS Tree Page View](https://wordpress.org/plugins/cms-tree-page-view/) (page moves and new pages) and [Simple SEO](https://wordpress.org/plugins/simple-seo/) (SEO title and description changes, with before and after).
 
 Is your plugin missing? Plugin authors can add support using the [logging API](https://simple-history.com/docs/logging-api/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_logging_api).
 
-### 💬 What Users Say
+### What users say
 
 [470+ five-star reviews](https://wordpress.org/support/plugin/simple-history/reviews/?filter=5) on WordPress.org:
 
--   _"So far the best and most comprehensive logging plugin"_ – [@herrschuessler](https://wordpress.org/support/topic/so-far-the-best-and-most-comprehensive-logging-plugin/)
--   _"The best history plugin I've found"_ – [Rich Mehta](https://wordpress.org/support/topic/the-best-history-plugin-ive-found/)
--   _"Fantastic plugin I use on all sites"_ – [Duncan Michael-MacGregor](https://wordpress.org/support/topic/fantastic-plugin-i-use-on-all-sites/)
--   _"It is a standard plugin for all of our sites"_ – [Mr Tibbs](https://wordpress.org/support/topic/it-is-a-standard-plugin-for-all-of-our-sites/)
+-   _"So far the best and most comprehensive logging plugin"_, [@herrschuessler](https://wordpress.org/support/topic/so-far-the-best-and-most-comprehensive-logging-plugin/)
+-   _"The best history plugin I've found"_, [Rich Mehta](https://wordpress.org/support/topic/the-best-history-plugin-ive-found/)
+-   _"Fantastic plugin I use on all sites"_, [Duncan Michael-MacGregor](https://wordpress.org/support/topic/fantastic-plugin-i-use-on-all-sites/)
+-   _"It is a standard plugin for all of our sites"_, [Mr Tibbs](https://wordpress.org/support/topic/it-is-a-standard-plugin-for-all-of-our-sites/)
 
-### 🚀 View Your Log Everywhere
+### Where you can see the log
 
-Simple History starts tracking instantly after activation — no setup needed. It even imports recent activity so your log isn't empty on day one. Access your log from:
+Simple History starts logging as soon as you activate it. It also imports recent activity, so the log isn't empty on day one. You can see the log in:
 
--   **Dashboard widget** – Activity stats summary and recent events
--   **Admin bar quick view** – Dropdown with latest events on any admin page
--   **Command palette** – Type "Simple History" to jump to the log for the current post
--   **Dedicated admin page** – Full log with search, filters, and insights sidebar
--   **Email reports** – Weekly summary delivered to your inbox
--   **RSS feed** – Password-protected feed for your favorite reader
--   **WP-CLI** – Command-line access for automation and scripting
--   **REST API** – Programmatic access for custom integrations
+-   **Dashboard widget**: Activity stats summary and recent events
+-   **Admin bar quick view**: Dropdown with latest events on any admin page
+-   **Command palette**: Type "Simple History" to jump to the log for the current post
+-   **Dedicated admin page**: Full log with search, filters, and insights sidebar
+-   **Email reports**: Weekly summary delivered to your inbox
+-   **RSS feed**: Password-protected feed for your favorite reader
+-   **WP-CLI**: Command-line access for automation and scripting
+-   **REST API**: Programmatic access for custom integrations
 
-### 📧 Weekly Email Reports – Stay Informed Without Logging In
+### Weekly email reports
 
-[Weekly email reports](https://simple-history.com/features/weekly-email-report/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_email_reports) deliver a summary of your site's activity every Monday morning — total activity, daily breakdown, key metrics (logins, content updates, plugin changes), and direct links to the full log.
+[Weekly email reports](https://simple-history.com/features/weekly-email-report/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_email_reports) send a summary of your site's activity every Monday morning: total activity, a day-by-day breakdown, logins, content updates and plugin changes, with links to the full log.
 
-Perfect for site owners, agencies managing client sites, and teams who need regular updates without logging in. Enable it in settings and [see what the email looks like](https://simple-history.com/features/weekly-email-report/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_email_reports#example-email) before turning it on.
+Useful for site owners, agencies with client sites, and teams who want regular updates without logging in. Turn it on in the settings, and [see what the email looks like](https://simple-history.com/features/weekly-email-report/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_email_reports#example-email) first.
 
-### 🛠️ For Developers & Power Users
+### For developers
 
--   **WP-CLI** – [List, search, and export events](https://simple-history.com/features/wp-cli-commands/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_wp_cli_commands) from the command line — perfect for automation and managing multiple sites
--   **REST API** – Full programmatic access to query the log and add custom events. See the [documentation](https://simple-history.com/docs/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_overview)
--   **Logging API** – [Log your own events](https://simple-history.com/docs/logging-api/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_logging_api) from themes and plugins with a single line of code
--   **RSS feed** – Subscribe to changes using any feed reader
--   **AI & agent-friendly** – The REST API and RSS feed make Simple History accessible to AI agents and automated workflows like Claude Code
--   **Stealth Mode** – Run Simple History completely hidden from the admin interface via code; [Premium](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_stealth_mode) adds a GUI. Ideal for agencies and client sites
+-   **WP-CLI**: [List, search and export events](https://simple-history.com/features/wp-cli-commands/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_wp_cli_commands) from the command line, for scripts and for managing many sites
+-   **REST API**: Query the log and add your own events. See the [documentation](https://simple-history.com/docs/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_overview)
+-   **Logging API**: [Log your own events](https://simple-history.com/docs/logging-api/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_logging_api) from themes and plugins with one line of code
+-   **RSS feed**: Follow changes in any feed reader
+-   **AI agents**: AI agents and scripts, such as Claude Code, can read the log through the REST API and the RSS feed
+-   **Stealth Mode**: Hide Simple History from the admin with code, and [Premium](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_stealth_mode) adds a settings screen for it. Useful on client sites
 
-### 🔆 Extend with Add-ons
+### Add-ons
 
 #### [Simple History Premium](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_premium)
 
-**Alerts & Notifications** – Get notified instantly via Email, Slack, Discord, or Telegram when important events occur. Start quickly with preset rules for common scenarios or build custom rules filtered by event type, user, role, and log level.
+**Alerts**: get an email, Slack, Discord or Telegram message when something important happens. Start from preset rules for common cases, or build your own by event type, user, role and log level.
 
-**Log Forwarding** – Stream events to external destinations: local log files, syslog servers (UDP/TCP/TLS), Datadog, Splunk, webhooks, or external MySQL/MariaDB databases. Perfect for centralized logging, compliance, and backup.
+**Log forwarding**: send events to local log files, syslog servers (UDP/TCP/TLS), Datadog, Splunk, webhooks, or an external MySQL/MariaDB database, for central logging, compliance and backups.
 
-**Enhanced Controls** – Custom retention periods (or keep logs forever), CSV/JSON export of filtered search results, post activity panel in the block editor, custom log entries for team decisions, stealth mode GUI, logger control to fine-tune which events are recorded, and an ad-free experience.
+**More control**: choose how long to keep the log (or keep it forever), export search results to CSV or JSON, see a post's activity in the block editor, add your own log entries for team decisions, manage Stealth Mode from a settings screen, choose which events are logged, and no ads.
 
 #### [WooCommerce Logger](https://simple-history.com/add-ons/woocommerce/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=addons&utm_content=readme_addon_woocommerce)
 
-Track WooCommerce activity: orders, refunds, stock changes, product updates, pricing adjustments, settings modifications, and coupon usage.
+Logs WooCommerce activity: orders, refunds, stock changes, product updates, price changes, settings changes and coupon use.
 
 #### [Debug and Monitor](https://simple-history.com/add-ons/debug-and-monitor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=addons&utm_content=readme_addon_debug_monitor)
 
-Monitor outgoing HTTP requests and emails, debug API calls, and see what's happening under the hood. Essential for developers and support teams.
+Logs outgoing HTTP requests and emails, so you can debug API calls and see what WordPress does in the background. Made for developers and support teams.
 
-### 💚 Sponsor this project
+### Sponsor this project
 
-If you like this plugin please consider [sponsoring the development of the free plugin](https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_sponsor_footer). The plugin has been free since 2010 and will continue to be free.
+If you like this plugin, please consider [sponsoring the development of the free plugin](https://simple-history.com/sponsor/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=sponsorship&utm_content=readme_sponsor_footer). It has been free since 2010 and will stay free.
 
 ## Frequently Asked Questions
 
 ### Is the plugin free?
 
-Yes! Simple History has been free since 2010 and will remain free. To support development and unlock extra features, you can purchase the premium add-on. [View premium features](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=addons&utm_content=readme_addons_overview).
+Yes. Simple History has been free since 2010 and will stay free. The Premium add-on adds more features and supports development. [View premium features](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=addons&utm_content=readme_addons_overview).
 
 ### How do I view the log?
 
-You can access the log in multiple ways:
+You can see the log in several places:
 
 -   The **dashboard** widget with activity stats summary
 -   A **dedicated log page** in the WordPress admin area
 -   The **admin bar** quick view dropdown on any admin page
--   The **WordPress command palette** – type "Simple History" to jump to the log for the current post
+-   The **WordPress command palette**: type "Simple History" to jump to the log for the current post
 
 ### Can I change where the History menu appears in WordPress admin?
 
-Yes! You can customize the menu position in the plugin settings. Choose between showing Simple History at the top or bottom of the main menu, or inside the dashboard menu or tools menu.
+Yes. In the plugin settings you can show Simple History at the top or bottom of the main menu, or inside the Dashboard or Tools menu.
 
 ### Do I need coding skills to use the plugin?
 
-No! Just install and activate the plugin, and it will start collecting activity logs automatically.
+No. Install and activate the plugin, and it starts logging right away.
 
 ### Where is the log stored?
 
@@ -182,19 +182,19 @@ Yes. On the Simple History Export & Tools page you can export the log as **CSV**
 
 ### Is it compatible with other plugins?
 
-Yes! Simple History supports many popular plugins out of the box. Additionally, developers can integrate it with any plugin using the [Logging API](https://simple-history.com/docs/logging-api/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_faq_api).
+Yes. Simple History logs many popular plugins without any setup, and developers can add support for any plugin with the [Logging API](https://simple-history.com/docs/logging-api/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_faq_api).
 
 ### Does Simple History log the WordPress AI plugin?
 
 Yes. When the official WordPress AI plugin is active, Simple History logs when AI features are turned on or off, when a feature's AI provider or model changes, and when plugins or themes request, are granted, or lose access to an AI provider on the Connector Approvals screen.
 
-API keys and AI prompt or response content are never logged — those stay in the AI plugin's own settings.
+API keys and AI prompts or responses are never logged. They stay in the AI plugin's own settings.
 
 ### Will this plugin slow down my website?
 
-No, Simple History is lightweight and optimized for performance. Most logging occurs in the WordPress admin area when a WordPress user performs an action.
+No. Most logging happens in the WordPress admin, when a logged-in user does something.
 
-By default, nothing is logged on the front end, ensuring visitors experience no impact on performance.
+By default nothing is logged on the front end, so visitors aren't affected.
 
 ### Who can view the log?
 
@@ -205,23 +205,23 @@ Access to the log depends on the user's role:
 
 ### Can I exclude certain users from being logged?
 
-Yes, you can exclude users based on **role** or **email** using the [`simple_history/log/do_log`](https://simple-history.com/docs/hooks/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_hooks#simplehistorylogdolog) filter.
+Yes. You can exclude users by role or email with the [`simple_history/log/do_log`](https://simple-history.com/docs/hooks/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_hooks#simplehistorylogdolog) filter.
 
-For more details, check the [hooks documentation](https://simple-history.com/docs/hooks/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_hooks#simplehistorylogdolog).
+For details, see the [hooks documentation](https://simple-history.com/docs/hooks/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_hooks#simplehistorylogdolog).
 
 ### How long is the history kept?
 
 By default, logs are stored for **30 days**. Sites that installed Simple History before version 5.25.0 keep **60 days**.
 
-Upgrade to [Simple History Premium](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_premium) to change this using a GUI.
+Upgrade to [Simple History Premium](https://simple-history.com/add-ons/premium/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_premium) to change this from a settings screen.
 
 ### Can I track changes made by specific users?
 
-Yes! You can **filter logs by username**, making it easy to track individual activity.
+Yes. You can filter the log by user, which makes it easy to follow one person's activity.
 
 ### Is this plugin GDPR compliant?
 
-GDPR compliance depends on **how you use the plugin** and how you handle collected data. WordPress guidelines prohibit plugins from making legal compliance claims, so you should review your site's data policies to ensure compliance.
+GDPR compliance depends on how you use the plugin and how you handle the data it collects. WordPress.org guidelines don't allow plugins to claim legal compliance, so review your site's data policies yourself.
 
 What Simple History does by default:
 
@@ -233,31 +233,31 @@ What Simple History does by default:
 
 The log can contain personal data (called personal information in some laws), such as usernames, email addresses and masked IP addresses. A masked IP address can still be linked to a person through the rest of the log entry. Which privacy laws apply, and what they require, depends on your site, so mention the activity log in your privacy policy. Simple History adds suggested text for this under Settings → Privacy → Policy Guide.
 
-For more information, see our support page [GDPR and Privacy: How Your Data is Stored in Simple History](https://simple-history.com/support/gdpr-and-privacy/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_gdpr_support).
+For more information, see the support page [GDPR and Privacy: How Your Data is Stored in Simple History](https://simple-history.com/support/gdpr-and-privacy/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_doc_gdpr_support).
 
 ## Screenshots
 
-1. The main event log: a clear timeline of who did what on your site, when, and from where — alongside a sidebar with daily activity and your most active users.
+1. The event log: who did what on your site, when, and from where, with a sidebar showing daily activity and your most active users.
 
-2. Content changes show a full before/after diff, so you can see exactly which words were edited on a post or page — not just that something changed.
+2. Content changes show the before and after, so you can see which words were edited on a post or page.
 
-3. User events capture every change to a profile: first and last name, display name, website, role, and more — with the previous value preserved next to the new one.
+3. User events show every change to a profile, such as first and last name, display name, website and role, with the old value next to the new one.
 
-4. Every plugin install, activation, and deactivation is logged with author, version, source, and a link to the plugin — so you always know what's running on your site.
+4. Every plugin install, activation and deactivation is logged with the author, version, source and a link to the plugin.
 
-5. Click any IP address to see where it came from — hostname, organisation, city, and country — then filter every event from that IP or subnet in one click. Ideal for investigating failed logins.
+5. Click an IP address to see its hostname, organisation, city and country, then filter every event from that IP or subnet with one click. Useful when you look into failed logins.
 
-6. Open any event to see the full details Simple History stores behind it: post IDs, user IDs, before/after values, and every other field — the complete audit trail for each entry.
+6. Open an event to see everything Simple History stored for it: post IDs, user IDs, before and after values, and every other field.
 
-7. History Insights shows a chart of daily activity, event counts for today, this week, and this month, and your most active users — all next to the log.
+7. History Insights shows a chart of daily activity, event counts for today, this week and this month, and your most active users, next to the log.
 
-8. Stats and Summaries is a full reporting dashboard: breakdowns of users, posts and pages, plugins, media, and more — for any date range you choose.
+8. Stats and Summaries is a reporting dashboard with breakdowns of users, posts and pages, plugins, media and more, for any date range.
 
-9. Dashboard widget: a compact view of recent activity right on your WordPress Dashboard, so you see what's happened on your site without leaving the page you already check every day.
+9. The Dashboard widget shows recent activity on the WordPress Dashboard, a page you already check every day.
 
-10. Weekly email reports keep you informed without logging in. Pick who receives the digest, preview it, or send a test email — all from the settings page.
+10. Weekly email reports keep you informed without logging in. Choose who gets the email, preview it, or send a test from the settings page.
 
-11. The weekly digest itself: a clean summary of posts, users, logins, plugin changes, and more — delivered straight to your inbox.
+11. The weekly email: a summary of posts, users, logins, plugin changes and more, sent to your inbox.
 
 ## Changelog
 
