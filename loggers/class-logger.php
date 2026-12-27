@@ -1958,106 +1958,19 @@ abstract class Logger {
 	 */
 	private function append_remote_addr_to_context( $context ) {
 		if ( ! isset( $context['_server_remote_addr'] ) ) {
-			// Validate and sanitize REMOTE_ADDR.
-			$remote_addr = '';
-			// phpcs:disable WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders -- REMOTE_ADDR is validated with filter_var() below
-			if ( ! empty( $_SERVER['REMOTE_ADDR'] ) ) {
-				// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__REMOTE_ADDR__
-				$remote_addr = sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) );
-				// Validate that it's a proper IP address.
-				$validated_ip = filter_var( $remote_addr, FILTER_VALIDATE_IP );
-				$remote_addr  = $validated_ip !== false ? $validated_ip : '';
+			// Key by key: array_merge() would renumber integer context keys.
+			foreach ( Helpers::get_remote_addr_context() as $key => $value ) {
+				$context[ $key ] = $value;
 			}
-			// phpcs:enable WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders
+		}
 
-			$context['_server_remote_addr'] = Helpers::privacy_anonymize_ip( $remote_addr );
+		// Append http referer. See Helpers::get_masked_referer() for why it is masked.
+		if ( ! isset( $context['_server_http_referer'] ) ) {
+			$referer = Helpers::get_masked_referer();
 
-			// phpcs:disable Squiz.PHP.CommentedOutCode.Found
-			// Fake some headers to test.
-			// phpcs:disable Squiz.Commenting.InlineComment.InvalidEndChar
-			// $_SERVER['HTTP_CLIENT_IP'] = '216.58.209.99';
-			// $_SERVER['HTTP_X_FORWARDED_FOR'] = '5.35.187.2';
-			// $_SERVER['HTTP_X_FORWARDED'] = '144.63.252.10';
-			// $_SERVER['HTTP_X_CLUSTER_CLIENT_IP'] = '5.35.187.4';
-			// phpcs:enable Squiz.Commenting.InlineComment.InvalidEndChar
-
-			// If web server is behind a load balancer then the ip address will always be the same
-			// See bug report: https://wordpress.org/support/topic/use-x-forwarded-for-http-header-when-logging-remote_addr?replies=1#post-6422981
-			// Note that the x-forwarded-for header can contain multiple ips, comma separated
-			// Also note that the header can be faked
-			// Ref: http://stackoverflow.com/questions/753645/how-do-i-get-the-correct-ip-from-http-x-forwarded-for-if-it-contains-multiple-ip
-			// Ref: http://blackbe.lt/advanced-method-to-obtain-the-client-ip-in-php/
-			// Check for IP in lots of headers
-			// Based on code:
-			// http://blackbe.lt/advanced-method-to-obtain-the-client-ip-in-php/.
-			$ip_keys = Helpers::get_ip_number_header_names();
-
-			// Headers are sent by the client, so cap how many addresses we store.
-			// Without a cap one request with a long header could write thousands of context rows.
-			$max_ips_per_header = 5;
-
-			foreach ( $ip_keys as $key ) {
-				if ( ! array_key_exists( $key, $_SERVER ) ) {
-					continue;
-				}
-
-				// Loop through all IPs.
-				$ip_loop_num = 0;
-				$stored_ips  = [];
-
-				foreach ( explode( ',', sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) ) ) as $ip ) {
-					if ( count( $stored_ips ) >= $max_ips_per_header ) {
-						break;
-					}
-
-					// trim for safety measures.
-					$ip = trim( $ip );
-
-					// attempt to validate IP.
-					if ( Helpers::is_valid_public_ip( $ip ) ) {
-						$ip = Helpers::privacy_anonymize_ip( $ip );
-
-						// Skip addresses already stored for this header.
-						if ( ! in_array( $ip, $stored_ips, true ) ) {
-							// valid, add to context, with loop index appended so we can store many IPs.
-							$key_prefix = Helpers::get_ip_address_context_key_prefix( $key );
-
-							$context[ $key_prefix . $ip_loop_num ] = $ip;
-							$stored_ips[]                          = $ip;
-						}
-					}
-
-					++$ip_loop_num;
-				}
+			if ( $referer !== null ) {
+				$context['_server_http_referer'] = $referer;
 			}
-		} // End if().
-
-		// Append http referer.
-		if (
-			! isset( $context['_server_http_referer'] ) &&
-			isset( $_SERVER['HTTP_REFERER'] )
-		) {
-			// A referer carries the previous page's query string, which sometimes
-			// holds a credential — an access token, a session id. Detective Mode
-			// already masks the query string it stores, and that path is opt-in
-			// and short lived. This one is always on and keeps events for the
-			// full retention period, so it should not be the laxer of the two.
-			//
-			// Masking is by field name, so it only covers the names listed in
-			// Helpers::get_sensitive_field_names(). A password reset "key" and an
-			// OAuth "code" are deliberately not on that list: both are too short
-			// to match on without also swallowing "keywords" and "postcode".
-			//
-			// Masking runs after esc_url_raw() because the replacement value is
-			// not URL safe and would be mangled by it.
-			//
-			// The header is sent by the client, so cap its length like other request values.
-			$context['_server_http_referer'] = Helpers::truncate_request_value(
-				Helpers::mask_sensitive_query_string(
-					esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) )
-				),
-				1000
-			);
 		}
 
 		return $context;
