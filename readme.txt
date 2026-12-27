@@ -289,7 +289,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Added**
 
 -   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?", and the filters are set for you. It uses the AI provider connected under Settings → Connectors (WordPress 7.0 and later), and is shown only to administrators. Only your question and the names of the log's filters are sent to the provider, never any events.
--   Experimental — When failed login throttling kicks in and the attack then stops, the log now gets one event from Simple History saying how many attempts there were in total, how many were not recorded, when they happened, and the username and IP targeted, so the size of an attack stays on record after the throttling banner is gone.
+-   Experimental: when failed login throttling kicks in and the attack then stops, the log gets one event saying how many attempts were not recorded, when they happened, and the last username and IP address tried. The size of an attack stays on record after the throttling banner is gone. Not yet with Premium.
 
 **Changed**
 

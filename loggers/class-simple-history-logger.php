@@ -62,7 +62,7 @@ class Simple_History_Logger extends Logger {
 				'channel_auto_disabled'           => _x( 'Auto-disabled log forwarding channel "{channel_name}" after {failure_count} consecutive failures', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				'log_forwarding_settings_updated' => _x( 'Updated Log Forwarding settings', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 				self::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED => _x(
-					'Recorded {failed_login_recorded_count} failed login attempts in a row, then stopped recording to keep the log small. {failed_login_not_recorded_count} more attempts followed.',
+					'Recorded {failed_login_recorded_count} failed login attempts in a row, then stopped recording to keep the log small. At least {failed_login_not_recorded_count} more attempts followed.',
 					'Logger: SimpleHistoryLogger',
 					'simple-history'
 				),
@@ -131,6 +131,19 @@ class Simple_History_Logger extends Logger {
 			);
 		}
 
+		if ( $message_key === self::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED && isset( $context['failed_login_not_recorded_count'] ) ) {
+			// "At least": attempts that arrive at the same moment can each miss
+			// the other's count, so the number can come out a little low.
+			/* translators: Keep the placeholders: {failed_login_recorded_count} is how many attempts were logged, {failed_login_not_recorded_count} how many were not. */
+			return _nx(
+				'Recorded {failed_login_recorded_count} failed login attempts in a row, then stopped recording to keep the log small. At least {failed_login_not_recorded_count} more attempt followed.',
+				'Recorded {failed_login_recorded_count} failed login attempts in a row, then stopped recording to keep the log small. At least {failed_login_not_recorded_count} more attempts followed.',
+				(int) $context['failed_login_not_recorded_count'],
+				'Logger: SimpleHistoryLogger',
+				'simple-history'
+			);
+		}
+
 		return null;
 	}
 
@@ -142,6 +155,9 @@ class Simple_History_Logger extends Logger {
 	 */
 	public function get_log_row_plain_text_output( $row ) {
 		$message_key = $row->context['_message_key'] ?? null;
+
+		// Pick the plural form from the raw count, before it is formatted.
+		$message = $this->get_message_for_count( $message_key, $row->context ?? [] );
 
 		if ( $message_key === self::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED ) {
 			// "4,183" reads as a count; "4183" reads as an id. Format a copy so
@@ -156,8 +172,6 @@ class Simple_History_Logger extends Logger {
 				$row->context[ $key ] = number_format_i18n( (int) $row->context[ $key ] );
 			}
 		}
-
-		$message = $this->get_message_for_count( $message_key, $row->context ?? [] );
 
 		if ( $message === null ) {
 			return parent::get_log_row_plain_text_output( $row );
@@ -748,7 +762,10 @@ class Simple_History_Logger extends Logger {
 		return [
 			[
 				'url'    => $url,
-				'label'  => __( 'Configure failed login attempts', 'simple-history' ),
+				// On free sites the tab is a preview of Premium's settings.
+				'label'  => Helpers::is_premium_add_on_active()
+					? __( 'Configure failed login attempts', 'simple-history' )
+					: __( 'View failed login settings', 'simple-history' ),
 				'action' => 'edit',
 			],
 		];
@@ -894,8 +911,8 @@ class Simple_History_Logger extends Logger {
 		}
 
 		$dates = [
+			'failed_login_first_not_recorded_date' => _x( 'First attempt not recorded', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 			'failed_login_last_date'               => _x( 'Last attempt', 'Logger: SimpleHistoryLogger', 'simple-history' ),
-			'failed_login_first_not_recorded_date' => _x( 'First unrecorded attempt', 'Logger: SimpleHistoryLogger', 'simple-history' ),
 		];
 
 		foreach ( $dates as $key => $label ) {
@@ -912,8 +929,10 @@ class Simple_History_Logger extends Logger {
 
 		$group->add_items(
 			[
-				new Event_Details_Item( 'failed_login_username', _x( 'Username targeted', 'Logger: SimpleHistoryLogger', 'simple-history' ) ),
-				new Event_Details_Item( 'failed_login_ip', _x( 'IP address', 'Logger: SimpleHistoryLogger', 'simple-history' ) ),
+				new Event_Details_Item( 'failed_login_username', _x( 'Last username tried', 'Logger: SimpleHistoryLogger', 'simple-history' ) ),
+				new Event_Details_Item( 'failed_login_ip', _x( 'Last IP address', 'Logger: SimpleHistoryLogger', 'simple-history' ) ),
+				// Sent by the client in a forwarding header, so it may be made up.
+				new Event_Details_Item( 'failed_login_forwarded_ip', _x( 'Forwarded IP address (not verified)', 'Logger: SimpleHistoryLogger', 'simple-history' ) ),
 			]
 		);
 

@@ -149,8 +149,79 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 
 		$this->assertSame( '10.0.0.x', $context['_server_remote_addr'] );
 		$this->assertSame( '198.51.100.x', $context['_server_http_x_forwarded_for_0'], 'Forwarded IPs from the attack must survive on the summary' );
-		$this->assertSame( '198.51.100.x', $context['failed_login_ip'], 'Behind a proxy the forwarded IP is the attacker, not the proxy' );
+		$this->assertSame( '10.0.0.x', $context['failed_login_ip'], 'The shown IP is the address the request came from' );
+		$this->assertSame( '198.51.100.x', $context['failed_login_forwarded_ip'], 'A forwarded IP is shown next to it, never instead of it' );
 		$this->assertSame( 'https://example.com/wp-login.php', $context['_server_http_referer'] );
+	}
+
+	public function test_a_spoofed_forwarding_header_does_not_replace_the_remote_address() {
+		$_SERVER['REMOTE_ADDR']     = '203.0.113.10';
+		$_SERVER['HTTP_CLIENT_IP']  = '8.8.8.8';
+
+		$this->run_burst( self::THRESHOLD + 2, false );
+		unset( $_SERVER['HTTP_CLIENT_IP'] );
+		$this->end_burst();
+
+		[ , $context ] = $this->get_summary_write();
+
+		$this->assertSame( '203.0.113.x', $context['failed_login_ip'] );
+		$this->assertSame( '8.8.8.x', $context['failed_login_forwarded_ip'] ?? null );
+	}
+
+	public function test_no_forwarded_ip_row_without_a_forwarding_header() {
+		Failed_Login_Limit_Service::track_suppressed_attempt( [ 'login' => 'admin', '_server_remote_addr' => '203.0.113.10' ], 100 );
+		Failed_Login_Limit_Service::end_burst();
+
+		[ , $context ] = $this->get_summary_write();
+
+		$this->assertArrayNotHasKey( 'failed_login_forwarded_ip', $context );
+	}
+
+	public function test_summary_does_not_take_the_referer_of_whoever_ended_the_burst() {
+		unset( $_SERVER['HTTP_REFERER'] );
+		$this->run_burst( self::THRESHOLD + 2, false );
+
+		$_SERVER['HTTP_REFERER'] = 'https://example.com/wp-admin/post.php?post=1&action=edit';
+		$this->end_burst();
+
+		[ , $context ] = $this->get_summary_write();
+
+		$this->assertStringNotContainsString( 'wp-admin', (string) ( $context['_server_http_referer'] ?? '' ) );
+	}
+
+	public function test_a_username_with_invalid_utf8_still_gets_a_summary() {
+		for ( $i = 0; $i < 3; $i++ ) {
+			Failed_Login_Limit_Service::track_suppressed_attempt( [ 'login' => "adm\x81in", '_server_remote_addr' => '203.0.113.10' ], 100 );
+		}
+
+		$this->assertIsArray( get_option( 'sh_core_failed_login_burst' ), 'The burst record was saved' );
+
+		Failed_Login_Limit_Service::end_burst();
+
+		[ , $context ] = $this->get_summary_write();
+
+		$this->assertSame( '3', (string) $context['failed_login_not_recorded_count'] );
+		$this->assertTrue( mb_check_encoding( $context['failed_login_username'], 'UTF-8' ) );
+	}
+
+	public function test_ending_a_burst_twice_writes_one_summary() {
+		Failed_Login_Limit_Service::track_suppressed_attempt( [ 'login' => 'admin', '_server_remote_addr' => '203.0.113.10' ], 100 );
+		Failed_Login_Limit_Service::end_burst();
+		Failed_Login_Limit_Service::end_burst();
+
+		$summaries = array_filter(
+			$this->writes,
+			static function ( $write ) {
+				return ( $write[1]['_message_key'] ?? '' ) === Simple_History_Logger::MESSAGE_KEY_FAILED_LOGINS_NOT_RECORDED;
+			}
+		);
+
+		$this->assertCount( 1, $summaries );
+	}
+
+	public function test_summary_ips_follow_the_view_ip_capability() {
+		$this->assertTrue( \Simple_History\Helpers::is_ip_address_context_key( 'failed_login_ip' ) );
+		$this->assertTrue( \Simple_History\Helpers::is_ip_address_context_key( 'failed_login_forwarded_ip' ) );
 	}
 
 	public function test_only_ip_keys_are_taken_from_a_caller_supplied_context() {
@@ -313,7 +384,7 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 		$details = $this->sh_logger->get_log_row_details_output( $this->make_row( $context ) );
 
 		$this->assertInstanceOf( \Simple_History\Event_Details\Event_Details_Group::class, $details );
-		$this->assertCount( 7, $details->items, 'Total, recorded, not recorded, last attempt, first unrecorded, username, IP' );
+		$this->assertCount( 8, $details->items, 'Total, recorded, not recorded, first not recorded, last attempt, username, IP, forwarded IP (shown only when set)' );
 	}
 
 	public function test_summary_message_reads_as_a_sentence_with_formatted_numbers() {
@@ -325,10 +396,22 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 		[ , $context ] = $this->get_summary_write();
 
 		$this->assertSame(
-			'Recorded 100 failed login attempts in a row, then stopped recording to keep the log small. 4,183 more attempts followed.',
+			'Recorded 100 failed login attempts in a row, then stopped recording to keep the log small. At least 4,183 more attempts followed.',
 			$this->sh_logger->get_log_row_plain_text_output( $this->make_row( $context ) )
 		);
 		$this->assertSame( '4183', (string) $context['failed_login_not_recorded_count'], 'Stored value stays a plain integer' );
+	}
+
+	public function test_summary_message_is_singular_for_one_attempt() {
+		Failed_Login_Limit_Service::track_suppressed_attempt( [ 'login' => 'admin', '_server_remote_addr' => '203.0.113.10' ], 100 );
+		Failed_Login_Limit_Service::end_burst();
+
+		[ , $context ] = $this->get_summary_write();
+
+		$this->assertStringEndsWith(
+			'At least 1 more attempt followed.',
+			$this->sh_logger->get_log_row_plain_text_output( $this->make_row( $context ) )
+		);
 	}
 
 	public function test_action_link_points_at_the_failed_logins_settings_this_site_has() {
@@ -340,7 +423,7 @@ class FailedLoginSuppressionSummaryTest extends \Codeception\TestCase\WPTestCase
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
 		$links = $this->sh_logger->get_action_links( $this->make_row( $context ) );
 
-		$this->assertSame( 'Configure failed login attempts', $links[0]['label'] ?? null );
+		$this->assertSame( 'View failed login settings', $links[0]['label'] ?? null, 'On free sites the tab is a preview' );
 		// Without premium, core's own failed-logins settings sub-tab is the only page that exists.
 		$this->assertStringContainsString( 'selected-sub-tab=general_settings_subtab_failed_logins', $links[0]['url'] );
 	}

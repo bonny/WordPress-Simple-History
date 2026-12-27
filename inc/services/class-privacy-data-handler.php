@@ -366,7 +366,7 @@ class Privacy_Data_Handler extends Service {
 	 */
 	private function get_email_match_keys() {
 		if ( $this->email_context_keys_cache === null ) {
-			$keys = array( '_user_email', 'comment_author_email', 'login_email', 'failed_username', 'login' );
+			$keys = array( '_user_email', 'comment_author_email', 'login_email', 'failed_username', 'login', 'failed_login_username' );
 
 			/**
 			 * Filters the context keys whose value can be a person's email
@@ -411,7 +411,7 @@ class Privacy_Data_Handler extends Service {
 
 		$keys = array(
 			'id'    => array( 'created_user_id', 'edited_user_id', 'deleted_user_id', 'old_user_id', 'reassign_user_id', 'login_id', 'user_id' ),
-			'login' => array( 'created_user_login', 'edited_user_login', 'deleted_user_login', 'login', 'failed_username', 'user_login', 'user_login_to', 'user_login_from' ),
+			'login' => array( 'created_user_login', 'edited_user_login', 'deleted_user_login', 'login', 'failed_username', 'failed_login_username', 'user_login', 'user_login_to', 'user_login_from' ),
 			'email' => array( 'created_user_email', 'edited_user_email', 'deleted_user_email', 'login_email', 'user_email' ),
 		);
 
@@ -1256,13 +1256,18 @@ class Privacy_Data_Handler extends Service {
 	}
 
 	/**
-	 * Whether a context key holds a request IP address: `_server_remote_addr`
-	 * or a proxy-header variant stored as `_server_http_*_N`.
+	 * Whether a context key holds a request IP address: `_server_remote_addr`,
+	 * a proxy-header variant stored as `_server_http_*_N`, or the attacker IP
+	 * on the failed login summary.
 	 *
 	 * @param string $key Context key.
 	 * @return bool
 	 */
 	private function is_ip_context_key( $key ) {
+		if ( in_array( $key, array( 'failed_login_ip', 'failed_login_forwarded_ip' ), true ) ) {
+			return true;
+		}
+
 		return $key === '_server_remote_addr' || preg_match( '/^_server_http_.+_[0-9]+$/', $key ) === 1;
 	}
 

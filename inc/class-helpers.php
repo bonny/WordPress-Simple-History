@@ -494,7 +494,7 @@ class Helpers {
 	 */
 	public static function get_ip_address_context_keys() {
 		return array_merge(
-			array( 'comment_author_IP', 'ip' ),
+			array( 'comment_author_IP', 'ip', 'failed_login_ip', 'failed_login_forwarded_ip' ),
 			Services\CLI_Origin_Detector::SENSITIVE_CONTEXT_KEYS
 		);
 	}

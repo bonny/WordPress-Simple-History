@@ -187,8 +187,8 @@ class Failed_Login_Limit_Service extends Service {
 
 		$burst['not_recorded_count'] = (int) ( $burst['not_recorded_count'] ?? 0 ) + 1;
 		$burst['last_date']          = $now;
-		$burst['last_username']      = (string) ( $context['login'] ?? $context['failed_username'] ?? '' );
-		$burst['request_context']    = self::get_request_context( $context );
+		$burst['last_username']      = self::to_valid_utf8( (string) ( $context['login'] ?? $context['failed_username'] ?? '' ) );
+		$burst['request_context']    = array_map( [ self::class, 'to_valid_utf8' ], self::get_request_context( $context ) );
 
 		update_option( self::OPTION_BURST, $burst, false );
 	}
@@ -212,8 +212,14 @@ class Failed_Login_Limit_Service extends Service {
 	public static function end_burst() {
 		$burst = get_option( self::OPTION_BURST );
 
-		if ( $burst !== false ) {
-			delete_option( self::OPTION_BURST );
+		if ( $burst === false ) {
+			return;
+		}
+
+		// Two requests can end the same burst at once. Only the one that
+		// actually deletes the record writes the summary.
+		if ( ! delete_option( self::OPTION_BURST ) ) {
+			return;
 		}
 
 		if ( ! is_array( $burst ) || (int) ( $burst['not_recorded_count'] ?? 0 ) < 1 ) {
@@ -237,6 +243,13 @@ class Failed_Login_Limit_Service extends Service {
 		$recorded_count     = (int) ( $burst['recorded_count'] ?? 0 );
 		$not_recorded_count = (int) $burst['not_recorded_count'];
 
+		// The attacker's request details, never those of whoever ended the burst:
+		// an empty referer keeps the logger from adding the current one.
+		$request_context += [ '_server_http_referer' => '' ];
+
+		$forwarded_ip = self::get_forwarded_ip_from_request_context( $request_context );
+		$remote_ip    = (string) ( $request_context['_server_remote_addr'] ?? '' );
+
 		$context = array_merge(
 			$request_context,
 			[
@@ -247,9 +260,13 @@ class Failed_Login_Limit_Service extends Service {
 				'failed_login_first_not_recorded_date' => $burst['first_date'] ?? '',
 				'failed_login_last_date'               => $burst['last_date'] ?? '',
 				'failed_login_username'                => $burst['last_username'] ?? '',
-				'failed_login_ip'                      => self::get_client_ip_from_request_context( $request_context ),
+				'failed_login_ip'                      => $remote_ip,
 			]
 		);
+
+		if ( $forwarded_ip !== '' && $forwarded_ip !== $remote_ip ) {
+			$context['failed_login_forwarded_ip'] = $forwarded_ip;
+		}
 
 		if ( ! empty( $burst['last_date'] ) ) {
 			$context['_date'] = $burst['last_date'];
@@ -315,14 +332,38 @@ class Failed_Login_Limit_Service extends Service {
 	}
 
 	/**
-	 * Pick the IP to show as "the attacker": the first forwarded public IP when the
-	 * site sits behind a proxy, otherwise the remote address. Headers are tried in
-	 * the same order the logger stores them.
+	 * Replace invalid UTF-8 so the burst record can always be saved.
+	 *
+	 * The database refuses an option value with invalid UTF-8, and
+	 * update_option() then fails without a word. An attacker who sent such a
+	 * username every time would leave no record and so no summary.
+	 *
+	 * @param string $value Value from the request.
+	 * @return string
+	 */
+	private static function to_valid_utf8( $value ) {
+		$value = (string) $value;
+
+		if ( wp_check_invalid_utf8( $value ) !== '' || $value === '' ) {
+			return $value;
+		}
+
+		// Only text that is already broken gets here, so a plain ASCII copy
+		// with every other byte shown as "?" loses nothing worth keeping.
+		return (string) preg_replace( '/[^\x20-\x7E]/', '?', $value );
+	}
+
+	/**
+	 * The first IP a forwarding header claims for the attacker, if any.
+	 *
+	 * Any client can send these headers, so the summary shows this next to
+	 * the remote address, never instead of it. Headers are tried in the same
+	 * order the logger stores them.
 	 *
 	 * @param array<string,string> $request_context Keys as returned by get_request_context().
 	 * @return string
 	 */
-	private static function get_client_ip_from_request_context( $request_context ) {
+	private static function get_forwarded_ip_from_request_context( $request_context ) {
 		foreach ( Helpers::get_ip_address_context_key_prefixes() as $prefix ) {
 			if ( $prefix === '_server_remote_addr' ) {
 				continue;
@@ -335,7 +376,7 @@ class Failed_Login_Limit_Service extends Service {
 			}
 		}
 
-		return (string) ( $request_context['_server_remote_addr'] ?? '' );
+		return '';
 	}
 
 	/**
