@@ -37,6 +37,8 @@ scripts/parallel-dev.sh down issue-42-some-feature --remove
 scripts/parallel-dev.sh logs issue-42-some-feature
 ```
 
+Sites listen on 127.0.0.1 only, because they have a known admin login. Playground has no setting for this, so the script loads `scripts/playground-local-only.cjs` into it, and stops the site with an error if it still ends up open to the network. To open a site from another computer, tunnel the port (`ssh -N -L 9400:127.0.0.1:9400 <host>`) and make the site's `.test` name resolve to 127.0.0.1 there.
+
 Per-instance state lives inside the worktree as `.playground.json` / `.playground.log` / `.playground-blueprint.json` (all gitignored).
 
 ### REST API access (Basic auth)
