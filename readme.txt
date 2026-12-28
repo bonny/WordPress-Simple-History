@@ -304,6 +304,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 -   On History Insights and in the sidebar, the user avatars show a focus ring when you reach them with the keyboard, and the name and event count appear then too, not only on mouse hover. The section titles on History Insights are easier to read: they are no longer faded, and the "Notes" title has enough contrast.
 -   Theme updates that fail at download or unzip being logged as successful, or not logged at all.
 -   Themes already up to date being logged as updated when included in a bulk update.
+-   Automatic theme updates showing the old version number as the new one.
 -   Failed automatic plugin updates showing "Disabling Maintenance mode" as the error message instead of the reason.
 
 ### 5.39.1 (December 2026)

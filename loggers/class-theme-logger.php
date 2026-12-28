@@ -532,6 +532,12 @@ class Theme_Logger extends Logger {
 				);
 			} else {
 				// Theme update succeeded.
+				// WordPress does not clear its theme cache before this point during automatic
+				// updates, so the version read above can be the old one. Not done for failed
+				// updates, whose files may be missing until WordPress restores the backup.
+				$theme_info_object->cache_delete();
+				$theme_version = $theme_info_object->get( 'Version' );
+
 				if ( ! $theme_version ) {
 					continue;
 				}

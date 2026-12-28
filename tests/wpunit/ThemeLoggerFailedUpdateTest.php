@@ -232,12 +232,40 @@ class ThemeLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 			file_get_contents( get_theme_root() . '/' . self::SLUG . '/style.css' )
 		);
 
-		// theme_version is not checked: it is the old version, because WordPress
-		// does not clear its theme cache during automatic updates.
+		$this->assert_one_updated_event();
+	}
+
+	public function test_successful_single_update_that_keeps_update_cache_logs_new_version() {
+		$this->offer_update( self::SLUG, $this->write_theme_zip( self::SLUG ) );
+
+		// Fill the theme cache with the old version. WordPress does not clear it
+		// before upgrader_process_complete when called like this, as automatic updates do.
+		$this->assertSame( '1.0.0', wp_get_theme( self::SLUG )->get( 'Version' ) );
+
+		( new Theme_Upgrader( new WP_Ajax_Upgrader_Skin() ) )->upgrade( self::SLUG, array( 'clear_update_cache' => false ) );
+		$this->close_skin_output_buffers();
+		$this->run_theme_logger_shutdown();
+
+		$this->assert_one_updated_event();
+	}
+
+	public function test_automatic_update_that_fails_at_install_is_logged_once() {
+		$this->offer_update( self::SLUG, $this->write_theme_zip( self::SLUG ) );
+
+		add_filter(
+			'upgrader_source_selection',
+			function () {
+				return new WP_Error( 'probe_install_failed', 'Install failed.' );
+			}
+		);
+
+		$this->assertNotTrue( $this->run_automatic_update() );
+
 		$events = $this->theme_events();
-		$this->assertSame( array( 'theme_updated' ), array_column( $events, '_message_key' ) );
+		$this->assertSame( array( 'theme_update_failed' ), array_column( $events, '_message_key' ) );
+		$this->assertSame( self::SLUG, $events[0]['theme_name'] );
 		$this->assertSame( '1.0.0', $events[0]['theme_prev_version'] );
-		$this->assertArrayNotHasKey( 'error_code', $events[0] );
+		$this->assertSame( 'probe_install_failed', $events[0]['rollback_error_code'] );
 	}
 
 	public function test_successful_bulk_update_is_logged_as_updated() {
