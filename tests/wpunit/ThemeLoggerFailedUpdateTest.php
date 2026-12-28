@@ -159,6 +159,7 @@ class ThemeLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	public function test_bulk_update_refused_for_wordpress_version_is_logged_as_failed() {
+		$this->skip_without_bulk_version_checks();
 		$this->offer_update( self::SLUG, $this->write_theme_zip( self::SLUG ), array( 'requires' => '99.0' ) );
 
 		$this->run_bulk_update( array( self::SLUG ) );
@@ -168,6 +169,7 @@ class ThemeLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	public function test_bulk_update_refused_for_php_version_is_logged_as_failed() {
+		$this->skip_without_bulk_version_checks();
 		$this->offer_update( self::SLUG, $this->write_theme_zip( self::SLUG ), array( 'requires_php' => '99.0' ) );
 
 		$this->run_bulk_update( array( self::SLUG ) );
@@ -204,15 +206,40 @@ class ThemeLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	public function test_bulk_update_that_fails_at_install_is_still_logged_once() {
-		// Unzips fine, but has no style.css.
-		$this->offer_update( self::SLUG, $this->write_zip( self::SLUG . '/readme.txt', 'Not a theme.' ) );
+		$this->offer_update( self::SLUG, $this->write_theme_zip( self::SLUG ) );
+		$this->fail_install_at( 'upgrader_source_selection' );
 
 		$this->run_bulk_update( array( self::SLUG ) );
 
 		$events = $this->theme_events();
 		$this->assertSame( array( 'theme_update_failed' ), array_column( $events, '_message_key' ) );
 		$this->assertSame( '1.0.0', $events[0]['theme_prev_version'] );
-		$this->assertSame( 'incompatible_archive_theme_no_style', $events[0]['rollback_error_code'] );
+		$this->assertSame( 'probe_install_failed', $events[0]['rollback_error_code'] );
+	}
+
+	public function test_bulk_update_that_fails_after_files_were_moved_to_backup_is_logged_once() {
+		$this->offer_update( self::SLUG, $this->write_theme_zip( self::SLUG ) );
+
+		// The theme's files are gone here, until WordPress restores them on shutdown.
+		$this->fail_install_at( 'upgrader_clear_destination' );
+
+		$this->run_bulk_update( array( self::SLUG ) );
+		$this->assertFileDoesNotExist( get_theme_root() . '/' . self::SLUG . '/style.css' );
+
+		$events = $this->theme_events();
+		$this->assertSame( array( 'theme_update_failed' ), array_column( $events, '_message_key' ) );
+		$this->assertSame( self::SLUG, $events[0]['theme_name'] );
+		$this->assertSame( '1.0.0', $events[0]['theme_prev_version'] );
+	}
+
+	public function test_theme_skipped_as_up_to_date_after_an_update_in_the_same_request_is_not_logged_again() {
+		$this->offer_update( self::SLUG, $this->write_theme_zip( self::SLUG ) );
+		$this->run_bulk_update( array( self::SLUG ) );
+
+		$this->offers = array();
+		$this->run_bulk_update( array( self::SLUG ) );
+
+		$this->assert_one_updated_event();
 	}
 
 	public function test_successful_single_update_is_logged_as_updated() {
@@ -252,12 +279,7 @@ class ThemeLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 	public function test_automatic_update_that_fails_at_install_is_logged_once() {
 		$this->offer_update( self::SLUG, $this->write_theme_zip( self::SLUG ) );
 
-		add_filter(
-			'upgrader_source_selection',
-			function () {
-				return new WP_Error( 'probe_install_failed', 'Install failed.' );
-			}
-		);
+		$this->fail_install_at( 'upgrader_source_selection' );
 
 		$this->assertNotTrue( $this->run_automatic_update() );
 
@@ -339,6 +361,30 @@ class ThemeLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( '1.0.0', $events[0]['theme_prev_version'] );
 		$this->assertSame( '2.0.0', $events[0]['theme_version'] );
 		$this->assertArrayNotHasKey( 'error_code', $events[0] );
+	}
+
+	/**
+	 * Theme_Upgrader::bulk_upgrade() checks required versions since WordPress 6.5.
+	 */
+	private function skip_without_bulk_version_checks(): void {
+		if ( version_compare( get_bloginfo( 'version' ), '6.5', '<' ) ) {
+			$this->markTestSkipped( 'Bulk theme updates do not check required versions before WordPress 6.5.' );
+		}
+	}
+
+	/**
+	 * Make the update fail while the package is being installed.
+	 *
+	 * @param string $filter Upgrader filter to return an error from.
+	 */
+	private function fail_install_at( string $filter ): void {
+		add_filter(
+			$filter,
+			function () {
+				return new WP_Error( 'probe_install_failed', 'Install failed.' );
+			},
+			99
+		);
 	}
 
 	private function run_single_update( $skin ): void {
@@ -542,10 +588,6 @@ class ThemeLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 		}
 
 		return $this->write_zip_files( $files );
-	}
-
-	private function write_zip( string $name, string $content ): string {
-		return $this->write_zip_files( array( $name => $content ) );
 	}
 
 	private function write_zip_files( array $files ): string {

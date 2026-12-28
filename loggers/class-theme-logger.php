@@ -557,6 +557,10 @@ class Theme_Logger extends Logger {
 				);
 			}
 		}
+
+		// The results are used now. Kept, they would make a later bulk update in the same
+		// request log a theme as updated again when it is skipped as up to date.
+		$this->package_results = array_diff_key( $this->package_results, array_flip( $arr_themes ) );
 	}
 
 	/**
