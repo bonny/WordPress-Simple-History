@@ -44,6 +44,15 @@ class Theme_Logger extends Logger {
 	protected $package_results = [];
 
 	/**
+	 * Theme updates that got as far as downloading the package, with theme slug as key.
+	 * An update that is here but not in $package_results failed before it was
+	 * installed, for example when the download or unzip failed.
+	 *
+	 * @var array<string,array<string,mixed>> Array with upgrader, package and new_version for each theme.
+	 */
+	protected $update_downloads = [];
+
+	/**
 	 * Return logger info
 	 *
 	 * @return array
@@ -140,6 +149,12 @@ class Theme_Logger extends Logger {
 		add_filter( 'upgrader_install_package_result', array( $this, 'on_upgrader_install_package_result' ), 10, 2 );
 		add_action( 'upgrader_process_complete', array( $this, 'on_upgrader_process_complete_theme_install' ), 10, 2 );
 		add_action( 'upgrader_process_complete', array( $this, 'on_upgrader_process_complete_theme_update' ), 10, 2 );
+
+		// Remember which theme updates started downloading. An update that fails at
+		// download or unzip never reaches upgrader_install_package_result, and a
+		// single (non bulk) update that fails there never fires upgrader_process_complete.
+		add_filter( 'upgrader_pre_download', array( $this, 'on_upgrader_pre_download' ), 10, 4 );
+		add_action( 'shutdown', array( $this, 'log_single_updates_failed_before_install' ) );
 
 		// Runs before the theme files are replaced, which is our only chance to
 		// see what version a theme had before it was updated.
@@ -253,6 +268,106 @@ class Theme_Logger extends Logger {
 	}
 
 	/**
+	 * Remember that a theme update is about to download its package.
+	 * Fired from WP_Upgrader::download_package(), once per theme.
+	 *
+	 * @param false|string|\WP_Error $reply      Whether to bail without returning the package. Returned unchanged.
+	 * @param string                 $package    The package file name or URL.
+	 * @param \WP_Upgrader           $upgrader   The WP_Upgrader instance.
+	 * @param array                  $hook_extra Extra arguments passed to hooked filters.
+	 * @return false|string|\WP_Error
+	 */
+	public function on_upgrader_pre_download( $reply, $package, $upgrader = null, $hook_extra = [] ) {
+		if ( ! $upgrader instanceof \Theme_Upgrader || ! is_array( $hook_extra ) || empty( $hook_extra['theme'] ) ) {
+			return $reply;
+		}
+
+		// Theme installs have no 'theme' key, but be explicit: only updates.
+		if ( isset( $hook_extra['action'] ) && $hook_extra['action'] !== 'update' ) {
+			return $reply;
+		}
+
+		$theme_slug = $hook_extra['theme'];
+
+		// The update_themes transient is cleared before upgrader_process_complete fires,
+		// so read the version being updated to now.
+		$update_themes = get_site_transient( 'update_themes' );
+		$new_version   = $update_themes->response[ $theme_slug ]['new_version'] ?? '';
+
+		// A new attempt: forget the result of any earlier attempt in this request.
+		unset( $this->package_results[ $theme_slug ] );
+
+		$this->update_downloads[ $theme_slug ] = [
+			'upgrader'    => $upgrader,
+			'package'     => is_string( $package ) ? $package : '',
+			'new_version' => is_string( $new_version ) ? $new_version : '',
+		];
+
+		return $reply;
+	}
+
+	/**
+	 * Log single (non bulk) theme updates that failed before the package was installed.
+	 *
+	 * When the download or unzip fails, Theme_Upgrader::upgrade() returns without
+	 * firing upgrader_process_complete, so nothing else logs the failure.
+	 * Automatic updates also use upgrade().
+	 * Runs on shutdown, when the request is done with any updates.
+	 *
+	 * @return void
+	 */
+	public function log_single_updates_failed_before_install() {
+		foreach ( $this->update_downloads as $theme_slug => $download ) {
+			if ( $download['upgrader']->bulk || isset( $this->package_results[ $theme_slug ] ) ) {
+				continue;
+			}
+
+			unset( $this->update_downloads[ $theme_slug ] );
+
+			$this->log_update_failed_before_install(
+				$theme_slug,
+				$download,
+				Plugin_Logger::get_error_from_upgrader_skin( $download['upgrader'] )
+			);
+		}
+	}
+
+	/**
+	 * Log a theme update that failed before the package was installed.
+	 *
+	 * The previous version is not added: the stored versions are from an earlier
+	 * update, since upgrader_pre_install never fired for this one.
+	 *
+	 * @param string     $theme_slug Theme slug.
+	 * @param array|null $download   Entry from $update_downloads, null if the download never started.
+	 * @param \WP_Error  $error      Why the update failed.
+	 * @return void
+	 */
+	private function log_update_failed_before_install( $theme_slug, $download, $error ) {
+		$theme      = wp_get_theme( $theme_slug );
+		$theme_name = $theme->get( 'Name' );
+
+		$context = [
+			'theme_slug'    => $theme_slug,
+			'theme_name'    => $theme_name ? $theme_name : $theme_slug,
+			'theme_version' => (string) $theme->get( 'Version' ),
+		];
+
+		if ( ! empty( $download['new_version'] ) ) {
+			$context['theme_new_version'] = $download['new_version'];
+		}
+
+		if ( ! empty( $download['package'] ) ) {
+			$context['theme_update_info_package'] = Plugin_Logger::get_package_url_without_secrets( $download['package'] );
+		}
+
+		$this->warning_message(
+			'theme_update_failed',
+			Plugin_Logger::add_first_error_context( $context, $error )
+		);
+	}
+
+	/**
 	 * Saves the version of all installed themes to an option, before they are updated.
 	 * The option is not autoloaded and is overwritten on every subsequent update,
 	 * so it is intentionally not deleted afterwards (same approach as the
@@ -344,6 +459,36 @@ class Theme_Logger extends Logger {
 
 		// $one_updated_theme is the theme slug
 		foreach ( $arr_themes as $one_updated_theme ) {
+			$download = $this->update_downloads[ $one_updated_theme ] ?? null;
+
+			unset( $this->update_downloads[ $one_updated_theme ] );
+
+			// bulk_upgrade() fires upgrader_process_complete for every theme it was given,
+			// including the ones it never installed. When its loop ran (update_count is set
+			// there) a theme without an install result was either skipped as up to date,
+			// refused as incompatible, or failed at download or unzip.
+			// Updaters that fire the action themselves are logged as updated.
+			$bulk_loop_ran = ! empty( $upgrader_instance->update_count );
+
+			if ( $bulk_loop_ran && ! isset( $this->package_results[ $one_updated_theme ] ) ) {
+				// The AJAX skin collects errors for its one theme, so they are this theme's.
+				$skin_is_for_one = count( $arr_themes ) === 1;
+				$skin_has_errors = $skin_is_for_one
+					&& $upgrader_instance->skin instanceof \WP_Ajax_Upgrader_Skin
+					&& $upgrader_instance->skin->get_errors()->has_errors();
+
+				// Neither downloaded nor any error: skipped because already up to date.
+				if ( $download || $skin_has_errors ) {
+					$this->log_update_failed_before_install(
+						$one_updated_theme,
+						$download,
+						Plugin_Logger::get_error_from_upgrader_skin( $upgrader_instance, $skin_is_for_one )
+					);
+				}
+
+				continue;
+			}
+
 			$theme_info_object = wp_get_theme( $one_updated_theme );
 
 			if ( ! is_a( $theme_info_object, 'WP_Theme' ) ) {

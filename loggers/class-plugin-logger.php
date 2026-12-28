@@ -352,19 +352,20 @@ class Plugin_Logger extends Logger {
 	}
 
 	/**
-	 * Get the error for a plugin update that stopped before the package was installed.
+	 * Get the error for a plugin or theme update that stopped before the package was installed.
+	 * Also used by the theme logger.
 	 *
 	 * The upgrader does not keep the error, only the skin may have it:
-	 * the AJAX skin ("Update now" on the plugins screen) collects errors, and the
+	 * the AJAX skin ("Update now" on the plugins and themes screens) collects errors, and the
 	 * automatic updates skin collects messages. Other skins only print them, so
 	 * fall back to the upgrader's generic "Plugin update failed." string.
 	 *
 	 * @param \WP_Upgrader $upgrader        Upgrader instance.
-	 * @param bool         $skin_is_for_one Whether the skin handled only this plugin. When it handled
+	 * @param bool         $skin_is_for_one Whether the skin handled only this item. When it handled
 	 *                                      several, its errors can't be told apart, so use the generic one.
 	 * @return \WP_Error
 	 */
-	private function get_error_from_upgrader_skin( $upgrader, $skin_is_for_one = true ) {
+	public static function get_error_from_upgrader_skin( $upgrader, $skin_is_for_one = true ) {
 		$skin = $skin_is_for_one ? ( $upgrader->skin ?? null ) : null;
 
 		if ( $skin instanceof \WP_Ajax_Upgrader_Skin && $skin->get_errors()->has_errors() ) {
@@ -372,7 +373,14 @@ class Plugin_Logger extends Logger {
 		}
 
 		if ( $skin instanceof \Automatic_Upgrader_Skin ) {
-			$messages = $skin->get_upgrade_messages();
+			// WP_Automatic_Updater turns maintenance mode on and off after the failure,
+			// so the last message is about that and not about the error.
+			$maintenance_messages = [
+				$upgrader->strings['maintenance_start'] ?? '',
+				$upgrader->strings['maintenance_end'] ?? '',
+			];
+
+			$messages = array_diff( $skin->get_upgrade_messages(), $maintenance_messages );
 
 			if ( ! empty( $messages ) ) {
 				return new \WP_Error( 'update_failed', wp_strip_all_tags( (string) end( $messages ) ) );
@@ -422,7 +430,7 @@ class Plugin_Logger extends Logger {
 			];
 
 			$context = $this->add_update_download_context( $context, $download );
-			$context = $this->add_first_error_context( $context, $this->get_error_from_upgrader_skin( $download['upgrader'] ) );
+			$context = self::add_first_error_context( $context, self::get_error_from_upgrader_skin( $download['upgrader'] ) );
 
 			$this->warning_message(
 				'plugin_update_failed',
@@ -441,7 +449,7 @@ class Plugin_Logger extends Logger {
 	 */
 	private function add_update_download_context( $context, $download ) {
 		if ( empty( $context['plugin_update_info_package'] ) && $download['package'] !== '' ) {
-			$context['plugin_update_info_package'] = $this->get_package_url_without_secrets( $download['package'] );
+			$context['plugin_update_info_package'] = self::get_package_url_without_secrets( $download['package'] );
 		}
 
 		if ( $download['new_version'] !== '' ) {
@@ -459,12 +467,12 @@ class Plugin_Logger extends Logger {
 	 * /edd-sl/package_download/<token>), and user:password can be in the
 	 * authority part. So only WordPress.org downloads, which hold no secrets,
 	 * keep their path; other URLs keep scheme, host and port. A local file
-	 * path is returned without query.
+	 * path is returned without query. Also used by the theme logger.
 	 *
 	 * @param string $package Package URL or file path.
 	 * @return string
 	 */
-	private function get_package_url_without_secrets( $package ) {
+	public static function get_package_url_without_secrets( $package ) {
 		$package = (string) $package;
 		$parts   = wp_parse_url( $package );
 
@@ -1150,7 +1158,7 @@ class Plugin_Logger extends Logger {
 
 			// https://downloads.wordpress.org/plugin/autoptimize.1.9.1.zip.
 			if ( isset( $plugin_update_info->package ) ) {
-				$context['plugin_update_info_package'] = $this->get_package_url_without_secrets( $plugin_update_info->package );
+				$context['plugin_update_info_package'] = self::get_package_url_without_secrets( $plugin_update_info->package );
 			}
 
 			// Upgrade notice from WordPress.org, e.g. "Version X contains security fixes...".
@@ -1174,7 +1182,7 @@ class Plugin_Logger extends Logger {
 			$context['error_messages'] = json_encode( $plugin_upgrader_instance->skin->result->errors );
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
 			$context['error_data'] = json_encode( $plugin_upgrader_instance->skin->result->error_data );
-			$context               = $this->add_first_error_context( $context, $plugin_upgrader_instance->skin->result );
+			$context               = self::add_first_error_context( $context, $plugin_upgrader_instance->skin->result );
 
 			// Add rollback context if rollback will occur.
 			$context = $this->add_rollback_context( $context, $arr_data['plugin'] );
@@ -1290,7 +1298,7 @@ class Plugin_Logger extends Logger {
 
 				// https://downloads.wordpress.org/plugin/autoptimize.1.9.1.zip.
 				if ( isset( $plugin_update_info->package ) ) {
-					$context['plugin_update_info_package'] = $this->get_package_url_without_secrets( $plugin_update_info->package );
+					$context['plugin_update_info_package'] = self::get_package_url_without_secrets( $plugin_update_info->package );
 				}
 
 				// Upgrade notice from WordPress.org, e.g. "Version X contains security fixes...".
@@ -1339,10 +1347,10 @@ class Plugin_Logger extends Logger {
 					$context = $this->add_update_download_context( $context, $download );
 				}
 
-				$error = $this->get_error_from_upgrader_skin( $plugin_upgrader_instance, $skin_is_for_one );
+				$error = self::get_error_from_upgrader_skin( $plugin_upgrader_instance, $skin_is_for_one );
 
 				$context['plugin_errors'] = $error->errors;
-				$context                  = $this->add_first_error_context( $context, $error );
+				$context                  = self::add_first_error_context( $context, $error );
 
 				$this->warning_message(
 					'plugin_bulk_updated_failed',
@@ -1354,7 +1362,7 @@ class Plugin_Logger extends Logger {
 
 			if ( count( $plugin_errors ) > 0 ) {
 				$context['plugin_errors'] = $plugin_errors;
-				$context                  = $this->add_first_error_context( $context, $package_result );
+				$context                  = self::add_first_error_context( $context, $package_result );
 
 				// Add rollback context if rollback will occur.
 				$context = $this->add_rollback_context( $context, $plugin_main_file_path );
@@ -1444,7 +1452,7 @@ class Plugin_Logger extends Logger {
 			// Errors is in original wp admin language.
 			$context['error_messages'] = Helpers::json_encode( $plugin_upgrader_instance->skin->result->errors );
 			$context['error_data']     = Helpers::json_encode( $plugin_upgrader_instance->skin->result->error_data );
-			$context                   = $this->add_first_error_context( $context, $plugin_upgrader_instance->skin->result );
+			$context                   = self::add_first_error_context( $context, $plugin_upgrader_instance->skin->result );
 
 			$this->info_message(
 				'plugin_installed_failed',
@@ -2156,13 +2164,13 @@ class Plugin_Logger extends Logger {
 	 * Store the first error of a failed install or update as error_code and
 	 * error_message, the keys the "Show error message" link reads (issue 400).
 	 * Added in 5.37.1: older failure events have only error_messages. The full error list stays in error_messages or
-	 * plugin_errors.
+	 * plugin_errors. Also used by the theme logger.
 	 *
 	 * @param array $context Context array.
 	 * @param mixed $result  Upgrader result, a WP_Error when it failed.
 	 * @return array Modified context array.
 	 */
-	private function add_first_error_context( $context, $result ) {
+	public static function add_first_error_context( $context, $result ) {
 		if ( ! is_wp_error( $result ) ) {
 			return $context;
 		}

@@ -189,6 +189,28 @@ class PluginLoggerFailedUpdateTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( $latest_id, $this->latest_event_id() );
 	}
 
+	public function test_automatic_update_that_fails_at_download_is_logged_with_the_reason() {
+		require_once ABSPATH . 'wp-admin/includes/admin.php';
+		require_once ABSPATH . 'wp-admin/includes/class-wp-automatic-updater.php';
+
+		add_filter( 'automatic_updater_disabled', '__return_false' );
+		add_filter( 'automatic_updates_is_vcs_checkout', '__return_false' );
+		add_filter( 'auto_update_plugin', '__return_true' );
+
+		$this->offer_update( self::FAKE_PACKAGE );
+		$offer = get_site_transient( 'update_plugins' )->response[ $this->plugin_file ];
+
+		$ob_level = ob_get_level();
+		( new WP_Automatic_Updater() )->update( 'plugin', $offer );
+		$this->close_skin_output_buffers( $ob_level );
+		$this->get_logger()->log_single_updates_failed_before_install();
+
+		// Not "Disabling Maintenance mode", which is the last message the skin gets.
+		$context = $this->context_to_assoc( get_latest_context() );
+		$this->assertSame( 'plugin_update_failed', $context['_message_key'] );
+		$this->assertStringContainsString( 'Fake host is unreachable.', $context['error_message'] );
+	}
+
 	public function test_single_update_that_succeeds_is_not_logged_as_failed_on_shutdown() {
 		$this->offer_update( $this->zip_file );
 
