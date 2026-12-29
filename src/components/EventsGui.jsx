@@ -644,9 +644,12 @@ function EventsGUI() {
 
 	// Apply the filters an "Ask in your own words" answer came back with
 	// (see AskLogPanel and Ask_Log_Service), replacing the filters the
-	// question is about. Hidden message types and other exclusions stay:
-	// they are the user's own choice of what not to see, not part of the
-	// question. Returns a function that puts the previous filters back.
+	// question is about. Hidden message types and other exclusions the user
+	// chose stay: they are not part of the question. Exclusions that came
+	// from an earlier answer ("not me") go when the next question is asked.
+	// Returns a function that puts the previous filters back.
+	const askLogExclusionsRef = useRef( { ownEvents: false, messages: [] } );
+
 	const applyAskLogFilters = useCallback(
 		( filters ) => {
 			const previous = {
@@ -664,7 +667,26 @@ function EventsGUI() {
 				metadata: enteredMetadataSearch,
 				aiOnly: showAIOnly,
 				excludeUsers,
+				excludeMessages,
+				askLogExclusions: askLogExclusionsRef.current,
 			};
+
+			const isCurrentUser = ( user ) =>
+				String( user.id ) === String( currentUserId );
+			const messageTypeKey = ( messageType ) =>
+				messageType.search_options.join( ',' );
+
+			// What the user has chosen to hide, without what the last
+			// answer hid.
+			const ownExcludeUsers = previous.askLogExclusions.ownEvents
+				? excludeUsers.filter( ( user ) => ! isCurrentUser( user ) )
+				: excludeUsers;
+			const ownExcludeMessages = excludeMessages.filter(
+				( messageType ) =>
+					! previous.askLogExclusions.messages.includes(
+						messageTypeKey( messageType )
+					)
+			);
 
 			// Users the answer asks about are shown even if they were hidden,
 			// for example "What did I change today?" with "Hide my own events"
@@ -672,17 +694,41 @@ function EventsGUI() {
 			const answerUserIds = ( filters?.users || [] ).map( ( user ) =>
 				String( user.id )
 			);
-			const shownHiddenUsers = excludeUsers
-				.filter( ( user ) => answerUserIds.includes( String( user.id ) ) )
+			const shownHiddenUsers = ownExcludeUsers
+				.filter( ( user ) =>
+					answerUserIds.includes( String( user.id ) )
+				)
 				.map( ( user ) => user.value );
+			const nextExcludeUsers = ownExcludeUsers.filter(
+				( user ) => ! answerUserIds.includes( String( user.id ) )
+			);
 
-			if ( shownHiddenUsers.length > 0 ) {
-				setExcludeUsers(
-					excludeUsers.filter(
-						( user ) => ! answerUserIds.includes( String( user.id ) )
-					)
-				);
+			// "Not me" ticks "Hide my own events".
+			const addsOwnEvents =
+				Boolean( filters?.exclude_current_user && currentUserId ) &&
+				! nextExcludeUsers.some( isCurrentUser );
+
+			if ( addsOwnEvents ) {
+				nextExcludeUsers.push( {
+					id: String( currentUserId ),
+					value: 'Me',
+				} );
 			}
+
+			// "Except logins" adds to the hidden event types row.
+			const ownMessageKeys = ownExcludeMessages.map( messageTypeKey );
+			const addedMessages = ( filters?.exclude_messages || [] ).filter(
+				( messageType ) =>
+					! ownMessageKeys.includes( messageTypeKey( messageType ) )
+			);
+
+			setExcludeUsers( nextExcludeUsers );
+			setExcludeMessages( [ ...ownExcludeMessages, ...addedMessages ] );
+
+			askLogExclusionsRef.current = {
+				ownEvents: addsOwnEvents,
+				messages: addedMessages.map( messageTypeKey ),
+			};
 
 			// UTC midnight of the day, as the date pickers store it, so the
 			// URL keeps the same calendar day in every time zone.
@@ -735,6 +781,8 @@ function EventsGUI() {
 
 			const undo = () => {
 				setExcludeUsers( previous.excludeUsers );
+				setExcludeMessages( previous.excludeMessages );
+				askLogExclusionsRef.current = previous.askLogExclusions;
 				setSelectedDateOption( previous.date );
 				setSelectedCustomDateFrom( previous.from );
 				setSelectedCustomDateTo( previous.to );
@@ -768,8 +816,11 @@ function EventsGUI() {
 			selectedContextFilters,
 			enteredMetadataSearch,
 			showAIOnly,
+			currentUserId,
 			excludeUsers,
 			setExcludeUsers,
+			excludeMessages,
+			setExcludeMessages,
 			setSelectedDateOption,
 			setSelectedCustomDateFrom,
 			setSelectedCustomDateTo,

@@ -53,6 +53,8 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 				'search_text'      => '',
 				'user_names'       => [],
 				'current_user'     => false,
+				'exclude_current_user' => false,
+				'exclude_message_type_ids' => [],
 				'levels'           => [],
 				'initiators'       => [],
 				'roles'            => [],
@@ -184,6 +186,69 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 		);
 
 		$this->assertSame( [ (string) get_current_user_id() ], array_column( $result['filters']['users'], 'id' ) );
+	}
+
+	/**
+	 * "Not me" leaves out the asker, unless the question is also about them.
+	 *
+	 * @covers ::answer_to_filters
+	 */
+	public function test_exclude_current_user() {
+		$catalog = $this->service->get_filter_catalog();
+
+		$filters = $this->service->answer_to_filters( $this->answer( [ 'exclude_current_user' => true ] ), $catalog )['filters'];
+
+		$this->assertTrue( $filters['exclude_current_user'] );
+		$this->assertSame( [], $filters['users'] );
+
+		$filters = $this->service->answer_to_filters(
+			$this->answer(
+				[
+					'exclude_current_user' => true,
+					'current_user'         => true,
+				]
+			),
+			$catalog
+		)['filters'];
+
+		$this->assertFalse( $filters['exclude_current_user'] );
+		$this->assertFalse( $this->service->answer_to_filters( $this->answer(), $catalog )['filters']['exclude_current_user'] );
+	}
+
+	/**
+	 * @covers ::answer_to_filters
+	 */
+	public function test_exclude_message_types() {
+		$catalog = $this->service->get_filter_catalog();
+
+		$filters = $this->service->answer_to_filters(
+			$this->answer( [ 'exclude_message_type_ids' => [ 1, 1, 99999, 'x' ] ] ),
+			$catalog
+		)['filters'];
+
+		$this->assertSame(
+			[
+				[
+					'value'          => $catalog['message_types'][1]['label'],
+					'search_options' => $catalog['message_types'][1]['search_options'],
+				],
+			],
+			$filters['exclude_messages']
+		);
+		$this->assertSame( [], $filters['messages'] );
+	}
+
+	/**
+	 * Every field the schema has is required, which providers with strict
+	 * schemas insist on.
+	 *
+	 * @covers ::get_response_schema
+	 */
+	public function test_schema_requires_every_field() {
+		$schema = $this->service->get_response_schema( $this->service->get_filter_catalog() );
+
+		$this->assertSame( array_keys( $schema['properties'] ), $schema['required'] );
+		$this->assertSame( array_keys( $this->answer() ), $schema['required'] );
 	}
 
 	/**

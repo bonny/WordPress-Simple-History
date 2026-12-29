@@ -775,11 +775,13 @@ class Ask_Log_Service extends Service {
 			'- search_text: words that must appear in the event message, such as a post title, plugin name or setting name. Only when no message type covers it, or to narrow one down. Keep it short.',
 			'- user_names: names, usernames or email addresses of people the question is about, exactly as written in the question. The site matches them to users itself.',
 			'- current_user: true when the question is about the person asking ("me", "I", "my").',
+			'- exclude_current_user: true when the question leaves out the person asking ("not me", "everyone but me", "by others").',
+			'- exclude_message_type_ids: numbers from the message type list below, for kinds of events the question leaves out ("except logins", "but not plugin updates"). Can be combined with message_type_ids to leave out part of a group.',
 			'- levels: log levels, only when the question is about severity, warnings or errors.',
 			'- initiators: who or what caused the event, only when the question says so (for example WP-CLI, WordPress itself, a visitor who is not logged in).',
 			'- roles: user roles, only when the question names a role.',
 			'- explanation: one short sentence, in the language of the question, saying how you read it. Plain text.',
-			'- not_applied: short phrases, in the language of the question, for parts of the question these filters cannot express (counting, comparing, "why", "unusual", countries). Empty list when everything fits.',
+			'- not_applied: short phrases, in the language of the question, for parts of the question these filters cannot express (counting, comparing, "why", "unusual", countries, leaving out a named user, a role, a log level, an initiator or a word). Empty list when everything fits.',
 			'Leave a field empty rather than guess.',
 			'',
 			'Message types:',
@@ -820,24 +822,29 @@ class Ask_Log_Service extends Service {
 		return [
 			'type'                 => 'object',
 			'properties'           => [
-				'date_preset'      => [
+				'date_preset'              => [
 					'type' => 'string',
 					'enum' => array_merge( [ '' ], self::DATE_PRESETS ),
 				],
-				'date_from'        => [ 'type' => 'string' ],
-				'date_to'          => [ 'type' => 'string' ],
-				'message_type_ids' => [
+				'date_from'                => [ 'type' => 'string' ],
+				'date_to'                  => [ 'type' => 'string' ],
+				'message_type_ids'         => [
 					'type'  => 'array',
 					'items' => [ 'type' => 'integer' ],
 				],
-				'search_text'      => [ 'type' => 'string' ],
-				'user_names'       => $string_list(),
-				'current_user'     => [ 'type' => 'boolean' ],
-				'levels'           => $string_list( $catalog['levels'] ),
-				'initiators'       => $string_list( array_keys( $catalog['initiators'] ) ),
-				'roles'            => $string_list( array_keys( $catalog['roles'] ) ),
-				'explanation'      => [ 'type' => 'string' ],
-				'not_applied'      => $string_list(),
+				'search_text'              => [ 'type' => 'string' ],
+				'user_names'               => $string_list(),
+				'current_user'             => [ 'type' => 'boolean' ],
+				'exclude_current_user'     => [ 'type' => 'boolean' ],
+				'exclude_message_type_ids' => [
+					'type'  => 'array',
+					'items' => [ 'type' => 'integer' ],
+				],
+				'levels'                   => $string_list( $catalog['levels'] ),
+				'initiators'               => $string_list( array_keys( $catalog['initiators'] ) ),
+				'roles'                    => $string_list( array_keys( $catalog['roles'] ) ),
+				'explanation'              => [ 'type' => 'string' ],
+				'not_applied'              => $string_list(),
 			],
 			'required'             => [
 				'date_preset',
@@ -847,6 +854,8 @@ class Ask_Log_Service extends Service {
 				'search_text',
 				'user_names',
 				'current_user',
+				'exclude_current_user',
+				'exclude_message_type_ids',
 				'levels',
 				'initiators',
 				'roles',
@@ -879,15 +888,19 @@ class Ask_Log_Service extends Service {
 		}
 
 		$filters = [
-			'date'      => '',
-			'from'      => '',
-			'to'        => '',
-			'q'         => '',
-			'levels'    => [],
-			'messages'  => [],
-			'users'     => [],
-			'initiator' => [],
-			'roles'     => [],
+			'date'                 => '',
+			'from'                 => '',
+			'to'                   => '',
+			'q'                    => '',
+			'levels'               => [],
+			'messages'             => [],
+			'users'                => [],
+			'initiator'            => [],
+			'roles'                => [],
+			// Only exclusions the log page shows, so nothing is hidden
+			// without the user seeing why.
+			'exclude_current_user' => false,
+			'exclude_messages'     => [],
 		];
 
 		// Dates.
@@ -935,6 +948,23 @@ class Ask_Log_Service extends Service {
 		}
 
 		$filters['messages'] = array_values( array_unique( $filters['messages'], SORT_REGULAR ) );
+
+		// Message types to leave out. The full label ("Plugins › Updated
+		// plugins"), since the log page shows each one alone, not in a list.
+		foreach ( (array) ( $answer['exclude_message_type_ids'] ?? [] ) as $id ) {
+			$option = is_numeric( $id ) ? ( $catalog['message_types'][ (int) $id ] ?? null ) : null;
+
+			if ( $option === null ) {
+				continue;
+			}
+
+			$filters['exclude_messages'][] = [
+				'value'          => $option['label'],
+				'search_options' => $option['search_options'],
+			];
+		}
+
+		$filters['exclude_messages'] = array_values( array_unique( $filters['exclude_messages'], SORT_REGULAR ) );
 
 		// Search text.
 		if ( is_string( $answer['search_text'] ?? null ) ) {
@@ -994,6 +1024,12 @@ class Ask_Log_Service extends Service {
 
 			$user_ids = array_merge( $user_ids, $matches );
 		}
+
+		// Asking for your own events and leaving them out at once would give an
+		// empty list, so asking for them wins.
+		$filters['exclude_current_user'] = ! empty( $answer['exclude_current_user'] )
+			&& get_current_user_id()
+			&& ! in_array( get_current_user_id(), $user_ids, true );
 
 		foreach ( array_unique( $user_ids ) as $user_id ) {
 			$user = get_userdata( $user_id );
