@@ -68,8 +68,11 @@
 /* Page sidebar styles */
 @media only screen and (min-width: 960px) {
 	.SimpleHistory__pageSidebar {
-		flex: 0 0 25%;
-		max-width: 25%;
+		/* Never narrower than its boxes, which are at least 255px in
+		   WordPress. They made the page wider than the screen. */
+		box-sizing: border-box;
+		flex: 0 0 max(25%, 255px + 1rem);
+		max-width: max(25%, 255px + 1rem);
 		width: 100%;
 		padding-left: 1rem;
 	}
@@ -91,6 +94,10 @@ sidebar's own boxes never lay out at a size nobody sees.
 */
 .SimpleHistoryGuiWrap--hideSidebar .SimpleHistory__pageSidebar {
 	display: none;
+}
+
+.SimpleHistory__pageSidebar .postbox {
+	box-sizing: border-box;
 }
 
 .SimpleHistory__pageSidebar .inside {
@@ -1551,6 +1558,30 @@ wins there as well.
 	container: sh-logitem / inline-size;
 }
 
+/* Room for the buttons in the corner, which are on top of the text otherwise.
+   A float, so that only the lines beside them get shorter. "Event details" is
+   in the menu too, so it is left out to give the text more room. */
+@media (max-width: 1100px), (hover: none) {
+	.SimpleHistoryLogitems .SimpleHistoryLogitem__header::before {
+		content: "";
+		float: right;
+		width: 68px;
+		/* The buttons are mostly above the first line. */
+		height: 8px;
+	}
+
+	.SimpleHistoryLogitems
+		.SimpleHistoryLogitem--variant-compact
+		.SimpleHistoryLogitem__header::before {
+		height: 32px;
+	}
+
+	.SimpleHistoryLogitem__actions
+		> .components-button:not(.SimpleHistoryLogitem__reactionQuickButton) {
+		display: none;
+	}
+}
+
 @container sh-logitem (max-width: 480px) {
 	.SimpleHistoryLogitem .SimpleHistoryLogitem__details {
 		--sh-key-value-columns: minmax(0, 1fr);
@@ -2727,10 +2758,26 @@ so add some extra place then to make it look a bit less ugly.
 		min-width: 0;
 	}
 
+	.sh-PageHeader {
+		padding-block: var(--sh-spacing-medium);
+	}
+
+	/* At the top, beside the logo. */
+	.sh-PageHeader-rightLink {
+		align-self: flex-start;
+	}
+
 	/* No divider, as this is on a line of its own. */
 	.sh-PageHeader-settingsIcon {
 		padding-left: 0;
 		border-left: 0;
+	}
+}
+
+/* No room beside the logo, so beside "Settings". */
+@media (max-width: 380px) {
+	.sh-PageHeader-rightLink {
+		margin-top: 38px;
 	}
 }
 
@@ -3821,6 +3868,14 @@ a.sh-SettingsTabs-link:hover {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.5em 1em;
+}
+
+.sh-FeedIntroduction-row > div {
+	min-width: 0;
+}
+
+.sh-FeedIntroduction .sh-EmailReportOptIn .button {
+	white-space: normal;
 }
 
 .sh-FeedIntroduction .sh-EmailReportOptIn {
@@ -5127,7 +5182,37 @@ a.sh-EventsStatsBar--link:hover {
    against a panel that starts at the container edge, which made the
    Export/Share row visibly narrower than everything below it. */
 .sh-EventsControlBar-actions {
+	container: sh-controlbar / inline-size;
 	padding: 12px;
+}
+
+.sh-EventsControlBar-buttons {
+	margin-inline-start: auto;
+}
+
+/* Too narrow for one line, as on a phone or next to the page sidebar on a
+   tablet: the buttons go below the number of events and the view switcher.
+   A container query, because the width depends on the sidebar too. */
+@container sh-controlbar (max-width: 700px) {
+	.sh-EventsControlBar-row.components-flex {
+		flex-wrap: wrap;
+	}
+
+	.sh-EventsControlBar-layout {
+		order: 1;
+	}
+
+	.sh-EventsControlBar-buttons {
+		order: 2;
+		flex-basis: 100%;
+		/* The first icon lines up with the number of events. */
+		margin-inline-start: -10px;
+	}
+
+	.sh-EventsControlBar-buttons .sh-ControlBarButtons {
+		flex-wrap: wrap;
+		justify-content: flex-start;
+	}
 }
 
 /* End-of-results hint: shown at the bottom of the list on the last page

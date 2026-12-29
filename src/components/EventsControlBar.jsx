@@ -128,6 +128,7 @@ export function EventsControlBar( props ) {
 				justify="space-between"
 				align="center"
 				wrap={ false }
+				className="sh-EventsControlBar-row"
 			>
 				<FlexItem>
 					<HStack spacing={ 2 } wrap={ false }>
@@ -137,7 +138,7 @@ export function EventsControlBar( props ) {
 					</HStack>
 				</FlexItem>
 
-				<FlexItem>
+				<FlexItem className="sh-EventsControlBar-buttons">
 					<HStack
 						spacing={ 1 }
 						wrap={ false }
@@ -180,7 +181,20 @@ export function EventsControlBar( props ) {
 						/>
 
 						<ShareFilteredViewButton />
+					</HStack>
+				</FlexItem>
 
+				{ /* A group of its own, so that it can stay beside the number
+				   of events when the buttons need a line of their own. */ }
+				<FlexItem className="sh-EventsControlBar-layout">
+					<HStack
+						spacing={ 1 }
+						wrap={ false }
+						style={ {
+							opacity: searchOptionsLoaded ? 1 : 0,
+							transition: 'opacity 0.15s ease-in',
+						} }
+					>
 						<EventsViewToggle
 							view={ eventsView }
 							onChange={ onEventsViewChange }

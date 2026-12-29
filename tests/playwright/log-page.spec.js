@@ -190,6 +190,46 @@ test.describe( 'Simple History log page', () => {
 		await expect( empty ).not.toContainText( 'longer date range' );
 	} );
 
+	for ( const width of [ 320, 390, 600, 1024 ] ) {
+		test( `buttons above the events do not cover each other at ${ width } px`, async ( {
+			page,
+		} ) => {
+			await page.setViewportSize( { width, height: 800 } );
+
+			const bar = page.locator( '.sh-EventsControlBar-actions' );
+			await expect(
+				bar.getByRole( 'button', { name: 'Share view' } )
+			).toBeVisible();
+
+			const { covered, outside } = await bar.evaluate( ( element ) => {
+				const boxes = [ ...element.querySelectorAll( 'button' ) ]
+					.map( ( button ) => button.getBoundingClientRect() )
+					.filter( ( box ) => box.width > 0 );
+				const limit = element.getBoundingClientRect().right;
+
+				return {
+					covered: boxes.filter( ( a, i ) =>
+						boxes.some(
+							( b, j ) =>
+								j > i &&
+								Math.min( a.right, b.right ) -
+									Math.max( a.left, b.left ) >
+									1 &&
+								Math.min( a.bottom, b.bottom ) -
+									Math.max( a.top, b.top ) >
+									1
+						)
+					).length,
+					outside: boxes.filter( ( box ) => box.right > limit + 1 )
+						.length,
+				};
+			} );
+
+			expect( covered ).toBe( 0 );
+			expect( outside ).toBe( 0 );
+		} );
+	}
+
 	test( 'a text that can not be used can be edited again', async ( {
 		page,
 	} ) => {
