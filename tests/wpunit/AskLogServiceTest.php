@@ -362,6 +362,70 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * The check against the real WordPress AI client, with a made-up provider.
+	 *
+	 * The builder's methods are magic, so a check that only works on declared
+	 * methods says no to every provider. Only the real client shows that.
+	 *
+	 * @covers ::site_supports_questions
+	 * @covers ::has_connected_provider
+	 */
+	public function test_connected_provider_makes_the_box_available() {
+		$this->skip_without_connectors();
+
+		require_once codecept_root_dir( 'tests/_support/ask-log-fake-ai-provider.php' );
+
+		$registry = \WordPress\AiClient\AiClient::defaultRegistry();
+
+		if ( ! $registry->hasProvider( 'sh-fake' ) ) {
+			$registry->registerProvider( Ask_Log_Fake_AI_Provider::class );
+		}
+
+		delete_transient( Ask_Log_Service::SUPPORT_TRANSIENT );
+		$this->assertFalse( Ask_Log_Service::site_supports_questions() );
+
+		Ask_Log_Fake_AI_Provider::$is_configured = true;
+		delete_transient( Ask_Log_Service::SUPPORT_TRANSIENT );
+
+		try {
+			$data = $this->service->rest_status()->get_data();
+		} finally {
+			Ask_Log_Fake_AI_Provider::$is_configured = false;
+		}
+
+		$this->assertTrue( $data['available'] );
+		$this->assertFalse( $data['show_connect_hint'] );
+	}
+
+	/**
+	 * A key that is saved but does not work gets its own text, and is checked
+	 * again after a minute instead of 15.
+	 *
+	 * @covers ::has_connected_provider
+	 */
+	public function test_connected_provider_that_cannot_answer() {
+		$this->skip_without_connectors();
+
+		$settings = [];
+
+		foreach ( wp_get_connectors() as $connector ) {
+			if ( $connector['type'] === 'ai_provider' && ! empty( $connector['authentication']['setting_name'] ) ) {
+				$settings[] = $connector['authentication']['setting_name'];
+			}
+		}
+
+		$this->assertNotEmpty( $settings );
+		$this->assertFalse( Ask_Log_Service::has_connected_provider() );
+
+		update_option( $settings[0], 'not-a-real-key' );
+		$data = $this->service->rest_status()->get_data();
+
+		$this->assertTrue( $data['show_connect_hint'] );
+		$this->assertTrue( $data['has_connected_provider'] );
+		$this->assertLessThanOrEqual( time() + MINUTE_IN_SECONDS, (int) get_option( '_transient_timeout_' . Ask_Log_Service::SUPPORT_TRANSIENT ) );
+	}
+
+	/**
 	 * Connecting a provider would not help where AI or the box is turned off.
 	 *
 	 * @covers ::should_show_connect_hint

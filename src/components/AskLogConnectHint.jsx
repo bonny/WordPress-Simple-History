@@ -12,11 +12,16 @@ import { ExperimentalTag } from './ExperimentalTag';
  * Starts closed on every visit, and "Don't show this again" hides it for good
  * for this user. The box itself still appears if a provider is connected later.
  *
- * @param {Object} props
- * @param {string} props.connectorsUrl URL to Settings → Connectors.
- * @param {string} props.settingsUrl   URL to the experimental features setting.
+ * @param {Object}  props
+ * @param {string}  props.connectorsUrl        URL to Settings → Connectors.
+ * @param {string}  props.settingsUrl          URL to the experimental features setting.
+ * @param {boolean} props.hasConnectedProvider Whether a provider is connected but could not be used.
  */
-export function AskLogConnectHint( { connectorsUrl, settingsUrl } ) {
+export function AskLogConnectHint( {
+	connectorsUrl,
+	settingsUrl,
+	hasConnectedProvider,
+} ) {
 	const [ isOpen, setIsOpen ] = useState( false );
 	const [ isDismissing, setIsDismissing ] = useState( false );
 	const [ isDismissed, setIsDismissed ] = useState( false );
@@ -93,10 +98,15 @@ export function AskLogConnectHint( { connectorsUrl, settingsUrl } ) {
 						) }
 					</p>
 					<p className="SimpleHistory-askLog__hintText">
-						{ __(
-							'To use it, connect an AI provider that can answer questions. You use your own account with the provider, which may charge for it.',
-							'simple-history'
-						) }
+						{ hasConnectedProvider
+							? __(
+									'An AI provider is connected, but it can’t answer questions right now. Check its API key under Settings → Connectors, or reload this page in a few minutes.',
+									'simple-history'
+							  )
+							: __(
+									'To use it, connect an AI provider that can answer questions. You use your own account with the provider, which may charge for it.',
+									'simple-history'
+							  ) }
 					</p>
 					<p className="SimpleHistory-askLog__note">
 						{ __(

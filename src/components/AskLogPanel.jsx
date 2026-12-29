@@ -169,6 +169,7 @@ export function AskLogPanel( { onApplyFilters } ) {
 		return (
 			<AskLogConnectHint
 				connectorsUrl={ status.connectors_url }
+				hasConnectedProvider={ status.has_connected_provider }
 				settingsUrl={ status.experimental_setting_url }
 			/>
 		);

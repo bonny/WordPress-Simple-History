@@ -99,7 +99,8 @@ class Ask_Log_Service extends Service {
 	 *
 	 * Whether AI is allowed is asked on every call: plugins can switch it off
 	 * per user or per request with the wp_supports_ai filter. Only the model
-	 * check is cached, for 15 minutes. Finding out which models a provider
+	 * check is cached, for 15 minutes, or one minute when a provider is
+	 * connected but can't answer. Finding out which models a provider
 	 * has can mean asking the provider for its model list, and the AI client
 	 * keeps that list only in the object cache, which most sites lose after
 	 * each request. The cache is cleared when a connector setting changes; a
@@ -117,7 +118,12 @@ class Ask_Log_Service extends Service {
 				$supported = $cached === 'yes';
 			} else {
 				$supported = self::check_model_supports_questions();
-				set_transient( self::SUPPORT_TRANSIENT, $supported ? 'yes' : 'no', 15 * MINUTE_IN_SECONDS );
+
+				// A connected provider that can't answer may only have been
+				// out of reach for a moment, so ask again soon.
+				$is_temporary = ! $supported && self::has_connected_provider();
+
+				set_transient( self::SUPPORT_TRANSIENT, $supported ? 'yes' : 'no', $is_temporary ? MINUTE_IN_SECONDS : 15 * MINUTE_IN_SECONDS );
 			}
 		}
 
@@ -129,6 +135,41 @@ class Ask_Log_Service extends Service {
 		 * @param bool $supported Whether a connected AI provider can answer questions.
 		 */
 		return (bool) apply_filters( 'simple_history/ask_log/site_supports_questions', $supported );
+	}
+
+	/**
+	 * Whether an AI provider has a key, without asking the provider anything.
+	 *
+	 * Says nothing about whether the key works. Same places as WordPress
+	 * looks: environment variable, constant, then the saved setting.
+	 *
+	 * @return bool
+	 */
+	public static function has_connected_provider() {
+		if ( ! function_exists( 'wp_get_connectors' ) ) {
+			return false;
+		}
+
+		foreach ( wp_get_connectors() as $connector ) {
+			if ( ( $connector['type'] ?? '' ) !== 'ai_provider' ) {
+				continue;
+			}
+
+			$auth          = $connector['authentication'] ?? [];
+			$env_var_name  = $auth['env_var_name'] ?? '';
+			$constant_name = $auth['constant_name'] ?? '';
+			$setting_name  = $auth['setting_name'] ?? '';
+
+			if (
+				( $env_var_name && getenv( $env_var_name ) )
+				|| ( $constant_name && defined( $constant_name ) && constant( $constant_name ) )
+				|| ( $setting_name && get_option( $setting_name, '' ) )
+			) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -179,9 +220,9 @@ class Ask_Log_Service extends Service {
 				]
 			);
 
-			return is_object( $builder )
-				&& method_exists( $builder, 'is_supported_for_text_generation' )
-				&& (bool) $builder->is_supported_for_text_generation();
+			// No method_exists() here: the builder's methods are magic, so it
+			// says no to every one of them. A missing method throws instead.
+			return (bool) $builder->is_supported_for_text_generation();
 		} catch ( \Throwable $e ) {
 			return false;
 		}
@@ -272,6 +313,8 @@ class Ask_Log_Service extends Service {
 				'available'                => $available,
 				'examples'                 => $available ? $this->get_example_questions() : [],
 				'show_connect_hint'        => $show_hint,
+				// Connected but not usable gets its own text in the hint.
+				'has_connected_provider'   => $show_hint && self::has_connected_provider(),
 				'connectors_url'           => $show_hint ? admin_url( 'options-connectors.php' ) : '',
 				// For the "Experimental" tag; only administrators see the box.
 				'experimental_setting_url' => Helpers::get_experimental_features_setting_url(),
