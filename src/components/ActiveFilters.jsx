@@ -528,7 +528,7 @@ export function ActiveFilters( {
 	const handleAddPress = () => {
 		isClickedRef.current = true;
 		leaveEditor();
-		makeRoomBelow( rowRef.current );
+		makeRoomBelow( rowRef.current, 300 );
 	};
 
 	const handleSwitch = ( id, changes, isOn ) => {

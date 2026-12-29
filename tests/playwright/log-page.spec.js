@@ -40,6 +40,16 @@ test.describe( 'Simple History log page', () => {
 		await expect(
 			page.getByRole( 'menuitem', { name: 'User' } )
 		).toBeFocused();
+		// The arrow keys move between the columns.
+		await page.getByRole( 'menuitem', { name: 'Role' } ).focus();
+		await page.keyboard.press( 'ArrowRight' );
+		await expect(
+			page.getByRole( 'menuitem', { name: 'Log level' } )
+		).toBeFocused();
+		await page.keyboard.press( 'ArrowLeft' );
+		await expect(
+			page.getByRole( 'menuitem', { name: 'Role' } )
+		).toBeFocused();
 		await page.getByRole( 'menuitem', { name: 'Log level' } ).focus();
 		await page.keyboard.press( 'Enter' );
 

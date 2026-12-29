@@ -4299,7 +4299,44 @@ a.sh-SettingsTabs-link:hover {
 
 .SimpleHistory-addFilter__menu {
 	box-sizing: border-box;
-	width: 280px;
+	width: min(450px, 100vw - 40px);
+}
+
+/* Two columns, to keep the menu short. */
+.SimpleHistory-addFilter__columns {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	column-gap: 8px;
+	padding: 8px;
+}
+
+/* The class twice, to win over the line WordPress has between groups. */
+.SimpleHistory-addFilter__columns.SimpleHistory-addFilter__columns
+	.components-menu-group {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.SimpleHistory-addFilter__columns
+	.components-menu-item__button.components-button {
+	height: auto;
+	min-height: 32px;
+	padding-top: 4px;
+	padding-bottom: 4px;
+}
+
+.SimpleHistory-addFilter__columns .components-menu-item__item {
+	min-width: 0;
+	white-space: normal;
+	text-align: start;
+}
+
+/* As much room as the check mark takes. WordPress keeps more. */
+.SimpleHistory-addFilter__columns.SimpleHistory-addFilter__columns
+	[role="menuitemcheckbox"]
+	.components-menu-item__item:only-child {
+	padding-inline-end: 32px;
 }
 
 /* Fades at the bottom while there is more to scroll to, as not every
@@ -4343,8 +4380,9 @@ a.sh-SettingsTabs-link:hover {
 }
 
 .SimpleHistory-addFilter__used {
-	margin-left: 24px;
+	margin-left: 8px;
 	color: #50575e;
+	white-space: nowrap;
 	font-size: 12px;
 }
 
@@ -4463,8 +4501,7 @@ button.SimpleHistory-activeFilters__edit {
 		border-radius: 16px;
 	}
 
-	/* The menu's class twice, to win over WordPress. */
-	.SimpleHistory-addFilter__menu.SimpleHistory-addFilter__menu
+	.SimpleHistory-addFilter__columns
 	.components-menu-item__button.components-button {
 		min-height: 40px;
 	}

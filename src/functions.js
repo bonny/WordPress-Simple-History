@@ -905,10 +905,10 @@ function getAdminLocale() {
  *
  * Without it, a menu in a low or zoomed window shows only its first rows.
  *
- * @param {Element|null} element Element the window opens under.
+ * @param {Element|null} element      Element the window opens under.
+ * @param {number}       neededHeight Height of the window.
  */
-export function makeRoomBelow( element ) {
-	const neededHeight = 440;
+export function makeRoomBelow( element, neededHeight = 440 ) {
 	// Below the toolbar at the top of WordPress admin.
 	const topMargin = 60;
 

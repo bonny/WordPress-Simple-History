@@ -3,11 +3,48 @@ import { __ } from '@wordpress/i18n';
 import { check, plus } from '@wordpress/icons';
 import { getFilterKind } from '../filter-options';
 
-// The most used filters first. Names of either side of a filter.
-const FILTER_GROUPS = [
-	[ 'users', 'roles', 'messages', 'levels', 'initiator' ],
-	[ 'ip', 'metadata', 'excludeSearch', 'excludeLoggers', 'context' ],
+// Names of either side of a filter, the most used first.
+const WHO_FILTERS = [ 'users', 'roles', 'initiator', 'ip' ];
+const WHAT_FILTERS = [
+	'messages',
+	'levels',
+	'excludeSearch',
+	'metadata',
+	'excludeLoggers',
+	'context',
 ];
+
+/**
+ * Left and right arrows move between the two columns. Up and down, through
+ * all choices, are handled by DropdownMenu.
+ * It stops the arrow keys there, so this listens before it (capture).
+ *
+ * @param {KeyboardEvent} event
+ */
+function handleColumnKeyDown( event ) {
+	if ( event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' ) {
+		return;
+	}
+
+	const columns = [
+		...event.currentTarget.querySelectorAll( '[role="group"]' ),
+	].map( ( group ) => [ ...group.querySelectorAll( '[role^="menuitem"]' ) ] );
+	const from = columns.findIndex( ( items ) =>
+		items.includes( event.target )
+	);
+	const isRtl = event.target.ownerDocument.dir === 'rtl';
+	const isNext = ( event.key === 'ArrowRight' ) !== isRtl;
+	const target = columns[ from + ( isNext ? 1 : -1 ) ];
+
+	if ( from === -1 || ! target?.length ) {
+		return;
+	}
+
+	event.preventDefault();
+
+	const row = columns[ from ].indexOf( event.target );
+	target[ Math.min( row, target.length - 1 ) ].focus();
+}
 
 /**
  * "Add filter": a menu with everything the log can be filtered by.
@@ -36,13 +73,38 @@ export function AddFilterMenu( {
 	const getUsed = ( { include, exclude } ) =>
 		[ include, exclude ].find( ( id ) => id && filters[ id ].length > 0 );
 
-	const renderSwitch = ( { id, label, info, isOn, onClick } ) => (
+	const renderFilter = ( id, onClose ) => {
+		const used = getUsed( getFilterKind( id ) );
+
+		return (
+			<MenuItem
+				key={ id }
+				suffix={
+					used && (
+						<span className="SimpleHistory-addFilter__used">
+							{
+								/* translators: next to a filter in a menu, when the log is already filtered by it. */
+								__( 'In use', 'simple-history' )
+							}
+						</span>
+					)
+				}
+				onClick={ () => {
+					onClose();
+					onPick( used ?? id );
+				} }
+			>
+				{ getFilterKind( id ).getName() }
+			</MenuItem>
+		);
+	};
+
+	const renderSwitch = ( { id, label, isOn, onClick } ) => (
 		<MenuItem
 			key={ id }
 			role="menuitemcheckbox"
 			isSelected={ isOn }
 			icon={ isOn ? check : null }
-			info={ info }
 			onClick={ onClick }
 		>
 			{ label }
@@ -59,6 +121,7 @@ export function AddFilterMenu( {
 				placement: 'bottom-start',
 				offset: 4,
 				flip: false,
+				shift: true,
 				className: 'SimpleHistory-filterPopover',
 			} }
 			menuProps={ {
@@ -74,46 +137,23 @@ export function AddFilterMenu( {
 			} }
 		>
 			{ ( { onClose } ) => (
-				<>
-					{ FILTER_GROUPS.map( ( group ) => (
-						<MenuGroup key={ group[ 0 ] }>
-							{ group
-								.filter(
-									( id ) =>
-										id !== 'ip' ||
-										searchOptions?.current_user_can_view_ip_addresses
-								)
-								.map( ( id ) => {
-									const used = getUsed( getFilterKind( id ) );
-
-									return (
-										<MenuItem
-											key={ id }
-											suffix={
-												used && (
-													<span className="SimpleHistory-addFilter__used">
-														{
-															/* translators: next to a filter in a menu, when the log is already filtered by it. */
-															__(
-																'In use',
-																'simple-history'
-															)
-														}
-													</span>
-												)
-											}
-											onClick={ () => {
-												onClose();
-												onPick( used ?? id );
-											} }
-										>
-											{ getFilterKind( id ).getName() }
-										</MenuItem>
-									);
-								} ) }
-						</MenuGroup>
-					) ) }
-					<MenuGroup>
+				// The keys only move focus between the buttons inside.
+				// eslint-disable-next-line jsx-a11y/no-static-element-interactions
+				<div
+					className="SimpleHistory-addFilter__columns"
+					onKeyDownCapture={ handleColumnKeyDown }
+				>
+					<MenuGroup
+						label={
+							/* translators: heading in a menu, above filters for who did something, such as user and role. */
+							__( 'Who', 'simple-history' )
+						}
+					>
+						{ WHO_FILTERS.filter(
+							( id ) =>
+								id !== 'ip' ||
+								searchOptions?.current_user_can_view_ip_addresses
+						).map( ( id ) => renderFilter( id, onClose ) ) }
 						{ currentUserId > 0 &&
 							renderSwitch( {
 								id: 'excludeUsers',
@@ -154,10 +194,6 @@ export function AddFilterMenu( {
 								'AI-initiated events only',
 								'simple-history'
 							),
-							info: __(
-								'Events where an AI tool or agent acted on behalf of a user.',
-								'simple-history'
-							),
 							isOn: filters.aiOnly,
 							onClick: () => {
 								onClose();
@@ -169,7 +205,17 @@ export function AddFilterMenu( {
 							},
 						} ) }
 					</MenuGroup>
-				</>
+					<MenuGroup
+						label={
+							/* translators: heading in a menu, above filters for what was done, such as message type and log level. */
+							__( 'What happened', 'simple-history' )
+						}
+					>
+						{ WHAT_FILTERS.map( ( id ) =>
+							renderFilter( id, onClose )
+						) }
+					</MenuGroup>
+				</div>
 			) }
 		</DropdownMenu>
 	);
