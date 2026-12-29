@@ -2,7 +2,7 @@ import { speak } from '@wordpress/a11y';
 import { Button } from '@wordpress/components';
 import { useEffect, useRef } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { closeSmall } from '@wordpress/icons';
+import { Icon, closeSmall, unseen } from '@wordpress/icons';
 import { getChipText } from '../active-filters';
 
 /**
@@ -147,6 +147,9 @@ export function ActiveFilters( {
 								key={ chip.id }
 								className="SimpleHistory-activeFilters__chip"
 							>
+								{ chip.isExcluded && (
+									<Icon icon={ unseen } size={ 16 } />
+								) }
 								<span
 									className="SimpleHistory-activeFilters__chipText"
 									title={ text }
