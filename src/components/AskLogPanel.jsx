@@ -88,7 +88,7 @@ function NotUsed( { phrases = [] } ) {
  * @param {Object}      props.activeFilters       Filters in use.
  * @param {string}      props.filtersKey          Key of the filters in use, from getFiltersKey().
  * @param {Array}       props.chips               Filters in use as chips, from getFilterChips().
- * @param {Array}       props.dateOptionGroups    Groups of the date dropdown.
+ * @param {Array}       props.dateOptionGroups    Groups of dates to choose from.
  * @param {number|null} props.matchingEventsCount Number of events, or null while they load.
  */
 export function AskLogPanel( {

@@ -228,7 +228,7 @@ function EventsGUI() {
 		throttleMs: 50,
 	};
 
-	// Value selected in dates dropdown.
+	// Value of the date filter.
 	// Example values: "lastdays:30", "month:2025-04", "allDates", "customRange".
 	const [ selectedDateOption, setSelectedDateOption ] = useQueryState(
 		'date',
@@ -697,10 +697,12 @@ function EventsGUI() {
 	// What "Clear filters" cleared last, for the Undo in the row of active filters.
 	const [ clearedFilters, setClearedFilters ] = useState( null );
 
-	// Remove every filter, also the search text.
-	const handleClearFilters = useCallback( () => {
-		const defaults = {
-			date: '',
+	// What the log is filtered by when it is opened: nothing, or the date filter
+	// that a very large log starts with to stay fast.
+	const daysToShow = searchOptions?.dates.daysToShow;
+	const startFilters = useMemo(
+		() => ( {
+			date: daysToShow > 0 ? `lastdays:${ daysToShow }` : '',
 			from: SEARCH_FILTER_DEFAULT_START_DATE,
 			to: SEARCH_FILTER_DEFAULT_END_DATE,
 			q: '',
@@ -721,15 +723,34 @@ function EventsGUI() {
 			excludeInitiator: [],
 			excludeSearch: '',
 			excludeContext: '',
-		};
+		} ),
+		[ daysToShow ]
+	);
 
-		updateFilters( defaults );
+	// The date filter the log starts with is nothing to clear, and neither is
+	// having removed it.
+	const hasSearchToClear = activeFilters.q.trim() !== '';
+	const hasFiltersToClear =
+		hasFilterRow &&
+		getFiltersKey( { ...activeFilters, q: '' } ) !==
+			getFiltersKey( startFilters );
+
+	// Go back to how the log is when it is opened, also without the search text.
+	const handleClearFilters = useCallback( () => {
+		updateFilters( startFilters );
 		setClearedFilters( {
 			before: activeFilters,
-			filtersKey: getFiltersKey( defaults ),
-			hasClearedSearch: activeFilters.q !== '',
+			filtersKey: getFiltersKey( startFilters ),
+			hasClearedSearch: hasSearchToClear,
+			hasClearedFilters: hasFiltersToClear,
 		} );
-	}, [ activeFilters, updateFilters ] );
+	}, [
+		activeFilters,
+		updateFilters,
+		startFilters,
+		hasSearchToClear,
+		hasFiltersToClear,
+	] );
 
 	// Apply the filters an "Ask in your own words" answer came back with
 	// (see AskLogPanel and Ask_Log_Service), replacing the filters the
@@ -1461,7 +1482,7 @@ function EventsGUI() {
 					}
 					handleClearFilters={ handleClearFilters }
 					clearedFilters={ clearedFilters }
-					hasAnyActiveFilters={ hasAnyActiveFilters }
+					hasFiltersToClear={ hasFiltersToClear }
 					onApplyAskLogFilters={ applyAskLogFilters }
 				/>
 			) }
@@ -1531,12 +1552,16 @@ function EventsGUI() {
 					eventsLoadingErrorDetails={ eventsLoadingErrorDetails }
 					surroundingEventId={ surroundingEventId }
 					surroundingCount={ surroundingCount }
-					hasActiveFilters={ hasAnyActiveFilters }
-					onClearFilters={ handleClearFilters }
+					onClearFilters={
+						hasFiltersToClear || hasSearchToClear
+							? handleClearFilters
+							: null
+					}
+					hasFiltersToClear={ hasFiltersToClear }
 					onRetry={ handleReload }
 					// Of the events on screen, which can be from before a change.
 					isAllDates={ isQueryForAllDates( loadedQueryParams ) }
-					canAdjustFilters={ hasAnyActiveFilters }
+					hasActiveFilters={ hasAnyActiveFilters }
 					eventsView={ eventsView }
 				/>
 			) }

@@ -133,7 +133,7 @@ export function EventsList( props ) {
 		onClearFilters,
 		onRetry,
 		isAllDates,
-		canAdjustFilters,
+		hasFiltersToClear,
 		eventsView,
 	} = props;
 
@@ -224,8 +224,9 @@ export function EventsList( props ) {
 				eventsIsLoading={ eventsIsLoading }
 				hasErrors={ eventsLoadingHasErrors }
 				events={ events }
-				hasActiveFilters={ hasActiveFilters }
+				hasActiveFilters={ Boolean( onClearFilters ) }
 				onClearFilters={ onClearFilters }
+				isOnlySearch={ ! hasFiltersToClear }
 				isAllDates={ isAllDates }
 			/>
 
@@ -249,17 +250,16 @@ export function EventsList( props ) {
 
 			<Spacer margin={ 4 } />
 
-			{ /* End-of-results hint with premium-retention upsell.
-			     Shown on the last page with results, regardless of filter
-			     state — the date dropdown is always set to something, so
-			     there's always context for "adjust filters" or "Premium for
-			     longer retention". No precise claim about older events. */ }
+			{ /* On the last page with results, whatever the filters are. */ }
 			{ ! isSurroundingEventsMode &&
 				! eventsLoadingHasErrors &&
 				events.length > 0 &&
 				totalPages > 0 &&
 				page === totalPages && (
-					<EndOfResultsHint canAdjustFilters={ canAdjustFilters } />
+					<EndOfResultsHint
+						hasActiveFilters={ hasActiveFilters }
+						isAllDates={ isAllDates }
+					/>
 				) }
 
 			{ /* Hide pagination when viewing surrounding events */ }

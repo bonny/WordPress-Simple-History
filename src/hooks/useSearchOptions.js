@@ -114,7 +114,7 @@ export function useSearchOptions( {
 					);
 
 				const monthsGroup = {
-					label: __( 'By month', 'simple-history' ),
+					label: __( 'Months', 'simple-history' ),
 					options: monthsOptions,
 				};
 

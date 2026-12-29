@@ -3,7 +3,8 @@ import { useInstanceId } from '@wordpress/compose';
 import { getSettings as getDateSettings } from '@wordpress/date';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { toDay } from '../active-filters';
+import { getMonthLabel, toDay } from '../active-filters';
+import { getPeriodAsRange } from '../functions';
 import { Choice, Footer } from './FilterEditor';
 
 // Future dates are invalid.
@@ -51,7 +52,7 @@ function Calendars( { filters, onChange } ) {
 			<DatePicker
 				startOfWeek={ getDateSettings().l10n.startOfWeek }
 				onChange={ ( value ) => onDateChange( toUtcDate( value ) ) }
-				currentDate={ date }
+				currentDate={ `${ toDay( date ) }T00:00:00` }
 				isInvalidDate={ isInvalidDate }
 			/>
 		</div>
@@ -125,9 +126,21 @@ export function DateEditor( {
 		switchTo( true );
 
 		if ( filters.date !== 'customRange' ) {
-			onChange( { date: 'customRange' }, 'date' );
+			// The same days as before, until another day is picked.
+			onChange(
+				{ date: 'customRange', ...getPeriodAsRange( filters.date ) },
+				'date'
+			);
 		}
 	};
+
+	// A month from an older link can be missing from the list.
+	const [ initialDate ] = useState( filters.date );
+	const isInitialDateMissing = ! dateOptionGroups.some( ( { options } ) =>
+		options.some( ( { value } ) => value === initialDate )
+	);
+	const missingMonthLabel =
+		isInitialDateMissing && getMonthLabel( initialDate );
 
 	const groups = dateOptionGroups
 		.map( ( { label, options } ) => ( {
@@ -138,6 +151,22 @@ export function DateEditor( {
 			),
 		} ) )
 		.filter( ( { options } ) => options.length > 0 );
+
+	if ( missingMonthLabel ) {
+		const months = groups.find( ( { options } ) =>
+			options[ 0 ].value.startsWith( 'month:' )
+		);
+		const option = { label: missingMonthLabel, value: initialDate };
+
+		if ( months ) {
+			months.options.push( option );
+		} else {
+			groups.push( {
+				label: __( 'Months', 'simple-history' ),
+				options: [ option ],
+			} );
+		}
+	}
 
 	return (
 		<div
@@ -153,7 +182,7 @@ export function DateEditor( {
 			{ searchOptions?.dates.daysToShow > 0 && (
 				<p className="SimpleHistory-filterEditor__help">
 					{ __(
-						'This log is very large, so it starts with a date filter. Without it, searches can be slow.',
+						'This log is very large, so only the latest days are shown at first. Searching all dates can be slow.',
 						'simple-history'
 					) }
 				</p>

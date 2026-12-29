@@ -13,6 +13,7 @@ export function FetchEventsNoResultsMessage( props ) {
 		onClearFilters,
 		hasErrors = false,
 		isAllDates = false,
+		isOnlySearch = false,
 	} = props;
 
 	// A failed request is not "no results": the error notice rendered next
@@ -94,7 +95,9 @@ export function FetchEventsNoResultsMessage( props ) {
 						onClick={ onClearFilters }
 						style={ { marginTop: '0.5rem' } }
 					>
-						{ __( 'Clear filters', 'simple-history' ) }
+						{ isOnlySearch
+							? __( 'Clear search', 'simple-history' )
+							: __( 'Clear filters', 'simple-history' ) }
 					</Button>
 				) }
 			</div>

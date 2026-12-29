@@ -282,6 +282,30 @@ export function getDateRangeForQuery(
 }
 
 /**
+ * First and last day of a period, for a custom range that shows the same days.
+ *
+ * @param {string} selectedDateOption Date option, e.g. "lastdays:7".
+ * @return {Object} from and to, as Dates at UTC midnight. Empty when no period is chosen.
+ */
+export function getPeriodAsRange( selectedDateOption ) {
+	const { date_from: start, date_to: end } =
+		getDateRangeForQuery( selectedDateOption );
+
+	if ( ! start ) {
+		return {};
+	}
+
+	// The times are local, so their first ten characters are the local day.
+	const today = toLocalIsoWithOffset( new Date() ).slice( 0, 10 );
+	const lastDay = end?.slice( 0, 10 ) ?? today;
+
+	return {
+		from: new Date( start.slice( 0, 10 ) ),
+		to: new Date( lastDay > today ? today : lastDay ),
+	};
+}
+
+/**
  * Read context filters, one "key:value" per line.
  *
  * Lines without a key or a value are left out, and only the last value of a

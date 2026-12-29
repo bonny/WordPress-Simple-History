@@ -42,6 +42,7 @@ The function accepts an array of filter arguments. Each one is written to the UR
 
 - **`date`** (string) - Date range filter (`date`)
   - Values the date filter understands: `'lastdays:1'` (today), `'yesterday'`, `'lastdays:7'`, `'lastdays:14'`, `'lastdays:30'`, `'lastdays:60'`, `'month:2025-04'`, `'allDates'`
+  - Without `date`, the log shows events from all dates, but a very large log starts with its latest days. Pass `'allDates'` to always show everything.
   - `'customRange'` needs `from` and `to`, which this function does not support. Use `get_filtered_history_url()` for that.
 
 - **`search`** (string) - Search text filter (`q`)

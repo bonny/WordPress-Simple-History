@@ -2799,11 +2799,11 @@ class Helpers {
 	}
 
 	/**
-	 * Calculates what to show in the date filter dropdown.
+	 * Calculates what to show in the date filter.
 	 * Returns an array with keys and values:
 	 * - "arr_days_and_pages": Array with debug info about how many days and pages to show.
 	 * - "daysToShow": Number of days to show when the log is opened, or 0 for all. Only very large logs start with a limit.
-	 * - "result_months": Array with unique months, so the date dropdown can show only months with events.
+	 * - "result_months": Array with unique months, so the date filter can show only months with events.
 	 *
 	 * @return array
 	 */

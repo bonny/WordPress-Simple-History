@@ -56,7 +56,7 @@ class Ask_Log_Service extends Service {
 	const MAX_MATCHED_USERS = 3;
 
 	/**
-	 * The date presets the log page's date dropdown offers.
+	 * The date presets the log page's date filter offers.
 	 *
 	 * Anything else is sent as a custom range.
 	 */

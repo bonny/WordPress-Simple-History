@@ -5,43 +5,44 @@ import { getTrackingUrl } from '../functions';
 import { useEventsSettings } from './EventsSettingsContext';
 
 /**
- * Generic "you've reached the end" nudge shown at the bottom of the result
- * list on the last page. Adds a premium-retention upsell for non-premium
- * users — the last page is the natural moment to surface "looking for
- * older events? Premium stores them for longer."
+ * Says that the list has ended, and where older events can be.
  *
- * Deliberately dumb by design: makes no claim about whether older matching
- * events actually exist outside the current window. The user knows they're
- * looking; the hint just reminds them of the available options.
- *
- * Always renders on the last page with results.
- *
- * The "Adjust the filters above" line is gated on `canAdjustFilters`:
- * showing it when no filters are active would point the user at filters
- * they haven't set.
+ * A date filter can hide older events that are in the log, so Premium, which
+ * keeps events for longer, is only suggested when all dates are shown.
  *
  * @param {Object}  props
- * @param {boolean} props.canAdjustFilters Whether any filter or search text is in use.
+ * @param {boolean} props.hasActiveFilters Whether any filter or search text is in use.
+ * @param {boolean} props.isAllDates       Whether events from all dates are shown.
  * @return {JSX.Element} Hint element.
  */
-export function EndOfResultsHint( { canAdjustFilters } ) {
+export function EndOfResultsHint( { hasActiveFilters, isAllDates } ) {
 	const { hasPremiumAddOn } = useEventsSettings();
+
+	let endText = __( "You've reached the end of the log.", 'simple-history' );
+
+	if ( ! isAllDates ) {
+		endText = __( 'No more matching events.', 'simple-history' );
+	} else if ( hasActiveFilters ) {
+		endText = __(
+			'No more matching events. Change the filters or the search text if something is missing.',
+			'simple-history'
+		);
+	}
 
 	return (
 		<div className="sh-EndOfResultsHint">
-			<p className="sh-EndOfResultsHint__line">
-				{ canAdjustFilters
-					? __(
-							"You've reached the end of the matching events. Adjust the filters above if you didn't find what you were looking for.",
-							'simple-history'
-					  )
-					: __(
-							"You've reached the end of the matching events.",
-							'simple-history'
-					  ) }
-			</p>
+			<p className="sh-EndOfResultsHint__line">{ endText }</p>
 
-			{ ! hasPremiumAddOn && (
+			{ ! isAllDates && (
+				<p className="sh-EndOfResultsHint__line">
+					{ __(
+						'Looking for older events? Remove or change the date filter.',
+						'simple-history'
+					) }
+				</p>
+			) }
+
+			{ isAllDates && ! hasPremiumAddOn && (
 				<p className="sh-EndOfResultsHint__line">
 					{ createInterpolateElement(
 						__(

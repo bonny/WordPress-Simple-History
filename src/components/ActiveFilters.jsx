@@ -92,11 +92,12 @@ function ChipText( { chip } ) {
  * @param {Object}  notice           See `notice` in ActiveFilters.
  * @param {string}  notice.type      "removed", "combined", "cleared" or "unused".
  * @param {boolean} notice.isSeveral Whether the search text was cleared too, or more than one filter was removed.
+ * @param {boolean} notice.isSearch  Whether only the search text was cleared.
  * @param {boolean} notice.isNew     Whether the text that could not be used was for a new filter.
  * @param {string}  notice.error     What is wrong with that text.
  * @return {string} Text.
  */
-function getNoticeText( { type, isSeveral, isNew, error } ) {
+function getNoticeText( { type, isSeveral, isSearch, isNew, error } ) {
 	if ( type === 'unused' ) {
 		return [
 			isNew
@@ -104,6 +105,10 @@ function getNoticeText( { type, isSeveral, isNew, error } ) {
 				: __( 'Filter not changed.', 'simple-history' ),
 			error,
 		].join( ' ' );
+	}
+
+	if ( type === 'cleared' && isSearch ) {
+		return __( 'Search cleared.', 'simple-history' );
 	}
 
 	if ( type === 'cleared' ) {
@@ -124,7 +129,7 @@ function getNoticeText( { type, isSeveral, isNew, error } ) {
 /**
  * The text said to screen readers when a change has reached the list.
  *
- * @param {string} change "added", "removed", "changed", "restored", "cleared", "allCleared" or "allRestored".
+ * @param {string} change "added", "removed", "changed", "restored", "cleared", "searchCleared", "allCleared", "searchRestored" or "allRestored".
  * @param {number} count  Number of matching events.
  * @return {string} Text.
  */
@@ -181,6 +186,26 @@ function getChangeText( change, count ) {
 			'simple-history'
 		),
 	];
+	texts.searchCleared = [
+		__( 'Search cleared. No events.', 'simple-history' ),
+		/* translators: %s: number of events. */
+		_n(
+			'Search cleared. %s event.',
+			'Search cleared. %s events.',
+			count,
+			'simple-history'
+		),
+	];
+	texts.searchRestored = [
+		__( 'Search restored. No matching events.', 'simple-history' ),
+		/* translators: %s: number of events. */
+		_n(
+			'Search restored. %s matching event.',
+			'Search restored. %s matching events.',
+			count,
+			'simple-history'
+		),
+	];
 	texts.allCleared = [
 		__( 'Filters and search cleared. No events.', 'simple-history' ),
 		/* translators: %s: number of events. */
@@ -227,7 +252,7 @@ function getChangeText( change, count ) {
  * @param {Array}         props.dateOptionGroups    Groups of dates to choose from.
  * @param {Element|null}  props.addFilterSlot       Where to put "Add filter".
  * @param {Function}      props.onUpdateFilters     Changes the filters given to it.
- * @param {Function|null} props.onClearFilters      Clears all filters, null when there are none.
+ * @param {Function|null} props.onClearFilters      Clears all filters, null when there are none to clear.
  * @param {Object|null}   props.clearedFilters      What was cleared last, see handleClearFilters in EventsGui.
  * @param {number|null}   props.matchingEventsCount Number of events, or null while they load.
  * @param {boolean}       props.hasLoadingError     Whether the events could not be loaded.
@@ -339,13 +364,20 @@ export function ActiveFilters( {
 
 		seenClearedRef.current = clearedFilters;
 		focusRef.current = { isUndo: true };
-		changeRef.current = clearedFilters.hasClearedSearch
-			? 'allCleared'
-			: 'cleared';
+
+		const { hasClearedSearch, hasClearedFilters } = clearedFilters;
+
+		if ( ! hasClearedFilters ) {
+			changeRef.current = 'searchCleared';
+		} else {
+			changeRef.current = hasClearedSearch ? 'allCleared' : 'cleared';
+		}
+
 		setEditing( null );
 		setNotice( {
 			type: 'cleared',
-			isSeveral: clearedFilters.hasClearedSearch,
+			isSeveral: hasClearedSearch,
+			isSearch: ! hasClearedFilters,
 			changes: clearedFilters.before,
 			filtersKey: clearedFilters.filtersKey,
 		} );
@@ -611,10 +643,16 @@ export function ActiveFilters( {
 
 	const handleUndo = () => {
 		focusRef.current = { id: notice.id, index: 0 };
-		changeRef.current =
-			notice.isSeveral || notice.type === 'cleared'
-				? 'allRestored'
-				: 'restored';
+
+		if ( notice.isSearch ) {
+			changeRef.current = 'searchRestored';
+		} else {
+			changeRef.current =
+				notice.isSeveral || notice.type === 'cleared'
+					? 'allRestored'
+					: 'restored';
+		}
+
 		setNotice( null );
 		onUpdateFilters( notice.changes );
 	};

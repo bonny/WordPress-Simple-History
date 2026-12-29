@@ -4372,7 +4372,7 @@ a.sh-SettingsTabs-link:hover {
 
 .SimpleHistory-addFilter__menu {
 	box-sizing: border-box;
-	width: min(470px, 100vw - 40px);
+	width: min(470px, 100vw - 48px);
 }
 
 /* Two columns, to keep the menu short. */
@@ -4475,7 +4475,9 @@ a.sh-SettingsTabs-link:hover {
 .SimpleHistory-dateEditor__group legend {
 	padding: 4px 0;
 	color: #50575e;
-	font-size: 12px;
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
 }
 
 .SimpleHistory-dateEditor__switch {
@@ -4483,8 +4485,11 @@ a.sh-SettingsTabs-link:hover {
 	border-top: 1px solid var(--sh-color-separator);
 }
 
-.SimpleHistory-dateEditor.is-range .SimpleHistory-dateEditor__switch {
-	padding-bottom: 0;
+/* The line above "Custom range…" is enough. */
+.SimpleHistory-dateEditor__switch + .SimpleHistory-filterEditor__footer.SimpleHistory-filterEditor__footer {
+	margin-top: 0;
+	padding-top: 0;
+	border-top: 0;
 }
 
 .SimpleHistory-dateEditor__switch .components-button {
@@ -4503,14 +4508,24 @@ a.sh-SettingsTabs-link:hover {
 	margin: 0 -4px;
 	padding: 2px 4px;
 	overflow-y: auto;
+	/* Fades at the bottom while there is more to scroll to, as in
+	   .SimpleHistory-filterPopover. */
+	background:
+		linear-gradient(transparent, #fff 24px) bottom / 100% 48px no-repeat
+			local,
+		linear-gradient(transparent, #dcdcde) bottom / 100% 12px no-repeat
+			scroll,
+		#fff;
 }
 
 .SimpleHistory-dateRange__calendar {
 	flex: none;
 	width: 256px;
+	/* Six weeks, so that "Done" stays in place from month to month. */
+	min-height: 309px;
 }
 
-.SimpleHistory-dateRange__calendars .components-base-control__label {
+.SimpleHistory-filterEditor__content .SimpleHistory-dateRange__calendar .components-base-control__label {
 	font-weight: 600;
 }
 
@@ -4806,6 +4821,16 @@ button.SimpleHistory-activeFilters__edit {
 		width: min(342px, calc(100vw - 48px));
 	}
 
+	.SimpleHistory-dateRange__calendar {
+		width: 100%;
+		max-width: 342px;
+		min-height: 0;
+	}
+
+	.SimpleHistory-dateEditor__switch .components-button {
+		min-height: 32px;
+	}
+
 	.SimpleHistory-filterEditor__isOrIsNot .SimpleHistory-filterEditor__choice {
 		min-height: 34px;
 		padding: 0 14px;
@@ -4856,7 +4881,7 @@ button.SimpleHistory-activeFilters__edit {
 	border-radius: 3px;
 	color: #787c82;
 	background: #f6f7f7;
-	margin-right: 8px;
+	margin-inline-end: 8px;
 	opacity: 1;
 	transition: opacity 0.15s ease;
 }

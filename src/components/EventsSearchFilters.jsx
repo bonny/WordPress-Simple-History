@@ -30,7 +30,7 @@ export function EventsSearchFilters( props ) {
 		eventsLoadingHasErrors,
 		handleClearFilters,
 		clearedFilters,
-		hasAnyActiveFilters,
+		hasFiltersToClear,
 		onApplyAskLogFilters,
 	} = props;
 
@@ -91,7 +91,7 @@ export function EventsSearchFilters( props ) {
 					addFilterSlot={ addFilterSlot }
 					onUpdateFilters={ onUpdateFilters }
 					onClearFilters={
-						hasAnyActiveFilters ? handleClearFilters : null
+						hasFiltersToClear ? handleClearFilters : null
 					}
 					clearedFilters={ clearedFilters }
 					matchingEventsCount={ matchingEventsCount }

@@ -415,11 +415,8 @@ Retrieve data required for search options in the admin UI.
 ```json
 {
 	"dates": {
-		"arr_days_and_pages": [
-			{ "daysToShow": 1, "numPages": 0.4 },
-			{ "daysToShow": 7, "numPages": 3.2 }
-		],
-		"daysToShow": 7,
+		"arr_days_and_pages": [],
+		"daysToShow": 0,
 		"result_months": [ { "yearMonth": "2026-11" }, { "yearMonth": "2026-10" } ]
 	},
 	"loggers": [
@@ -480,7 +477,7 @@ Retrieve data required for search options in the admin UI.
 }
 ```
 
-`dates.daysToShow` is the date filter the event log starts with. It is `0`, with an empty `arr_days_and_pages`, when the log shows events from all dates, which is what it does until it has 100,000 events. Change that number with the `simple_history/very_large_log_events_count` filter.
+`dates.daysToShow` is the number of days the event log shows when it is opened. It is `0`, with an empty `arr_days_and_pages`, when it shows events from all dates, which it does until it has 100,000 events. Change that number with the `simple_history/very_large_log_events_count` filter.
 
 `loggers` only lists the loggers the current user can read. Add-ons can add keys to this response with the `simple_history/search_options_data` filter.
 

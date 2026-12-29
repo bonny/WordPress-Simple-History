@@ -267,11 +267,18 @@ test.describe( 'Simple History log page', () => {
 		await expect( chips ).toHaveText( 'Date: Last 7 days' );
 		await expect( page ).toHaveURL( /date=lastdays:7/ );
 
+		// The calendars start with the days already chosen.
+		const count = await dialog
+			.getByText( /matching events?$/ )
+			.textContent();
 		await dialog.getByRole( 'button', { name: 'Custom range…' } ).click();
 		await expect(
 			dialog.getByRole( 'group', { name: 'From date' } )
 		).toBeVisible();
-		await expect( chips ).toHaveText( /^Date: \S+ \d+/ );
+		await expect( chips ).toHaveText( /^Date: \S+ \d+.* to \S+ \d+/ );
+		await expect( dialog.getByText( /matching events?$/ ) ).toHaveText(
+			count
+		);
 		await dialog.getByRole( 'button', { name: 'Done' } ).click();
 		await expect( dialog ).toHaveCount( 0 );
 
@@ -310,6 +317,77 @@ test.describe( 'Simple History log page', () => {
 		await page.reload();
 		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
 		await expect( chips ).toHaveCount( 0 );
+	} );
+
+	test( 'clearing filters on a very large log goes back to its first date filter', async ( {
+		page,
+	} ) => {
+		await page.route( /search-options/, async ( route ) => {
+			const response = await route.fetch();
+			const json = await response.json();
+
+			json.dates.daysToShow = 7;
+			await route.fulfill( { response, json } );
+		} );
+		await page.goto( `${ SIMPLE_HISTORY_PAGE }&levels=info` );
+
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+		const clear = page.getByRole( 'button', { name: 'Clear filters' } );
+
+		await expect( chips ).toHaveCount( 2 );
+		await clear.click();
+		await expect( chips ).toHaveText( 'Date: Last 7 days' );
+		await expect( clear ).toHaveCount( 0 );
+		await expect(
+			page.getByRole( 'button', { name: 'Undo' } )
+		).toBeFocused();
+		await page.getByRole( 'button', { name: 'Undo' } ).click();
+		await expect( chips ).toHaveCount( 2 );
+	} );
+
+	test( 'clearing only a search says so', async ( { page } ) => {
+		await page
+			.getByRole( 'searchbox', { name: 'Search events' } )
+			.fill( 'zzz-no-such-event' );
+		await page.getByRole( 'button', { name: 'Clear search' } ).click();
+		await expect(
+			page.locator( '.SimpleHistory-activeFilters__notice' )
+		).toContainText( 'Search cleared.' );
+	} );
+
+	test( 'the end of the log suggests Premium only when all dates are shown', async ( {
+		page,
+	} ) => {
+		const hint = page.locator( '.sh-EndOfResultsHint' );
+		const showOnlyPage = async ( route ) => {
+			const response = await route.fetch();
+
+			await route.fulfill( {
+				response,
+				headers: { ...response.headers(), 'x-wp-totalpages': '1' },
+			} );
+		};
+
+		await page.route( /simple-history\/v1\/events\?/, showOnlyPage );
+		await page.goto( SIMPLE_HISTORY_PAGE );
+		await expect( hint ).toContainText( 'reached the end of the log' );
+		await expect( hint ).toContainText( 'Simple History Premium' );
+
+		await page.goto( `${ SIMPLE_HISTORY_PAGE }&date=lastdays:7` );
+		await expect( hint ).toContainText( 'Remove or change the date' );
+		await expect( hint ).not.toContainText( 'Premium' );
+	} );
+
+	test( 'a month missing from the list can be seen as chosen', async ( {
+		page,
+	} ) => {
+		await page.goto( `${ SIMPLE_HISTORY_PAGE }&date=month:2024-01` );
+		await page.locator( '.SimpleHistory-activeFilters__edit' ).click();
+		await expect(
+			page
+				.getByRole( 'dialog', { name: 'Date' } )
+				.getByLabel( 'January 2024' )
+		).toBeChecked();
 	} );
 
 	test.describe( 'in a time zone far from the one of the site', () => {
