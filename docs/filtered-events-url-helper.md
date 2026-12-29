@@ -64,13 +64,13 @@ The function accepts an array of filter arguments. Each one is written to the UR
 
 These hide events that match, instead of showing only events that match. On the events page, most are set by switching a filter from "is" to "is not". `exclude_search` is the filter "Text does not contain", and `exclude_loggers` is "Logger is not".
 
-- **`exclude_search`** (string) - Hide events containing these words (`exclude-search`)
+- **`exclude_search`** (string) - Hide events that contain all of these words (`exclude-search`)
 - **`exclude_loglevels`** (array) - Hide these log levels (`exclude-levels`, comma-separated).
 - **`exclude_loggers`** (array) - Hide events from these loggers, by logger slug (`exclude-loggers`, comma-separated).
 - **`exclude_messages`** (array) - Hide these message types (`exclude-messages`, JSON). Same shape as `messages`.
 - **`exclude_users`** (array) - Hide events by these users (`exclude-users`, JSON). Array of `{ "id": "1", "value": "Name (email)" }` objects. Unlike `users`, this value is JSON-encoded as given, so pass the final `id`/`value` shape, not a user ID or `display_name`/`user_email`.
 - **`exclude_initiators`** (array) - Hide events by these initiators (`exclude-initiator`, JSON)
-- **`exclude_context`** (string) - Hide events with these context key-value pairs (`exclude-context`)
+- **`exclude_context`** (string) - Hide events that match any of these context key-value pairs (`exclude-context`)
 
 ## Examples
 

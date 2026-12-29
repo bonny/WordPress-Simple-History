@@ -1106,7 +1106,15 @@ function EventsGUI() {
 		} ).catch( () => {} );
 	}, [ eventsView, hiddenSidebarViews ] );
 
+	// Number of the latest request. Answers can arrive in another order than
+	// they were asked for, and only the latest may change the list.
+	const latestRequestRef = useRef( 0 );
+
 	const loadEvents = useCallback( async () => {
+		latestRequestRef.current += 1;
+		const request = latestRequestRef.current;
+		const isOutdated = () => request !== latestRequestRef.current;
+
 		setEventsIsLoading( true );
 
 		try {
@@ -1134,6 +1142,10 @@ function EventsGUI() {
 			} );
 
 			const eventsJson = await eventsResponse.json();
+
+			if ( isOutdated() ) {
+				return;
+			}
 
 			// Table view's request is trimmed to per_page: 1, so its
 			// "totalPages" is really the total event count (one "page" per
@@ -1199,10 +1211,16 @@ function EventsGUI() {
 			// an error but no details yet" state.
 			const errorDetails = await parseApiFetchError( error );
 
+			if ( isOutdated() ) {
+				return;
+			}
+
 			setEventsLoadingHasErrors( true );
 			setEventsLoadingErrorDetails( errorDetails );
 		} finally {
-			setEventsIsLoading( false );
+			if ( ! isOutdated() ) {
+				setEventsIsLoading( false );
+			}
 		}
 	}, [ eventsQueryParams, page, isTableView ] );
 
@@ -1211,13 +1229,14 @@ function EventsGUI() {
 
 	// The debounce coalesces fast filter changes. The first load has nothing to
 	// coalesce, so waiting out the 500 ms trailing edge only delays the first paint.
-	const isFirstLoadRef = useRef( true );
+	// Neither has a reload, which someone asked for with a key or a button.
+	const isImmediateLoadRef = useRef( true );
 
 	/**
 	 * Load events when search options are loaded,
 	 * when the reload time is changed,
 	 * or when function debouncedLoadEvents is changed due to changes in eventsQueryParams.
-	 * The very first load happens immediately; subsequent loads are debounced.
+	 * The first load and reloads happen immediately; other loads are debounced.
 	 */
 	useEffect( () => {
 		// Wait for search options to be loaded before loading events,
@@ -1227,8 +1246,9 @@ function EventsGUI() {
 			return;
 		}
 
-		if ( isFirstLoadRef.current ) {
-			isFirstLoadRef.current = false;
+		if ( isImmediateLoadRef.current ) {
+			isImmediateLoadRef.current = false;
+			debouncedLoadEvents.cancel();
 			loadEvents();
 			return;
 		}
@@ -1249,6 +1269,7 @@ function EventsGUI() {
 	 * for example when Enter is pressed in the search field.
 	 */
 	const handleReload = () => {
+		isImmediateLoadRef.current = true;
 		setPage( 1 );
 		setPrevEventsMaxId( eventsMaxId );
 		setEventsReloadTime( Date.now() );
@@ -1430,7 +1451,8 @@ function EventsGUI() {
 					onUpdateFilters={ updateFilters }
 					currentUserId={ currentUserId }
 					matchingEventsCount={
-						loadedQueryParams === eventsQueryParams
+						loadedQueryParams === eventsQueryParams &&
+						! eventsLoadingHasErrors
 							? eventsMeta.total
 							: null
 					}
@@ -1448,7 +1470,9 @@ function EventsGUI() {
 			{ ! surroundingEventId && (
 				<EventsControlBar
 					eventsIsLoading={ eventsIsLoading }
-					eventsTotal={ eventsMeta.total }
+					eventsTotal={
+						eventsLoadingHasErrors ? undefined : eventsMeta.total
+					}
 					eventsQueryParams={ eventsQueryParams }
 					hasAnyActiveFilters={ hasAnyActiveFilters }
 					eventsView={ eventsView }
@@ -1509,6 +1533,8 @@ function EventsGUI() {
 					surroundingCount={ surroundingCount }
 					hasActiveFilters={ hasAnyActiveFilters }
 					onClearFilters={ handleClearFilters }
+					onRetry={ handleReload }
+					isAllDates={ selectedDateOption === 'allDates' }
 					canAdjustFilters={
 						hasNonDateActiveFilters &&
 						selectedDateOption !== 'allDates'

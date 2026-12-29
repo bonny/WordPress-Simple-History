@@ -22,7 +22,7 @@ import { parseContextFilters } from './functions';
  * @param {Date|string} value Custom from or to date.
  * @return {string} Day.
  */
-function toDay( value ) {
+export function toDay( value ) {
 	return value instanceof Date
 		? value.toISOString().slice( 0, 10 )
 		: String( value || '' ).slice( 0, 10 );
@@ -183,7 +183,7 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 			id: 'aiOnly',
 			isExcluded: false,
 			label: '',
-			values: [ __( 'AI-initiated events only', 'simple-history' ) ],
+			values: [ __( 'Only events by AI agents', 'simple-history' ) ],
 			fullValues: [],
 			without: { aiOnly: false },
 		} );

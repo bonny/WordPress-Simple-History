@@ -23,6 +23,7 @@ class GUICest {
                 $I->dontSee('Message type');
 
                 $I->click('Add filter');
+                $I->waitForText('Log level');
                 $I->see('Log level');
                 $I->see('Message type');
                 $I->see('User', '.SimpleHistory-addFilter__menu');

@@ -1,3 +1,4 @@
+import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import {
 	ExternalLink,
@@ -7,10 +8,12 @@ import {
 import {
 	createInterpolateElement,
 	useEffect,
+	useRef,
 	useState,
 } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { getTrackingUrl } from '../functions';
+import { getCountText } from './FilterEditor';
 import { useEventsSettings } from './EventsSettingsContext';
 import { EventsListItemsList } from './EventsListItemsList';
 import { EventsListSkeletonList } from './EventsListSkeletonList.jsx';
@@ -125,6 +128,8 @@ export function EventsList( props ) {
 		surroundingCount,
 		hasActiveFilters,
 		onClearFilters,
+		onRetry,
+		isAllDates,
 		canAdjustFilters,
 		eventsView,
 	} = props;
@@ -139,19 +144,48 @@ export function EventsList( props ) {
 	const isOnLastPage = page === totalPages && totalPages > 0;
 	const showBackfilledNotice =
 		! eventsIsLoading &&
+		! eventsLoadingHasErrors &&
 		! hasPremiumAddOn &&
 		! isSurroundingEventsMode &&
 		isOnLastPage &&
 		lastEvent?.backfilled;
 
+	const listRef = useRef( null );
+	const isRetryRef = useRef( false );
+
+	const handleRetry = () => {
+		isRetryRef.current = true;
+		onRetry();
+	};
+
+	// "Try again" is gone when it worked, so move focus to the events.
+	useEffect( () => {
+		if ( ! isRetryRef.current || eventsIsLoading ) {
+			return;
+		}
+
+		isRetryRef.current = false;
+		speak(
+			getCountText(
+				eventsLoadingHasErrors ? null : eventsMeta.total,
+				eventsLoadingHasErrors
+			)
+		);
+
+		if ( ! eventsLoadingHasErrors ) {
+			listRef.current?.focus( { preventScroll: true } );
+		}
+	}, [ eventsIsLoading, eventsLoadingHasErrors, eventsMeta.total ] );
+
 	const styles = {
 		minHeight: '300px',
 		display: 'flex',
 		flexDirection: 'column',
+		outline: 'none',
 	};
 
 	return (
-		<div style={ styles }>
+		<div style={ styles } ref={ listRef } tabIndex={ -1 }>
 			{ /* Show info notice when viewing surrounding events */ }
 			{ isSurroundingEventsMode && (
 				<Notice status="info" isDismissible={ false }>
@@ -189,16 +223,19 @@ export function EventsList( props ) {
 				events={ events }
 				hasActiveFilters={ hasActiveFilters }
 				onClearFilters={ onClearFilters }
+				isAllDates={ isAllDates }
 			/>
 
 			<FetchEventsErrorMessage
 				eventsLoadingHasErrors={ eventsLoadingHasErrors }
 				eventsLoadingErrorDetails={ eventsLoadingErrorDetails }
+				onRetry={ handleRetry }
 			/>
 
+			{ /* The events from before a failed search are not its answer. */ }
 			<EventsListItemsList
 				eventsIsLoading={ eventsIsLoading }
-				events={ events }
+				events={ eventsLoadingHasErrors ? [] : events }
 				prevEventsMaxId={ prevEventsMaxId }
 				surroundingEventId={ surroundingEventId }
 				eventsView={ eventsView }
@@ -214,6 +251,7 @@ export function EventsList( props ) {
 			     there's always context for "adjust filters" or "Premium for
 			     longer retention". No precise claim about older events. */ }
 			{ ! isSurroundingEventsMode &&
+				! eventsLoadingHasErrors &&
 				events.length > 0 &&
 				totalPages > 0 &&
 				page === totalPages && (
@@ -221,7 +259,7 @@ export function EventsList( props ) {
 				) }
 
 			{ /* Hide pagination when viewing surrounding events */ }
-			{ ! isSurroundingEventsMode && (
+			{ ! isSurroundingEventsMode && ! eventsLoadingHasErrors && (
 				<EventsPagination
 					page={ page }
 					totalPages={ totalPages }

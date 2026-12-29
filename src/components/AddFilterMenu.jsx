@@ -191,7 +191,7 @@ export function AddFilterMenu( {
 						{ renderSwitch( {
 							id: 'aiOnly',
 							label: __(
-								'AI-initiated events only',
+								'Only events by AI agents',
 								'simple-history'
 							),
 							isOn: filters.aiOnly,

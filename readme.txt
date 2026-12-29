@@ -291,7 +291,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Added**
 
 -   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?" or "everything except logins", and the filters are set for you. For administrators on WordPress 7.0 and later with a connected AI provider. The question, today's date and the log's filter options are sent to the provider, but no events.
--   A new way to filter the log. Click "Add filter" and choose what to filter by, such as user, role or log level. Each filter becomes a pill above the events. Click it to change it, or its X to remove it, with an Undo link if you change your mind. "Clear filters" can be undone too. Filters from a shared link are shown the same way.
+-   "Add filter" in the event log: choose what to filter by, such as user, role or log level. Each filter becomes a pill that you can click to change or remove, and removing or clearing filters can be undone.
 -   Filters can hide events too: switch from "is" to "is not" for users, roles, message types, log levels, initiators and context. There are also filters for IP address, and for leaving out events with certain words or from certain loggers.
 -   Developers: `exclude_context_filters` in `Log_Query` and the REST API leaves out events that match any of the given context values.
 -   Experimental: when failed login throttling kicks in and the attack then stops, the log gets one event saying how many attempts were not recorded. The size of an attack stays on record after the throttling banner is gone. Not yet with Premium.
@@ -307,6 +307,9 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 
 **Fixed**
 
+-   On a slow site, an older search could finish last and replace the events of the newer one.
+-   In a custom date range, choosing an end date before the start date gave an empty log or did nothing. The other date now follows.
+-   When a search fails, the events from before are no longer shown as if they were the answer, and you can try again without reloading the page.
 -   The table view in Premium uses much less memory on sites with long pages, such as pages built with a page builder. It loaded the full old and new text of every page edit, which it never shows, and 100 edits of a long page could use up PHP's memory and leave the table empty.
 -   The date filters in the event log follow your own time zone, like the dates shown next to each event. "Today", "Yesterday", "Last 7 days", months and custom ranges now mean days on your computer's clock, not the site's. Before, a custom range showed the day before each chosen date if your computer was set to a time zone west of UTC, such as in the Americas.
 -   On History Insights and in the sidebar, the user avatars show a focus ring when you reach them with the keyboard, and the name and event count appear then too, not only on mouse hover. The section titles on History Insights are easier to read: they are no longer faded, and the "Notes" title has enough contrast.

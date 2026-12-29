@@ -158,12 +158,9 @@ function getContextError( text ) {
 function getIPAddressError( text ) {
 	return ! text ||
 		/^\d{1,3}\.\d{1,3}\.(\d{1,3}|x)\.(\d{1,3}|x)$/.test( text ) ||
-		/^[0-9a-f:]+$/i.test( text )
+		/^(?=.*:)[0-9a-f:]+$/i.test( text )
 		? ''
-		: __(
-				'Write the IP address as shown in the log, for example 192.168.1.x.',
-				'simple-history'
-		  );
+		: __( 'This is not a complete IP address.', 'simple-history' );
 }
 
 // Filters of the same kind share an editor. `include` and `exclude` are the

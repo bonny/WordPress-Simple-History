@@ -109,6 +109,69 @@ test.describe( 'Simple History log page', () => {
 		await request;
 	} );
 
+	test( 'a slow, older search does not replace a newer one', async ( {
+		page,
+	} ) => {
+		const field = page.getByRole( 'searchbox', { name: 'Search events' } );
+		const isFor = ( url, text ) =>
+			new RegExp( `search=${ text }(&|$)` ).test(
+				decodeURIComponent( url )
+			);
+		let isSlowDone = false;
+
+		await page.route(
+			( url ) => isFor( url.href, 'e' ),
+			async ( route ) => {
+				await new Promise( ( resolve ) => setTimeout( resolve, 2500 ) );
+				await route.continue();
+				isSlowDone = true;
+			}
+		);
+
+		const slowRequest = page.waitForRequest( ( request ) =>
+			isFor( request.url(), 'e' )
+		);
+		await field.fill( 'e' );
+		await slowRequest;
+		const slowResponse = page.waitForResponse( ( response ) =>
+			isFor( response.url(), 'e' )
+		);
+		await field.fill( 'zzz-no-such-event' );
+
+		const empty = page
+			.getByRole( 'status' )
+			.filter( { hasText: 'No matching events' } );
+		await expect( empty ).toBeVisible();
+		expect( isSlowDone ).toBe( false );
+		await slowResponse;
+		await page.waitForTimeout( 500 );
+		await expect( empty ).toBeVisible();
+	} );
+
+	test( 'a failed search hides the old events and can be tried again', async ( {
+		page,
+	} ) => {
+		const events = page.locator( '.SimpleHistoryLogitems > li' );
+		const isSearch = ( url ) =>
+			decodeURIComponent( url.href ).includes( 'search=a' );
+
+		await expect( events.first() ).toBeVisible();
+		await page.route( isSearch, ( route ) =>
+			route.fulfill( { status: 500, json: { code: 'x', message: 'x' } } )
+		);
+		await page
+			.getByRole( 'searchbox', { name: 'Search events' } )
+			.fill( 'a' );
+
+		const retry = page.getByRole( 'button', { name: 'Try again' } );
+		await expect( retry ).toBeVisible();
+		await expect( events ).toHaveCount( 0 );
+		await page.unroute( isSearch );
+		await retry.click();
+		await expect( retry ).toHaveCount( 0 );
+		await expect( events.first() ).toBeVisible();
+	} );
+
 	test( 'a text that can not be used can be edited again', async ( {
 		page,
 	} ) => {

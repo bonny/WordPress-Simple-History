@@ -105,7 +105,7 @@ function getNoticeText( { type, isSeveral, isNew, error } ) {
 
 	if ( type === 'cleared' ) {
 		return isSeveral
-			? __( 'Filters, search and dates cleared.', 'simple-history' )
+			? __( 'Filters, search and dates reset.', 'simple-history' )
 			: __( 'Filters cleared.', 'simple-history' );
 	}
 
@@ -121,7 +121,7 @@ function getNoticeText( { type, isSeveral, isNew, error } ) {
 /**
  * The text said to screen readers when a change has reached the list.
  *
- * @param {string} change "added", "removed", "changed", "restored", "cleared" or "allRestored".
+ * @param {string} change "added", "removed", "changed", "restored", "cleared", "allReset" or "allRestored".
  * @param {number} count  Number of matching events.
  * @return {string} Text.
  */
@@ -174,6 +174,16 @@ function getChangeText( change, count ) {
 		_n(
 			'Filters cleared. %s event.',
 			'Filters cleared. %s events.',
+			count,
+			'simple-history'
+		),
+	];
+	texts.allReset = [
+		__( 'Filters, search and dates reset. No events.', 'simple-history' ),
+		/* translators: %s: number of events. */
+		_n(
+			'Filters, search and dates reset. %s event.',
+			'Filters, search and dates reset. %s events.',
 			count,
 			'simple-history'
 		),
@@ -319,7 +329,9 @@ export function ActiveFilters( {
 
 		seenClearedRef.current = clearedFilters;
 		focusRef.current = { isUndo: true };
-		changeRef.current = 'cleared';
+		changeRef.current = clearedFilters.isMoreThanFilters
+			? 'allReset'
+			: 'cleared';
 		setEditing( null );
 		setNotice( {
 			type: 'cleared',

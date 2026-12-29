@@ -12,6 +12,7 @@ export function FetchEventsNoResultsMessage( props ) {
 		hasActiveFilters,
 		onClearFilters,
 		hasErrors = false,
+		isAllDates = false,
 	} = props;
 
 	// A failed request is not "no results": the error notice rendered next
@@ -76,10 +77,15 @@ export function FetchEventsNoResultsMessage( props ) {
 						color: 'var(--sh-color-gray-3)',
 					} }
 				>
-					{ __(
-						'Change the search text or the filters, or try a longer date range.',
-						'simple-history'
-					) }
+					{ isAllDates
+						? __(
+								'Change the search text or the filters.',
+								'simple-history'
+						  )
+						: __(
+								'Change the search text or the filters, or try a longer date range.',
+								'simple-history'
+						  ) }
 				</Text>
 
 				{ hasActiveFilters && onClearFilters && (

@@ -10,7 +10,8 @@ import { addQueryArgs } from '@wordpress/url';
 import { getDatabaseErrorMessage, getTrackingUrl } from '../functions';
 
 export function FetchEventsErrorMessage( props ) {
-	const { eventsLoadingHasErrors, eventsLoadingErrorDetails } = props;
+	const { eventsLoadingHasErrors, eventsLoadingErrorDetails, onRetry } =
+		props;
 
 	if ( ! eventsLoadingHasErrors ) {
 		return null;
@@ -33,13 +34,30 @@ export function FetchEventsErrorMessage( props ) {
 		error: JSON.stringify( eventsLoadingErrorDetails ),
 	} );
 
+	const advice = onRetry
+		? __(
+				'If trying again does not help, reload the page or wait a while.',
+				'simple-history'
+		  )
+		: __(
+				'This can often be resolved by refreshing your browser. If the problem persists, please try again later.',
+				'simple-history'
+		  );
+
 	return (
 		<div
 			style={ {
 				margin: '1rem',
 			} }
 		>
-			<Notice status="warning" isDismissible={ false }>
+			<Notice
+				status="warning"
+				isDismissible={ false }
+				spokenMessage={ __(
+					'There was an error loading the events.',
+					'simple-history'
+				) }
+			>
 				<VStack spacing={ 2 }>
 					{ /*
 					 * Children of VStack must stay flat — it clones each child
@@ -75,19 +93,21 @@ export function FetchEventsErrorMessage( props ) {
 									'Reloading will not fix this. The database table holding the history needs attention — your web host can help, or send them the error above.',
 									'simple-history'
 							  )
-							: __(
-									'This can often be resolved by refreshing your browser. If the problem persists, please try again later.',
-									'simple-history'
-							  ) }
+							: advice }
 					</Text>
 
 					{ databaseErrorMessage ? null : (
 						<Text as="p">
 							<Button
 								variant="secondary"
-								onClick={ () => window.location.reload() }
+								onClick={
+									onRetry ??
+									( () => window.location.reload() )
+								}
 							>
-								{ __( 'Reload page', 'simple-history' ) }
+								{ onRetry
+									? __( 'Try again', 'simple-history' )
+									: __( 'Reload page', 'simple-history' ) }
 							</Button>
 						</Text>
 					) }

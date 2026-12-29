@@ -4131,10 +4131,12 @@ a.sh-SettingsTabs-link:hover {
 	display: contents;
 }
 
-/* Room before the link. On the button, so that the link lines up with the
-   rest when it is on a line of its own. */
-.SimpleHistory-filters__defaultRow > .components-button {
-	margin-right: 6px;
+/* Room before the link. On the date menu, and only where the link is on the
+   same line, so that both line up with the rest when it is not. */
+@media (min-width: 1200px) {
+	.SimpleHistory-filters__dateSelect:not(:last-child) {
+		margin-right: 6px;
+	}
 }
 
 @media (min-width: 1280px) {
@@ -4299,7 +4301,7 @@ a.sh-SettingsTabs-link:hover {
 
 .SimpleHistory-addFilter__menu {
 	box-sizing: border-box;
-	width: min(450px, 100vw - 40px);
+	width: min(470px, 100vw - 40px);
 }
 
 /* Two columns, to keep the menu short. */
@@ -4322,8 +4324,8 @@ a.sh-SettingsTabs-link:hover {
 	.components-menu-item__button.components-button {
 	height: auto;
 	min-height: 32px;
-	padding-top: 4px;
-	padding-bottom: 4px;
+	padding-top: 3px;
+	padding-bottom: 3px;
 }
 
 .SimpleHistory-addFilter__columns .components-menu-item__item {
@@ -4332,11 +4334,27 @@ a.sh-SettingsTabs-link:hover {
 	text-align: start;
 }
 
-/* As much room as the check mark takes. WordPress keeps more. */
+/* The check mark ends where "In use" does, and a text without it keeps the
+   same room, so that it wraps the same way. WordPress keeps more. */
+.SimpleHistory-addFilter__columns.SimpleHistory-addFilter__columns
+	[role="menuitemcheckbox"]
+	.components-menu-item__item {
+	flex: 1;
+	margin-inline-end: 0;
+	padding-inline-end: 4px;
+}
+
 .SimpleHistory-addFilter__columns.SimpleHistory-addFilter__columns
 	[role="menuitemcheckbox"]
 	.components-menu-item__item:only-child {
-	padding-inline-end: 32px;
+	padding-inline-end: 28px;
+}
+
+.SimpleHistory-addFilter__columns.SimpleHistory-addFilter__columns
+	[role="menuitemcheckbox"]
+	svg {
+	flex: none;
+	margin: 0;
 }
 
 /* Fades at the bottom while there is more to scroll to, as not every
@@ -4474,6 +4492,7 @@ button.SimpleHistory-activeFilters__edit {
 
 .SimpleHistory-activeFilters__undo.components-button {
 	min-height: 24px;
+	margin-inline-start: 4px;
 }
 
 .SimpleHistory-activeFilters__chipLabel,
@@ -4675,6 +4694,21 @@ button.SimpleHistory-activeFilters__edit {
 	border-top: 1px solid var(--sh-color-separator);
 }
 
+/* Always in view, as in the other windows. */
+.SimpleHistory-dateRange .SimpleHistory-filterEditor__footer {
+	position: sticky;
+	bottom: 0;
+	margin: 0 -12px -12px;
+	padding: 12px;
+	background: #fff;
+	color: #1e1e1e;
+}
+
+/* So that a focused day is not under the footer. */
+.SimpleHistory-dateRangePopover .components-popover__content {
+	scroll-padding-bottom: 61px;
+}
+
 /* The list runs all the way down to the line. */
 .SimpleHistory-filterEditor__options ~ .SimpleHistory-filterEditor__footer {
 	margin-top: 0;
@@ -4733,7 +4767,7 @@ button.SimpleHistory-activeFilters__edit {
 .SimpleHistory-filters__searchControl {
 	flex: 1 1 140px;
 	min-width: 140px;
-	max-width: 400px;
+	max-width: 600px;
 	line-height: 1;
 }
 

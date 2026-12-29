@@ -162,27 +162,27 @@ function getHelp( filterId ) {
 			);
 		case 'ip':
 			return __(
-				'The log masks the last number by default. Write it as x, for example 192.168.1.x.',
+				'Write the address as the log shows it. An x matches any number, for example 192.168.1.x.',
 				'simple-history'
 			);
 		case 'metadata':
 			return __(
-				'Searches details stored with the event, such as emails and usernames. Events must contain all the words. May be slow on large sites.',
+				'Finds words in all details stored with the event, such as emails and usernames. Events must contain all the words. May be slow on large sites.',
 				'simple-history'
 			);
 		case 'excludeSearch':
 			return __(
-				'Hides events that contain all of these words, also in the log level or logger name.',
+				'Hides events that contain all of these words. The log level and logger name are searched too.',
 				'simple-history'
 			);
 		case 'context':
 			return __(
-				'Advanced. Matches exact details stored with the event. Write one key:value per line, for example _user_id:1. Events must match every line.',
+				"Advanced. Matches a key and its exact value. Write one key:value per line, for example _user_id:1. Events must match every line. To find keys, choose “View event details” in an event's menu.",
 				'simple-history'
 			);
 		case 'excludeContext':
 			return __(
-				'Advanced. Matches exact details stored with the event. Write one key:value per line, for example _user_id:1. Events that match any line are hidden.',
+				"Advanced. Matches a key and its exact value. Write one key:value per line, for example _user_id:1. Events that match any line are hidden. To find keys, choose “View event details” in an event's menu.",
 				'simple-history'
 			);
 	}

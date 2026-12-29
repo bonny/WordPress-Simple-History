@@ -7,6 +7,7 @@ import {
 import { Fragment, useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { Icon, search } from '@wordpress/icons';
+import { toDay } from '../active-filters';
 import { makeRoomBelow } from '../functions';
 import { DateRangePopover } from './DateRangePopover';
 import { getCountText } from './FilterEditor';
@@ -93,20 +94,22 @@ export function DefaultFilters( props ) {
 		};
 	}, [] );
 
-	/**
-	 * When dates are changed, make sure that to date is not before from date.
-	 */
-	useEffect( () => {
-		if ( selectedCustomDateFrom && selectedCustomDateTo ) {
-			if ( selectedCustomDateFrom > selectedCustomDateTo ) {
-				setSelectedCustomDateTo( selectedCustomDateFrom );
-			}
+	// The other date follows when a range would end before it starts.
+	const handleFromChange = ( date ) => {
+		setSelectedCustomDateFrom( date );
+
+		if ( toDay( date ) > toDay( selectedCustomDateTo ) ) {
+			setSelectedCustomDateTo( date );
 		}
-	}, [
-		selectedCustomDateFrom,
-		selectedCustomDateTo,
-		setSelectedCustomDateTo,
-	] );
+	};
+
+	const handleToChange = ( date ) => {
+		setSelectedCustomDateTo( date );
+
+		if ( toDay( date ) < toDay( selectedCustomDateFrom ) ) {
+			setSelectedCustomDateFrom( date );
+		}
+	};
 
 	// The log is searched while typing, so tell screen readers when it is done.
 	const isChangedRef = useRef( false );
@@ -245,8 +248,8 @@ export function DefaultFilters( props ) {
 					anchor={ dateSelectRef.current }
 					from={ selectedCustomDateFrom }
 					to={ selectedCustomDateTo }
-					onChangeFrom={ setSelectedCustomDateFrom }
-					onChangeTo={ setSelectedCustomDateTo }
+					onChangeFrom={ handleFromChange }
+					onChangeTo={ handleToChange }
 					eventsCount={ matchingEventsCount }
 					hasLoadingError={ hasLoadingError }
 					onClose={ handleRangeClose }

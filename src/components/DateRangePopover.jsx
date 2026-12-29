@@ -72,7 +72,7 @@ export function DateRangePopover( {
 			animate={ false }
 			role="dialog"
 			aria-label={ __( 'Custom date range', 'simple-history' ) }
-			className="SimpleHistory-filterPopover"
+			className="SimpleHistory-filterPopover SimpleHistory-dateRangePopover"
 			onClose={ onClose }
 			onFocusOutside={ onFocusOutside }
 		>
