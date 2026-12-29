@@ -308,6 +308,22 @@ export function parseContextFilters( text ) {
 }
 
 /**
+ * If query params from generateAPIQueryParams() are for all dates. "All dates"
+ * is sent as no date at all.
+ *
+ * @param {Object|null} queryParams Query params.
+ * @return {boolean} True if events from all dates are asked for.
+ */
+export function isQueryForAllDates( queryParams ) {
+	return (
+		!! queryParams &&
+		! queryParams.dates &&
+		! queryParams.date_from &&
+		! queryParams.date_to
+	);
+}
+
+/**
  * Generate API query object based on selected filters.
  *
  * @param {Object} props

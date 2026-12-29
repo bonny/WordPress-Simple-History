@@ -162,7 +162,7 @@ function getHelp( filterId ) {
 			);
 		case 'ip':
 			return __(
-				'Write the address as the log shows it. An x matches any number, for example 192.168.1.x.',
+				'Write the address as the log shows it. The last two numbers can be an x, which matches any number, for example 192.168.1.x.',
 				'simple-history'
 			);
 		case 'metadata':
@@ -176,13 +176,15 @@ function getHelp( filterId ) {
 				'simple-history'
 			);
 		case 'context':
+			/* translators: “View event details” and “Event context” are the names used in the event's menu and window. */
 			return __(
-				"Advanced. Matches a key and its exact value. Write one key:value per line, for example _user_id:1. Events must match every line. To find keys, choose “View event details” in an event's menu.",
+				"Advanced. Matches a key and its exact value. Write one key:value per line, for example _user_id:1. Events must match every line. To find keys, choose “View event details” in an event's menu and look under “Event context”.",
 				'simple-history'
 			);
 		case 'excludeContext':
+			/* translators: “View event details” and “Event context” are the names used in the event's menu and window. */
 			return __(
-				"Advanced. Matches a key and its exact value. Write one key:value per line, for example _user_id:1. Events that match any line are hidden. To find keys, choose “View event details” in an event's menu.",
+				"Advanced. Matches a key and its exact value. Write one key:value per line, for example _user_id:1. Events that match any line are hidden. To find keys, choose “View event details” in an event's menu and look under “Event context”.",
 				'simple-history'
 			);
 	}

@@ -28,7 +28,11 @@ import {
 	SEARCH_FILTER_DEFAULT_START_DATE,
 } from '../constants';
 import { getFiltersKey } from '../active-filters';
-import { generateAPIQueryParams, parseApiFetchError } from '../functions';
+import {
+	generateAPIQueryParams,
+	isQueryForAllDates,
+	parseApiFetchError,
+} from '../functions';
 import { EventsControlBar } from './EventsControlBar';
 import { EventsList } from './EventsList';
 import { EventsModalIfFragment } from './EventsModalIfFragment';
@@ -1534,7 +1538,8 @@ function EventsGUI() {
 					hasActiveFilters={ hasAnyActiveFilters }
 					onClearFilters={ handleClearFilters }
 					onRetry={ handleReload }
-					isAllDates={ selectedDateOption === 'allDates' }
+					// Of the events on screen, which can be from before a change.
+					isAllDates={ isQueryForAllDates( loadedQueryParams ) }
 					canAdjustFilters={
 						hasNonDateActiveFilters &&
 						selectedDateOption !== 'allDates'

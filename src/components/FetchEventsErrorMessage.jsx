@@ -10,8 +10,12 @@ import { addQueryArgs } from '@wordpress/url';
 import { getDatabaseErrorMessage, getTrackingUrl } from '../functions';
 
 export function FetchEventsErrorMessage( props ) {
-	const { eventsLoadingHasErrors, eventsLoadingErrorDetails, onRetry } =
-		props;
+	const {
+		eventsLoadingHasErrors,
+		eventsLoadingErrorDetails,
+		onRetry,
+		eventsIsLoading = false,
+	} = props;
 
 	if ( ! eventsLoadingHasErrors ) {
 		return null;
@@ -43,6 +47,18 @@ export function FetchEventsErrorMessage( props ) {
 				'This can often be resolved by refreshing your browser. If the problem persists, please try again later.',
 				'simple-history'
 		  );
+
+	const handleClick = () => {
+		if ( eventsIsLoading ) {
+			return;
+		}
+
+		if ( onRetry ) {
+			onRetry();
+		} else {
+			window.location.reload();
+		}
+	};
 
 	return (
 		<div
@@ -100,10 +116,10 @@ export function FetchEventsErrorMessage( props ) {
 						<Text as="p">
 							<Button
 								variant="secondary"
-								onClick={
-									onRetry ??
-									( () => window.location.reload() )
-								}
+								isBusy={ eventsIsLoading }
+								// Not "disabled", so that focus stays here.
+								aria-disabled={ eventsIsLoading }
+								onClick={ handleClick }
 							>
 								{ onRetry
 									? __( 'Try again', 'simple-history' )
@@ -132,14 +148,18 @@ export function FetchEventsErrorMessage( props ) {
 
 						<Text as="p">
 							<ExternalLink href={ supportURL }>
-								Search for error and solutions online.
+								{ __(
+									'Look up this error on simple-history.com',
+									'simple-history'
+								) }
 							</ExternalLink>
 						</Text>
 
 						<Text variant="muted" as="p">
-							Error above will be sent to simple-history.com. Make
-							sure it don&apos;t contain any personal or sensitive
-							information.
+							{ __(
+								'The link sends the error above to simple-history.com. Check first that it has no personal or sensitive information.',
+								'simple-history'
+							) }
 						</Text>
 					</details>
 				</VStack>

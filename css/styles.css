@@ -2714,6 +2714,26 @@ so add some extra place then to make it look a bit less ugly.
 	}
 }
 
+/* The links wrap instead of making the page wider than the screen. */
+@media (max-width: 782px) {
+	.sh-PageHeader-titleGroup,
+	.sh-PageHeader-settingsNav {
+		flex-wrap: wrap;
+	}
+
+	.sh-PageHeader-titleGroup,
+	.sh-PageHeader-settingsNav,
+	.sh-HeaderStatus {
+		min-width: 0;
+	}
+
+	/* No divider, as this is on a line of its own. */
+	.sh-PageHeader-settingsIcon {
+		padding-left: 0;
+		border-left: 0;
+	}
+}
+
 .sh-HeaderStatus-zone {
 	display: flex;
 	flex-wrap: wrap;
@@ -4307,7 +4327,8 @@ a.sh-SettingsTabs-link:hover {
 /* Two columns, to keep the menu short. */
 .SimpleHistory-addFilter__columns {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
+	/* Not wider than the menu when a translation has long words. */
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	column-gap: 8px;
 	padding: 8px;
 }
@@ -4332,6 +4353,20 @@ a.sh-SettingsTabs-link:hover {
 	min-width: 0;
 	white-space: normal;
 	text-align: start;
+}
+
+/* "In use" goes below the name when there is no room beside it. */
+.SimpleHistory-addFilter__columns
+	.components-menu-item__button.components-button[role="menuitem"] {
+	flex-wrap: wrap;
+	column-gap: 8px;
+}
+
+.SimpleHistory-addFilter__columns.SimpleHistory-addFilter__columns
+	[role="menuitem"]
+	.components-menu-item__item {
+	margin-inline-end: auto;
+	overflow-wrap: anywhere;
 }
 
 /* The check mark ends where "In use" does, and a text without it keeps the
@@ -4398,7 +4433,6 @@ a.sh-SettingsTabs-link:hover {
 }
 
 .SimpleHistory-addFilter__used {
-	margin-left: 8px;
 	color: #50575e;
 	white-space: nowrap;
 	font-size: 12px;
@@ -4421,7 +4455,7 @@ a.sh-SettingsTabs-link:hover {
 	max-width: 100%;
 	box-sizing: border-box;
 	min-height: 28px;
-	padding-right: 2px;
+	padding-inline-end: 2px;
 	/* Only seen in high contrast mode, where the fill is gone. */
 	border: 1px solid transparent;
 	/* Half the height of one line, so a chip with several lines still
@@ -4445,7 +4479,8 @@ a.sh-SettingsTabs-link:hover {
 .SimpleHistory-activeFilters__edit {
 	min-width: 0;
 	max-width: 420px;
-	padding: 0 6px 0 11px;
+	padding-block: 0;
+	padding-inline: 11px 6px;
 	border: 0;
 	border-radius: 14px;
 	background: none;
@@ -4485,7 +4520,7 @@ button.SimpleHistory-activeFilters__edit {
 }
 
 .SimpleHistory-activeFilters__notice {
-	margin-left: 4px;
+	margin-inline-start: 4px;
 	font-size: 13px;
 	line-height: 28px;
 }

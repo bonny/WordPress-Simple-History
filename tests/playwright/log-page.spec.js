@@ -172,6 +172,24 @@ test.describe( 'Simple History log page', () => {
 		await expect( events.first() ).toBeVisible();
 	} );
 
+	test( 'no matching events in all dates does not suggest a longer range', async ( {
+		page,
+	} ) => {
+		const empty = page
+			.getByRole( 'status' )
+			.filter( { hasText: 'No matching events' } );
+
+		await page
+			.getByRole( 'searchbox', { name: 'Search events' } )
+			.fill( 'zzz-no-such-event' );
+		await expect( empty ).toContainText( 'longer date range' );
+		await page
+			.getByRole( 'combobox', { name: 'Dates' } )
+			.selectOption( 'allDates' );
+		await expect( empty ).toContainText( 'Change the search text' );
+		await expect( empty ).not.toContainText( 'longer date range' );
+	} );
+
 	test( 'a text that can not be used can be edited again', async ( {
 		page,
 	} ) => {

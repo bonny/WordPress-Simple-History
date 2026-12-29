@@ -80,6 +80,9 @@ function BackfilledNotice() {
 			status="info"
 			isDismissible={ false }
 			className={ 'sh-BackfilledNotice' }
+			// Not spoken by itself. It would be read instead of the number
+			// of events, every time the filters change.
+			spokenMessage=""
 		>
 			<p>
 				<strong>{ heading }</strong>
@@ -230,6 +233,7 @@ export function EventsList( props ) {
 				eventsLoadingHasErrors={ eventsLoadingHasErrors }
 				eventsLoadingErrorDetails={ eventsLoadingErrorDetails }
 				onRetry={ handleRetry }
+				eventsIsLoading={ eventsIsLoading }
 			/>
 
 			{ /* The events from before a failed search are not its answer. */ }

@@ -300,6 +300,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 
 -   "Add filter" replaces the "Filters" button and its panel. Saved and shared links to a filtered log still work.
 -   The "Search events" button is gone. The log updates by itself when you type or change a filter.
+-   The filter "AI-initiated events only" is now called "Only events by AI agents".
 -   "Custom range…" opens the calendars in a small window instead of pushing the events down, and the date menu shows the chosen dates. On phones the two calendars no longer overlap.
 -   Experimental features are marked with a small "Experimental" tag where they appear, and the list under Settings → General shows them all.
 -   Experimental: if you use Simple History as your start page, the site name in the toolbar on your site now takes you to the event log too, not only the login. The option on your profile is now called "Use Simple History as my start page". The Dashboard is still in the menu. Changed after feedback from users.
@@ -308,8 +309,9 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Fixed**
 
 -   On a slow site, an older search could finish last and replace the events of the newer one.
--   In a custom date range, choosing an end date before the start date gave an empty log or did nothing. The other date now follows.
+-   In a custom date range, choosing an end date before the start date gave an empty log or did nothing. Now the other date moves to the same day.
 -   When a search fails, the events from before are no longer shown as if they were the answer, and you can try again without reloading the page.
+-   On phones, the links at the top of the event log are no longer cut off.
 -   The table view in Premium uses much less memory on sites with long pages, such as pages built with a page builder. It loaded the full old and new text of every page edit, which it never shows, and 100 edits of a long page could use up PHP's memory and leave the table empty.
 -   The date filters in the event log follow your own time zone, like the dates shown next to each event. "Today", "Yesterday", "Last 7 days", months and custom ranges now mean days on your computer's clock, not the site's. Before, a custom range showed the day before each chosen date if your computer was set to a time zone west of UTC, such as in the Americas.
 -   On History Insights and in the sidebar, the user avatars show a focus ring when you reach them with the keyboard, and the name and event count appear then too, not only on mouse hover. The section titles on History Insights are easier to read: they are no longer faded, and the "Notes" title has enough contrast.

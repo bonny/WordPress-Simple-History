@@ -44,6 +44,13 @@ class React_Dropin extends Dropin {
 		// Load the WP components CSS or some components will be unstyled.
 		wp_enqueue_style( 'wp-components' );
 
+		// The windows that open from the filters are outside of the React root,
+		// so they need its colors too.
+		wp_add_inline_style(
+			'wp-components',
+			'.SimpleHistory-filterPopover{' . $this->get_css_style_vars() . '}'
+		);
+
 		wp_register_script(
 			'simple_history_wp_scripts',
 			SIMPLE_HISTORY_DIR_URL . 'build/index.js',
