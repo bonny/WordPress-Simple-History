@@ -287,6 +287,7 @@ class Log_Query {
 	 *                                             event if any of the user's stored roles matches. Events without a
 	 *                                             stored role are kept. Default null.
 	 *      @type string|array $exclude_initiator Initiator(s) to exclude. Single string or array of initiators. Default null.
+	 *      @type array $exclude_context_filters Context key-value pairs to exclude. Leaves out an event if any of the pairs matches. Default null.
 	 *
 	 *    Other Options.
 	 *
@@ -1766,6 +1767,7 @@ class Log_Query {
 
 				// Initiator(s) to exclude.
 				'exclude_initiator'        => null,
+				'exclude_context_filters'  => null,
 
 				// Column to sort by. See the query() docblock for accepted values.
 				'orderby'                  => 'date',
@@ -2598,6 +2600,10 @@ class Log_Query {
 			$inner_where[] = $this->get_in_clause( 'initiator', (array) $args['exclude_initiator'], 'NOT IN' );
 		}
 
+		if ( ! empty( $args['exclude_context_filters'] ) && is_array( $args['exclude_context_filters'] ) ) {
+			$inner_where = array_merge( $inner_where, $this->get_context_filters_clauses( $args['exclude_context_filters'], 'NOT IN' ) );
+		}
+
 		/**
 		 * Filter the where clauses that select which events a query returns.
 		 *
@@ -2941,10 +2947,11 @@ class Log_Query {
 	/**
 	 * Get where clauses for context filters.
 	 *
-	 * @param array<string,string> $context_filters Context keys and the values they must have.
+	 * @param array<string,string> $context_filters Context keys and values.
+	 * @param string               $operator        'IN' for events with the values, 'NOT IN' for events without them.
 	 * @return array<string> Where clauses.
 	 */
-	private function get_context_filters_clauses( $context_filters ) {
+	private function get_context_filters_clauses( $context_filters, $operator = 'IN' ) {
 		global $wpdb;
 
 		$contexts_table_name   = Simple_History::get_instance()->get_contexts_table_name();
@@ -2970,12 +2977,12 @@ class Log_Query {
 			// table's collation, which usually ignores case and trailing
 			// spaces: "_SERVER_REMOTE_ADDR" gets past them and still
 			// matches. So the database excludes the same keys itself, with
-			// the same collation, and such a filter matches nothing.
+			// the same collation, and such a filter matches no event.
 			//
 			// The value is read through a join for speed, see get_messages_clause().
 			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders in $unsearchable_sql match the merged array.
 			$clauses[] = $wpdb->prepare(
-				'id IN ( SELECT c.history_id FROM ' . $contexts_table_name . ' AS c'
+				'id ' . ( $operator === 'NOT IN' ? 'NOT IN' : 'IN' ) . ' ( SELECT c.history_id FROM ' . $contexts_table_name . ' AS c'
 				. ' INNER JOIN ' . $contexts_table_name . ' AS context_values ON context_values.context_id = c.context_id'
 				. ' WHERE c.key = %s AND context_values.value = %s' . $unsearchable_sql . ' )',
 				array_merge( [ $context_key, $context_value ], $unsearchable_args )

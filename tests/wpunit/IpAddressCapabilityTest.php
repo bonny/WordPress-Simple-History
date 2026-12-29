@@ -174,12 +174,17 @@ class IpAddressCapabilityTest extends \Codeception\TestCase\WPTestCase {
 		$filter_by_header = [ 'ip_address' => '203.0.113.x' ];
 		$search_ip        = [ 'metadata_search' => '198.51.100' ];
 		$context_filter   = [ 'context_filters' => [ '_server_remote_addr' => '198.51.100.x' ] ];
+		$context_exclude  = [
+			'search'                  => 'Page updated',
+			'exclude_context_filters' => [ '_server_remote_addr' => '198.51.100.x' ],
+		];
 
 		// Admins can find the event by any of its addresses.
 		$this->assertSame( 1, $this->count_rest_events( $filter_by_ip ) );
 		$this->assertSame( 1, $this->count_rest_events( $filter_by_header ) );
 		$this->assertSame( 1, $this->count_rest_events( $search_ip ) );
 		$this->assertSame( 1, $this->count_rest_events( $context_filter ) );
+		$this->assertSame( 0, $this->count_rest_events( $context_exclude ) );
 
 		wp_set_current_user( $this->factory->user->create( [ 'role' => 'editor' ] ) );
 
@@ -194,6 +199,7 @@ class IpAddressCapabilityTest extends \Codeception\TestCase\WPTestCase {
 
 		// A context filter on an IP key is ignored, so it can't confirm a guess.
 		$this->assertSame( $all_events, $this->count_rest_events( $context_filter ) );
+		$this->assertSame( 1, $this->count_rest_events( $context_exclude ) );
 
 		// The database compares keys ignoring case and trailing spaces, so
 		// these variants must not reach the address either: a right guess and
@@ -205,6 +211,16 @@ class IpAddressCapabilityTest extends \Codeception\TestCase\WPTestCase {
 				$this->count_rest_events( [ 'context_filters' => [ $key_variant => '192.0.2.x' ] ] ),
 				$this->count_rest_events( [ 'context_filters' => [ $key_variant => '198.51.100.x' ] ] ),
 				"Context filter key \"{$key_variant}\" tells a right guess from a wrong one."
+			);
+			$this->assertSame(
+				1,
+				$this->count_rest_events(
+					[
+						'search'                  => 'Page updated',
+						'exclude_context_filters' => [ $key_variant => '198.51.100.x' ],
+					]
+				),
+				"Excluding context key \"{$key_variant}\" confirms a guess."
 			);
 		}
 	}

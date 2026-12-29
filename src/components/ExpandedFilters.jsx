@@ -263,7 +263,7 @@ export function ExpandedFilters( props ) {
 			<Flex align="top" gap="0" style={ filterRowStyle }>
 				<FlexItem style={ labelMarginStyle }>
 					<div className="SimpleHistory__filters__filterLabel">
-						{ __( 'Users', 'simple-history' ) }
+						{ __( 'User', 'simple-history' ) }
 					</div>
 				</FlexItem>
 				<FlexBlock>
@@ -275,7 +275,7 @@ export function ExpandedFilters( props ) {
 							__experimentalAutoSelectFirstMatch
 							__experimentalExpandOnFocus
 							__experimentalShowHowTo={ false }
-							label={ __( 'Users', 'simple-history' ) }
+							label={ __( 'User', 'simple-history' ) }
 							placeholder={ __( 'All users', 'simple-history' ) }
 							onChange={ handleUserChange }
 							onInputChange={ handleUserSearch }
@@ -312,7 +312,7 @@ export function ExpandedFilters( props ) {
 			<Flex align="top" gap="0" style={ filterRowStyle }>
 				<FlexItem style={ labelMarginStyle }>
 					<div className="SimpleHistory__filters__filterLabel">
-						{ __( 'Roles', 'simple-history' ) }
+						{ __( 'Role', 'simple-history' ) }
 					</div>
 				</FlexItem>
 				<FlexBlock>
@@ -325,7 +325,7 @@ export function ExpandedFilters( props ) {
 								__experimentalAutoSelectFirstMatch
 								__experimentalExpandOnFocus
 								__experimentalShowHowTo={ false }
-								label={ __( 'Roles', 'simple-history' ) }
+								label={ __( 'Role', 'simple-history' ) }
 								placeholder={ __(
 									'All roles',
 									'simple-history'
@@ -350,7 +350,7 @@ export function ExpandedFilters( props ) {
 			<Flex align="top" gap="0" style={ filterRowStyle }>
 				<FlexItem style={ labelMarginStyle }>
 					<div className="SimpleHistory__filters__filterLabel">
-						{ __( 'Message types', 'simple-history' ) }
+						{ __( 'Message type', 'simple-history' ) }
 					</div>
 				</FlexItem>
 				<FlexBlock>
@@ -362,7 +362,7 @@ export function ExpandedFilters( props ) {
 							__experimentalAutoSelectFirstMatch
 							__experimentalExpandOnFocus
 							__experimentalShowHowTo={ false }
-							label={ __( 'Message types', 'simple-history' ) }
+							label={ __( 'Message type', 'simple-history' ) }
 							placeholder={ __(
 								'All message types',
 								'simple-history'
@@ -396,7 +396,7 @@ export function ExpandedFilters( props ) {
 			<Flex align="top" gap="0" style={ filterRowStyle }>
 				<FlexItem style={ labelMarginStyle }>
 					<div className="SimpleHistory__filters__filterLabel">
-						{ __( 'Log levels', 'simple-history' ) }
+						{ __( 'Log level', 'simple-history' ) }
 					</div>
 				</FlexItem>
 				<FlexBlock>
@@ -423,7 +423,7 @@ export function ExpandedFilters( props ) {
 			<Flex align="top" gap="0" style={ filterRowStyle }>
 				<FlexItem style={ labelMarginStyle }>
 					<div className="SimpleHistory__filters__filterLabel">
-						{ __( 'Initiators', 'simple-history' ) }{ ' ' }
+						{ __( 'Initiator', 'simple-history' ) }{ ' ' }
 						<a
 							href={ getTrackingUrl(
 								'https://simple-history.com/support/what-is-an-initiator/',
@@ -453,7 +453,7 @@ export function ExpandedFilters( props ) {
 							__experimentalAutoSelectFirstMatch
 							__experimentalExpandOnFocus
 							__experimentalShowHowTo={ false }
-							label={ __( 'Initiators', 'simple-history' ) }
+							label={ __( 'Initiator', 'simple-history' ) }
 							placeholder={ __(
 								'All initiators',
 								'simple-history'

@@ -1,6 +1,5 @@
 import { Button, Disabled, Icon } from '@wordpress/components';
 import {
-	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
@@ -102,18 +101,13 @@ export function EventsSearchFilters( props ) {
 		setEditRequests( editRequests + 1 );
 	};
 
-	const focusFiltersButton = useCallback(
-		() => filtersButtonRef.current?.focus(),
-		[]
-	);
-
 	// Wrap parent's clear handler to also close the panel.
 	const handleClearFiltersWithUI = () => {
 		handleClearFilters();
 		setIsExpanded( false );
 
 		// The "Clear filters" button is gone when nothing is left to clear.
-		focusFiltersButton();
+		filtersButtonRef.current?.focus();
 	};
 
 	const filtersButtonLabel =
@@ -193,7 +187,6 @@ export function EventsSearchFilters( props ) {
 					filters={ activeFilters }
 					searchOptions={ searchOptions }
 					onUpdateFilters={ onUpdateFilters }
-					onEmptied={ focusFiltersButton }
 					matchingEventsCount={ matchingEventsCount }
 				/>
 				{ isExpanded ? (

@@ -77,7 +77,7 @@ export function FetchEventsNoResultsMessage( props ) {
 					} }
 				>
 					{ __(
-						'Adjust the date range or search terms, or clear all filters to see everything.',
+						'Change the search text or the filters, or try a longer date range.',
 						'simple-history'
 					) }
 				</Text>

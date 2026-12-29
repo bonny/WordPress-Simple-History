@@ -108,6 +108,25 @@ const parseAsLogLevel = createParser( {
 	serialize: ( value ) => value,
 } );
 
+// Context filters are text with one "key:value" per line. WordPress removes
+// line breaks from the URL when an admin page loads, so several lines are
+// stored as a JSON array.
+const parseAsLines = createParser( {
+	parse: ( value ) => {
+		try {
+			const lines = z
+				.array( z.string() )
+				.safeParse( JSON.parse( value ) );
+
+			return lines.success ? lines.data.join( '\n' ) : value;
+		} catch {
+			return value;
+		}
+	},
+	serialize: ( value ) =>
+		value.includes( '\n' ) ? JSON.stringify( value.split( '\n' ) ) : value,
+} );
+
 // Schema for the initiator objects.
 const initiatorSchema = z.array(
 	z.object( {
@@ -329,7 +348,7 @@ function EventsGUI() {
 	// Plain string with newline-separated "key:value" pairs, e.g., "_user_id:1\n_sticky:1"
 	const [ selectedContextFilters, setSelectedContextFilters ] = useQueryState(
 		'context',
-		parseAsString.withDefault( '' ).withOptions( useQueryStateOptions )
+		parseAsLines.withDefault( '' ).withOptions( useQueryStateOptions )
 	);
 
 	// Metadata search: plain text search across all context values.
@@ -398,7 +417,7 @@ function EventsGUI() {
 
 	const [ excludeContextFilters, setExcludeContextFilters ] = useQueryState(
 		'exclude-context',
-		parseAsString.withDefault( '' ).withOptions( useQueryStateOptions )
+		parseAsLines.withDefault( '' ).withOptions( useQueryStateOptions )
 	);
 
 	// Surrounding events - show events before and after a specific event ID.
@@ -469,47 +488,6 @@ function EventsGUI() {
 	 * End filter/search options states.
 	 */
 
-	// Derive hideOwnEvents from whether current user is in excludeUsers.
-	const hideOwnEvents = useMemo( () => {
-		if ( ! currentUserId ) {
-			return false;
-		}
-		return excludeUsers.some(
-			( user ) => String( user.id ) === String( currentUserId )
-		);
-	}, [ excludeUsers, currentUserId ] );
-
-	// Callback to toggle hideOwnEvents by adding/removing current user from excludeUsers URL state.
-	const setHideOwnEvents = useCallback(
-		( shouldHide ) => {
-			if ( ! currentUserId ) {
-				return;
-			}
-
-			if ( shouldHide ) {
-				// Add current user to excludeUsers if not already there.
-				const alreadyExcluded = excludeUsers.some(
-					( user ) => String( user.id ) === String( currentUserId )
-				);
-				if ( ! alreadyExcluded ) {
-					setExcludeUsers( [
-						...excludeUsers,
-						{ id: String( currentUserId ), value: 'Me' },
-					] );
-				}
-			} else {
-				// Remove current user from excludeUsers.
-				setExcludeUsers(
-					excludeUsers.filter(
-						( user ) =>
-							String( user.id ) !== String( currentUserId )
-					)
-				);
-			}
-		},
-		[ currentUserId, excludeUsers, setExcludeUsers ]
-	);
-
 	// Store the default date option from the API so we can restore it when clearing filters.
 	const defaultDateOptionRef = useRef( '' );
 
@@ -537,6 +515,54 @@ function EventsGUI() {
 		setCurrentUserId,
 		setUserCanManageOptions,
 	} );
+
+	// Stored in the URL, so with a name that is right for others who open the link.
+	const currentUserName = searchOptions?.current_user_name;
+	const currentUser = useMemo(
+		() => ( {
+			id: String( currentUserId ),
+			value: currentUserName || `#${ currentUserId }`,
+		} ),
+		[ currentUserId, currentUserName ]
+	);
+
+	// Derive hideOwnEvents from whether current user is in excludeUsers.
+	const hideOwnEvents = useMemo( () => {
+		if ( ! currentUserId ) {
+			return false;
+		}
+		return excludeUsers.some(
+			( user ) => String( user.id ) === String( currentUserId )
+		);
+	}, [ excludeUsers, currentUserId ] );
+
+	// Callback to toggle hideOwnEvents by adding/removing current user from excludeUsers URL state.
+	const setHideOwnEvents = useCallback(
+		( shouldHide ) => {
+			if ( ! currentUserId ) {
+				return;
+			}
+
+			if ( shouldHide ) {
+				// Add current user to excludeUsers if not already there.
+				const alreadyExcluded = excludeUsers.some(
+					( user ) => String( user.id ) === String( currentUserId )
+				);
+				if ( ! alreadyExcluded ) {
+					setExcludeUsers( [ ...excludeUsers, currentUser ] );
+				}
+			} else {
+				// Remove current user from excludeUsers.
+				setExcludeUsers(
+					excludeUsers.filter(
+						( user ) =>
+							String( user.id ) !== String( currentUserId )
+					)
+				);
+			}
+		},
+		[ currentUserId, currentUser, excludeUsers, setExcludeUsers ]
+	);
 
 	// Check if any non-date filter has a non-default value. Used by the
 	// end-of-results hint to decide whether "adjust filters above" is
@@ -806,10 +832,7 @@ function EventsGUI() {
 			// "Not me" ticks "Hide my own events".
 			const usersToHide =
 				filters.exclude_current_user && currentUserId
-					? [
-							...filters.exclude_users,
-							{ id: String( currentUserId ), value: 'Me' },
-					  ]
+					? [ ...filters.exclude_users, currentUser ]
 					: filters.exclude_users;
 
 			mergeExclusion(
@@ -936,7 +959,13 @@ function EventsGUI() {
 				},
 			};
 		},
-		[ activeFilters, updateFilters, currentUserId, searchOptions ]
+		[
+			activeFilters,
+			updateFilters,
+			currentUserId,
+			currentUser,
+			searchOptions,
+		]
 	);
 
 	// Hide every event with the same logger and message key as this event

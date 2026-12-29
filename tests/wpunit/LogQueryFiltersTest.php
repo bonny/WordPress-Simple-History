@@ -548,6 +548,33 @@ class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Leaves out events that match any of the pairs, and keeps those without the key.
+	 */
+	public function test_exclude_context_filters() {
+		$this->ids['a'] = $this->insert_event( 'SimplePostLogger', 'post_trashed', time() - 60, [ 'note' => 'a' ] );
+		$this->ids['b'] = $this->insert_event( 'SimplePostLogger', 'post_trashed', time() - 50, [ 'color' => 'b' ] );
+
+		$all = $this->query_names( [] );
+
+		$this->assertSame(
+			array_values( array_diff( $all, [ 'a' ] ) ),
+			$this->query_names( [ 'exclude_context_filters' => [ 'note' => 'a' ] ] )
+		);
+		$this->assertSame(
+			array_values( array_diff( $all, [ 'a', 'b' ] ) ),
+			$this->query_names(
+				[
+					'exclude_context_filters' => [
+						'note'  => 'a',
+						'color' => 'b',
+					],
+				]
+			)
+		);
+		$this->assertSame( $all, $this->query_names( [ 'exclude_context_filters' => [ 'note' => 'x' ] ] ) );
+	}
+
+	/**
 	 * Same as for messages: the key is found first, and only its value is read.
 	 */
 	public function test_context_filter_does_not_read_values_of_other_context() {

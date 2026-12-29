@@ -781,6 +781,14 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			'sanitize_callback' => array( $this, 'sanitize_initiator_param' ),
 		);
 
+		$query_params['exclude_context_filters'] = array(
+			'description'          => __( 'Context filters as key-value pairs. Events that match any of them are excluded.', 'simple-history' ),
+			'type'                 => 'object',
+			'additionalProperties' => array(
+				'type' => 'string',
+			),
+		);
+
 		return $query_params;
 	}
 
@@ -1205,6 +1213,7 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			'exclude_user_roles'      => 'exclude_user_roles',
 			'exclude_user'            => 'exclude_user',
 			'exclude_initiator'       => 'exclude_initiator',
+			'exclude_context_filters' => 'exclude_context_filters',
 		);
 
 		/*

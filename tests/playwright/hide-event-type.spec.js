@@ -112,21 +112,21 @@ test.describe( 'Hide event type from the current view', () => {
 		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
 
 		const chips = page.locator( '.SimpleHistory-activeFilters' );
-		await chips.getByRole( 'button', { name: /^Log levels: / } ).click();
+		await chips.getByRole( 'button', { name: /^Log level: / } ).click();
 
-		const editor = page.getByRole( 'dialog', { name: 'Log levels' } );
+		const editor = page.getByRole( 'dialog', { name: 'Log level' } );
 		await editor.getByLabel( 'Debug' ).uncheck();
-		await expect( chips ).toHaveText( 'Log levels: Info' );
+		await expect( chips ).toHaveText( 'Log level: Info' );
 
 		// The editor stays open when nothing is chosen, to choose anew.
 		await editor.getByLabel( 'Info' ).uncheck();
-		await expect( chips ).toHaveText( 'Log levels: nothing chosen' );
+		await expect( chips ).toHaveText( 'Log level: any' );
 		await editor.getByLabel( 'Warning' ).check();
 		await editor.getByLabel( 'is not', { exact: true } ).check();
 		await expect( chips ).toHaveText( 'Log level is not: Warning' );
 		await expect( page ).toHaveURL( /exclude-levels=warning/ );
 
-		// Focus goes back to the chip.
+		// Focus goes back to the chip, and a removed one can come back.
 		await page.keyboard.press( 'Escape' );
 		await expect( editor ).toHaveCount( 0 );
 		await expect(
@@ -135,6 +135,64 @@ test.describe( 'Hide event type from the current view', () => {
 				exact: true,
 			} )
 		).toBeFocused();
+	} );
+
+	test( '"is not" and back keeps the filters apart, and a removed one can come back', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		await setExperimentalFeatures( requestUtils, true );
+
+		await page.goto(
+			`${ SIMPLE_HISTORY_PAGE }&levels=info&exclude-levels=debug`
+		);
+		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
+
+		const chips = page.locator( '.SimpleHistory-activeFilters' );
+		const both = [ 'Log level: Info', 'Log level is not: Debug' ];
+		const texts = chips.locator( '.SimpleHistory-activeFilters__chip' );
+		await expect( texts ).toHaveText( both );
+
+		await texts.first().getByRole( 'button' ).first().click();
+		const editor = page.getByRole( 'dialog', { name: 'Log level' } );
+		await editor.getByLabel( 'is not', { exact: true } ).check();
+		await expect( texts ).toHaveText( [ 'Log level is not: Debug, Info' ] );
+		await editor.getByLabel( 'is', { exact: true } ).check();
+		await expect( texts ).toHaveText( both );
+		await editor.getByRole( 'button', { name: 'Done' } ).click();
+
+		await chips
+			.getByRole( 'button', { name: 'Remove filter: Log level: Info' } )
+			.click();
+		await expect( texts ).toHaveText( [ both[ 1 ] ] );
+		await chips.getByRole( 'button', { name: 'Undo' } ).click();
+		await expect( texts ).toHaveText( both );
+	} );
+
+	test( 'several context lines survive a reload', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		await setExperimentalFeatures( requestUtils, true );
+
+		await page.goto( `${ SIMPLE_HISTORY_PAGE }&context=a:1` );
+		const chip = page.locator( '.SimpleHistory-activeFilters__chip' );
+		await chip.getByRole( 'button' ).first().click();
+
+		const editor = page.getByRole( 'dialog', { name: 'Context' } );
+		await editor.getByRole( 'textbox' ).fill( 'a:1\nno colon' );
+		await editor.getByRole( 'button', { name: 'Apply' } ).click();
+		await expect( editor.getByRole( 'alert' ) ).toContainText(
+			'key:value'
+		);
+
+		await editor.getByRole( 'textbox' ).fill( 'a:1\nb:2' );
+		await editor.getByRole( 'button', { name: 'Apply' } ).click();
+		await expect( chip ).toHaveText( 'Context: a:1, b:2' );
+		await expect( page ).toHaveURL( /b:2/ );
+
+		await page.reload();
+		await expect( chip ).toHaveText( 'Context: a:1, b:2' );
 	} );
 
 	test( 'hiding a type removes its events and shows a removable chip', async ( {
@@ -172,11 +230,11 @@ test.describe( 'Hide event type from the current view', () => {
 		// Removing the chip brings the type back.
 		await chips
 			.getByRole( 'button', {
-				name: /^Remove filter Message type is not: /,
+				name: /^Remove filter: Message type is not: /,
 			} )
 			.click();
 		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
-		await expect( chips ).toHaveCount( 0 );
+		await expect( chips ).toHaveText( 'Filter removed. Undo' );
 		await expect(
 			page.locator( '.SimpleHistoryLogitem__text', {
 				hasText: firstEventText,

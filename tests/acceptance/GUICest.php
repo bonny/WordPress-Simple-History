@@ -19,13 +19,13 @@ class GUICest {
                 $I->see('Logged in', '.SimpleHistoryLogitem__text' );
 
                 // Search filters, unexpanded and expanded.
-                $I->dontSee('Log levels');
-                $I->dontSee('Message types');
+                $I->dontSee('Log level');
+                $I->dontSee('Message type');
 
                 $I->click('Filters');
-                $I->see('Log levels');
-                $I->see('Message types');
-                $I->see('Users');
+                $I->see('Log level');
+                $I->see('Message type');
+                $I->see('User', '.SimpleHistory__filters__filterLabel');
 
                 // Sidebar boxes.
                 $I->see('History Insights');

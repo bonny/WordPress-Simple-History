@@ -1,6 +1,8 @@
 import apiFetch from '@wordpress/api-fetch';
+import { __ } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 import { LOGLEVELS_OPTIONS, SUBITEM_PREFIX } from './constants';
+import { parseContextFilters } from './functions';
 
 /**
  * What the filters of the event log can be set to.
@@ -90,16 +92,62 @@ const getLevelKey = ( level ) =>
 			option.label === level || option.value === level.toLowerCase()
 	)?.value ?? level;
 
+/**
+ * What is wrong with a context filter, if anything.
+ *
+ * @param {string} text Text with one "key:value" per line.
+ * @return {string} Error, or an empty string.
+ */
+function getContextError( text ) {
+	const lines = text.split( '\n' ).filter( ( line ) => line.trim() );
+	const count = ( list ) => Object.keys( list ).length;
+
+	if (
+		lines.some( ( line ) => count( parseContextFilters( line ) ) === 0 )
+	) {
+		return __(
+			'Write each line as key:value, for example _user_id:1.',
+			'simple-history'
+		);
+	}
+
+	return count( parseContextFilters( text ) ) < lines.length
+		? __( 'Use each key only once.', 'simple-history' )
+		: '';
+}
+
+/**
+ * What is wrong with an IP address, if anything.
+ *
+ * Same rules as Helpers::is_valid_ip_address_filter().
+ *
+ * @param {string} text IP address.
+ * @return {string} Error, or an empty string.
+ */
+function getIPAddressError( text ) {
+	return ! text ||
+		/^\d{1,3}\.\d{1,3}\.[\dx]{1,3}\.[\dx]{1,3}$/.test( text ) ||
+		/^[0-9a-f:]+$/i.test( text )
+		? ''
+		: __(
+				'Write a full IP address, for example 192.168.1.10 or 192.168.1.x.',
+				'simple-history'
+		  );
+}
+
 // Filters of the same kind share an editor. `include` and `exclude` are the
-// two filters that "is" and "is not" stand for.
+// two filters that "is" and "is not" stand for. `getName` is what the filter
+// is called everywhere.
 const FILTER_KINDS = [
 	{
 		include: 'users',
+		getName: () => __( 'User', 'simple-history' ),
 		exclude: 'excludeUsers',
 		getKey: ( user ) => String( user.id ),
 	},
 	{
 		include: 'roles',
+		getName: () => __( 'Role', 'simple-history' ),
 		exclude: 'excludeRoles',
 		getKey: String,
 		getOptions: ( searchOptions ) =>
@@ -111,6 +159,10 @@ const FILTER_KINDS = [
 	},
 	{
 		include: 'messages',
+		getName: () => __( 'Message type', 'simple-history' ),
+		getSearchLabel: () => __( 'Search message types', 'simple-history' ),
+		getNothingFoundText: () =>
+			__( 'No message types found.', 'simple-history' ),
 		exclude: 'excludeMessages',
 		getKey: ( messageType ) => messageType.search_options.join( ',' ),
 		getOptions: ( searchOptions ) =>
@@ -123,6 +175,7 @@ const FILTER_KINDS = [
 	},
 	{
 		include: 'levels',
+		getName: () => __( 'Log level', 'simple-history' ),
 		exclude: 'excludeLevels',
 		getKey: getLevelKey,
 		getOptions: () =>
@@ -136,6 +189,7 @@ const FILTER_KINDS = [
 	},
 	{
 		include: 'initiator',
+		getName: () => __( 'Initiator', 'simple-history' ),
 		exclude: 'excludeInitiator',
 		getKey: ( initiator ) => initiator.initiator_key || initiator.value,
 		getOptions: ( searchOptions ) =>
@@ -147,6 +201,9 @@ const FILTER_KINDS = [
 	},
 	{
 		exclude: 'excludeLoggers',
+		getName: () => __( 'Logger', 'simple-history' ),
+		getSearchLabel: () => __( 'Search loggers', 'simple-history' ),
+		getNothingFoundText: () => __( 'No loggers found.', 'simple-history' ),
 		getKey: String,
 		getOptions: ( searchOptions ) =>
 			( searchOptions?.loggers || [] ).map( ( logger ) => ( {
@@ -155,10 +212,26 @@ const FILTER_KINDS = [
 				item: logger.slug,
 			} ) ),
 	},
-	{ include: 'context', exclude: 'excludeContext', isMultiline: true },
-	{ include: 'ip' },
-	{ include: 'metadata' },
-	{ exclude: 'excludeSearch' },
+	{
+		include: 'context',
+		exclude: 'excludeContext',
+		getName: () => __( 'Context', 'simple-history' ),
+		isMultiline: true,
+		getError: getContextError,
+	},
+	{
+		include: 'ip',
+		getName: () => __( 'IP address', 'simple-history' ),
+		getError: getIPAddressError,
+	},
+	{
+		include: 'metadata',
+		getName: () => __( 'Event metadata', 'simple-history' ),
+	},
+	{
+		exclude: 'excludeSearch',
+		getName: () => __( 'Text does not contain', 'simple-history' ),
+	},
 ];
 
 /**

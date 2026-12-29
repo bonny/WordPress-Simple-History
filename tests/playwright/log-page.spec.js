@@ -23,7 +23,7 @@ test.describe( 'Simple History log page', () => {
 		// Filter labels are in the DOM but hidden inside the collapsed panel.
 		await expect(
 			page.locator( '.SimpleHistory__filters__filterLabel', {
-				hasText: 'Log levels',
+				hasText: 'Log level',
 			} )
 		).not.toBeVisible();
 
@@ -31,17 +31,17 @@ test.describe( 'Simple History log page', () => {
 
 		await expect(
 			page.locator( '.SimpleHistory__filters__filterLabel', {
-				hasText: 'Log levels',
+				hasText: 'Log level',
 			} )
 		).toBeVisible();
 		await expect(
 			page.locator( '.SimpleHistory__filters__filterLabel', {
-				hasText: 'Message types',
+				hasText: 'Message type',
 			} )
 		).toBeVisible();
 		await expect(
 			page.locator( '.SimpleHistory__filters__filterLabel', {
-				hasText: 'Users',
+				hasText: 'User',
 			} )
 		).toBeVisible();
 	} );

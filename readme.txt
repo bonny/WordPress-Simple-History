@@ -291,7 +291,8 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Added**
 
 -   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?" or "everything except logins", and the filters are set for you. For administrators on WordPress 7.0 and later with a connected AI provider. The question, today's date and the log's filter options are sent to the provider, but no events.
--   The filters in use, except search text and dates, are shown as a row above the events. Click one to change it, or remove it on its own. The row also shows filters that hide events, for example from a shared link.
+-   The filters in use, except search text and dates, are shown as a row above the events. Click a filter to change it, or click its X to remove it. The row also shows filters that hide events, for example from a shared link.
+-   Developers: `exclude_context_filters` in `Log_Query` and the REST API leaves out events with the given context.
 -   Experimental: when failed login throttling kicks in and the attack then stops, the log gets one event saying how many attempts were not recorded. The size of an attack stays on record after the throttling banner is gone. Not yet with Premium.
 
 **Changed**
@@ -306,6 +307,8 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 -   The table view in Premium uses much less memory on sites with long pages, such as pages built with a page builder. It loaded the full old and new text of every page edit, which it never shows, and 100 edits of a long page could use up PHP's memory and leave the table empty.
 -   The date filters in the event log follow your own time zone, like the dates shown next to each event. "Today", "Yesterday", "Last 7 days", months and custom ranges now mean days on your computer's clock, not the site's. Before, a custom range showed the day before each chosen date if your computer was set to a time zone west of UTC, such as in the Americas.
 -   On History Insights and in the sidebar, the user avatars show a focus ring when you reach them with the keyboard, and the name and event count appear then too, not only on mouse hover. The section titles on History Insights are easier to read: they are no longer faded, and the "Notes" title has enough contrast.
+-   Several lines in the event log's Context filter being mixed up into one when the page was reloaded or the link was shared.
+-   Links that hide events by context (`exclude-context`) not hiding anything.
 -   Theme updates that fail at download or unzip being logged as successful, or not logged at all.
 -   Themes already up to date being logged as updated when included in a bulk update.
 -   Automatic theme updates showing the old version number as the new one.

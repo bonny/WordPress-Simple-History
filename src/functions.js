@@ -282,6 +282,32 @@ export function getDateRangeForQuery(
 }
 
 /**
+ * Read context filters, one "key:value" per line.
+ *
+ * Lines without a key or a value are left out, and only the last value of a
+ * key counts, as the API takes an object.
+ *
+ * @param {string} text Context filters as entered.
+ * @return {Object<string, string>} Values by key.
+ */
+export function parseContextFilters( text ) {
+	const contextFilters = {};
+
+	( text || '' ).split( '\n' ).forEach( ( line ) => {
+		// First colon only, as the value may contain colons.
+		const colonIndex = line.indexOf( ':' );
+		const key = line.slice( 0, Math.max( colonIndex, 0 ) ).trim();
+		const value = line.slice( colonIndex + 1 ).trim();
+
+		if ( key && value ) {
+			contextFilters[ key ] = value;
+		}
+	} );
+
+	return contextFilters;
+}
+
+/**
  * Generate API query object based on selected filters.
  *
  * @param {Object} props
@@ -442,30 +468,10 @@ export function generateAPIQueryParams( props ) {
 
 	// Add selected context filters to query params.
 	// selectedContextFilters is a string with newline-separated "key:value" pairs.
-	// Convert to object format: { "key": "value", "key2": "value2" }
-	if ( selectedContextFilters && selectedContextFilters.trim().length > 0 ) {
-		const contextFiltersObject = {};
-		// Split by newline, trim each line, filter empty lines
-		const filterLines = selectedContextFilters
-			.split( '\n' )
-			.map( ( line ) => line.trim() )
-			.filter( ( line ) => line.length > 0 );
+	const contextFilters = parseContextFilters( selectedContextFilters );
 
-		filterLines.forEach( ( contextFilter ) => {
-			// Split on first colon only, in case value contains colons
-			const colonIndex = contextFilter.indexOf( ':' );
-			if ( colonIndex > 0 ) {
-				const key = contextFilter.substring( 0, colonIndex ).trim();
-				const value = contextFilter.substring( colonIndex + 1 ).trim();
-				if ( key && value ) {
-					contextFiltersObject[ key ] = value;
-				}
-			}
-		} );
-
-		if ( Object.keys( contextFiltersObject ).length > 0 ) {
-			eventsQueryParams.context_filters = contextFiltersObject;
-		}
+	if ( Object.keys( contextFilters ).length > 0 ) {
+		eventsQueryParams.context_filters = contextFilters;
 	}
 
 	// Add metadata search (plain text search across all context values).
@@ -528,31 +534,10 @@ export function generateAPIQueryParams( props ) {
 
 	// Add excluded context filters to query params.
 	// excludeContextFilters is a string with newline-separated "key:value" pairs.
-	// Convert to object format: { "key": "value", "key2": "value2" }
-	if ( excludeContextFilters && excludeContextFilters.trim().length > 0 ) {
-		const excludeContextFiltersObject = {};
-		// Split by newline, trim each line, filter empty lines
-		const filterLines = excludeContextFilters
-			.split( '\n' )
-			.map( ( line ) => line.trim() )
-			.filter( ( line ) => line.length > 0 );
+	const excludedContext = parseContextFilters( excludeContextFilters );
 
-		filterLines.forEach( ( contextFilter ) => {
-			// Split on first colon only, in case value contains colons
-			const colonIndex = contextFilter.indexOf( ':' );
-			if ( colonIndex > 0 ) {
-				const key = contextFilter.substring( 0, colonIndex ).trim();
-				const value = contextFilter.substring( colonIndex + 1 ).trim();
-				if ( key && value ) {
-					excludeContextFiltersObject[ key ] = value;
-				}
-			}
-		} );
-
-		if ( Object.keys( excludeContextFiltersObject ).length > 0 ) {
-			eventsQueryParams.exclude_context_filters =
-				excludeContextFiltersObject;
-		}
+	if ( Object.keys( excludedContext ).length > 0 ) {
+		eventsQueryParams.exclude_context_filters = excludedContext;
 	}
 
 	// Check if there are any search options, besides date.

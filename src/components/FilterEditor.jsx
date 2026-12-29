@@ -5,13 +5,20 @@ import {
 	TextareaControl,
 } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
-import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import {
+	createInterpolateElement,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
+import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import {
 	getFilterKind,
 	getFilterOptions,
 	searchUsers,
 } from '../filter-options';
+import { getTrackingUrl } from '../functions';
 
 // Longer lists get a search field.
 const MAX_OPTIONS_WITHOUT_SEARCH = 12;
@@ -43,11 +50,12 @@ function Choice( { label, className = '', ...inputProps } ) {
  * "is" or "is not".
  *
  * @param {Object}   props
+ * @param {string}   props.name       Name of the filter.
  * @param {boolean}  props.isExcluded Whether "is not" is chosen.
  * @param {Function} props.onChange   Called with the new isExcluded.
  */
-function IsOrIsNot( { isExcluded, onChange } ) {
-	const name = useInstanceId(
+function IsOrIsNot( { name, isExcluded, onChange } ) {
+	const inputName = useInstanceId(
 		IsOrIsNot,
 		'SimpleHistory-filterEditor-isOrIsNot'
 	);
@@ -55,8 +63,9 @@ function IsOrIsNot( { isExcluded, onChange } ) {
 	const renderRadio = ( value, label ) => (
 		<Choice
 			type="radio"
-			name={ name }
+			name={ inputName }
 			label={ label }
+			className={ isExcluded === value ? 'is-checked' : '' }
 			checked={ isExcluded === value }
 			onChange={ () => onChange( value ) }
 		/>
@@ -64,21 +73,140 @@ function IsOrIsNot( { isExcluded, onChange } ) {
 
 	return (
 		<fieldset className="SimpleHistory-filterEditor__isOrIsNot">
-			<legend className="screen-reader-text">
-				{ __( 'Show or hide matching events', 'simple-history' ) }
-			</legend>
+			<legend className="screen-reader-text">{ name }</legend>
 			{ renderRadio(
 				false,
 				/* translators: as in "User is Anna": show only events that match the filter. */
-				__( 'is', 'simple-history' )
+				_x( 'is', 'filter', 'simple-history' )
 			) }
 			{ renderRadio(
 				true,
 				/* translators: as in "User is not Anna": hide events that match the filter. */
-				__( 'is not', 'simple-history' )
+				_x( 'is not', 'filter', 'simple-history' )
 			) }
 		</fieldset>
 	);
+}
+
+/**
+ * Name of the filter, and "is" or "is not" when the filter has both.
+ *
+ * @param {Object}   props
+ * @param {Object}   props.kind       From getFilterKind().
+ * @param {string}   props.title      Name of the filter.
+ * @param {boolean}  props.isExcluded Whether the filter hides events.
+ * @param {Function} props.onChange   Called with the new isExcluded.
+ */
+function Header( { kind, title, isExcluded, onChange } ) {
+	return (
+		<div className="SimpleHistory-filterEditor__header">
+			<p className="SimpleHistory-filterEditor__title">{ title }</p>
+			{ kind.include && kind.exclude && (
+				<IsOrIsNot
+					name={ title }
+					isExcluded={ isExcluded }
+					onChange={ onChange }
+				/>
+			) }
+		</div>
+	);
+}
+
+/**
+ * Explains a filter, where its name is not enough.
+ *
+ * @param {string} filterId Name of the filter, e.g. "excludeUsers".
+ * @return {string|Element|undefined} Help text.
+ */
+function getHelp( filterId ) {
+	switch ( filterId ) {
+		case 'roles':
+			return __(
+				'Role at the time of the event. Events without a user are not included.',
+				'simple-history'
+			);
+		case 'excludeRoles':
+			return __(
+				'Role at the time of the event. Events without a user are still shown.',
+				'simple-history'
+			);
+		case 'initiator':
+		case 'excludeInitiator':
+			return createInterpolateElement(
+				__(
+					'Who or what caused the event. <a>About initiators</a>',
+					'simple-history'
+				),
+				{
+					a: (
+						// eslint-disable-next-line jsx-a11y/anchor-has-content -- createInterpolateElement() adds it.
+						<a
+							href={ getTrackingUrl(
+								'https://simple-history.com/support/what-is-an-initiator/',
+								'docs_filters_initiator'
+							) }
+							target="_blank"
+							rel="noopener noreferrer"
+						/>
+					),
+				}
+			);
+		case 'excludeLoggers':
+			return __(
+				'A logger is the part of Simple History that records one kind of event.',
+				'simple-history'
+			);
+		case 'ip':
+			return __(
+				'Use x for any last number, for example 192.168.1.x.',
+				'simple-history'
+			);
+		case 'metadata':
+			return __(
+				'Searches IP addresses, emails and other details stored with the event. May be slow on large sites.',
+				'simple-history'
+			);
+		case 'excludeSearch':
+			return __(
+				'Hides events that contain all of these words.',
+				'simple-history'
+			);
+		case 'context':
+			return __(
+				'One key:value pair per line, for example _user_id:1. Events must match every line.',
+				'simple-history'
+			);
+		case 'excludeContext':
+			return __(
+				'One key:value pair per line, for example _user_id:1. Events that match any line are hidden.',
+				'simple-history'
+			);
+	}
+}
+
+/**
+ * Number of matching events as text.
+ *
+ * @param {number|null} count Number of events, or null while they load.
+ * @return {string} Text.
+ */
+function getCountText( count ) {
+	if ( count === null ) {
+		return __( 'Updating…', 'simple-history' );
+	}
+
+	return count === 0
+		? __( 'No matching events', 'simple-history' )
+		: sprintf(
+				/* translators: %s: number of events. */
+				_n(
+					'%s matching event',
+					'%s matching events',
+					count,
+					'simple-history'
+				),
+				count.toLocaleString()
+		  );
 }
 
 /**
@@ -130,24 +258,33 @@ function useUserSearch( searchText, isEnabled ) {
  * @param {Object}      props
  * @param {string}      props.filterId      Name of the filter, e.g. "excludeUsers".
  * @param {Object}      props.kind          From getFilterKind().
+ * @param {string}      props.title         Name of the filter.
  * @param {string[]}    props.values        The filter's values as text.
  * @param {Object}      props.filters       Filters in use.
  * @param {Object|null} props.searchOptions Response from /search-options.
+ * @param {number|null} props.eventsCount   Number of matching events, or null while they load.
  * @param {Function}    props.onChange      Called with the filters to change and the filter to go on editing.
+ * @param {Function}    props.onClose       Called when done.
  */
 function ListEditor( {
 	filterId,
 	kind,
+	title,
 	values,
 	filters,
 	searchOptions,
+	eventsCount,
 	onChange,
+	onClose,
 } ) {
 	const { include, exclude, getKey } = kind;
 	const isExcluded = filterId === exclude;
 	const isUsers = isUserFilter( kind );
 	const [ searchText, setSearchText ] = useState( '' );
 	const { users, status } = useUserSearch( searchText, isUsers );
+	// What the other of "is" and "is not" already held when this filter was
+	// added to it, to tell them apart when switching back.
+	const [ joined, setJoined ] = useState( null );
 
 	const options = useMemo(
 		() => getFilterOptions( kind, searchOptions ),
@@ -157,7 +294,7 @@ function ListEditor( {
 
 	// The chosen values, also those that are not among the options, such as
 	// the role of a plugin that is gone.
-	const toOption = ( item, label ) =>
+	const toOption = ( item, label = item.value ?? item ) =>
 		options.find( ( option ) => option.key === getKey( item ) ) ?? {
 			key: getKey( item ),
 			label,
@@ -182,7 +319,10 @@ function ListEditor( {
 
 	// Chosen values are first in a long list, to be seen without scrolling.
 	const rows = [
-		...( hasSearch ? chosen : chosen.filter( isUnknown ) ),
+		...( hasSearch ? chosen : chosen.filter( isUnknown ) ).map(
+			( option ) =>
+				selected.find( ( { key } ) => key === option.key ) ?? option
+		),
 		...( hasSearch
 			? found.filter( ( { key } ) => ! chosenKeys.includes( key ) )
 			: found ),
@@ -196,12 +336,15 @@ function ListEditor( {
 			asExcluded ? option.excludedItem ?? option.item : option.item
 		);
 
-	const handleSearch = ( text ) => {
-		setSearchText( text );
+	const keepListed = ( list ) =>
 		setChosen( [
 			...chosen,
-			...selected.filter( ( { key } ) => ! chosenKeys.includes( key ) ),
+			...list.filter( ( { key } ) => ! chosenKeys.includes( key ) ),
 		] );
+
+	const handleSearch = ( text ) => {
+		setSearchText( text );
+		keepListed( selected );
 	};
 
 	const handleToggle = ( option ) => {
@@ -214,19 +357,34 @@ function ListEditor( {
 
 	const handleIsOrIsNot = ( nextIsExcluded ) => {
 		const nextId = nextIsExcluded ? exclude : include;
+		const others = filters[ nextId ].map( ( item ) => toOption( item ) );
+		const otherKeys = others.map( ( { key } ) => key );
 
-		// Keep what the other filter already holds.
-		const others = filters[ nextId ].filter(
-			( item ) => ! selectedKeys.includes( getKey( item ) )
+		// Switching back: leave the values that were there before.
+		const staying = selected.filter( ( { key } ) =>
+			joined?.otherKeys.includes( key )
 		);
+		const moving = selected.filter(
+			( { key } ) =>
+				! joined ||
+				joined.ownKeys.includes( key ) ||
+				! joined.otherKeys.includes( key )
+		);
+		const next = [
+			...others.filter( ( { key } ) => ! selectedKeys.includes( key ) ),
+			...moving,
+		];
 
+		setJoined(
+			! joined && others.length > 0
+				? { ownKeys: selectedKeys, otherKeys }
+				: null
+		);
+		keepListed( next );
 		onChange(
 			{
-				[ filterId ]: [],
-				[ nextId ]: [
-					...others,
-					...toItems( selected, nextIsExcluded ),
-				],
+				[ filterId ]: toItems( staying, isExcluded ),
+				[ nextId ]: toItems( next, nextIsExcluded ),
 			},
 			nextId
 		);
@@ -237,20 +395,45 @@ function ListEditor( {
 	if ( status === 'loading' ) {
 		message = __( 'Searching…', 'simple-history' );
 	} else if ( status === 'error' ) {
-		message = __( 'Could not search for users.', 'simple-history' );
+		message = __(
+			'Could not search for users. Try again.',
+			'simple-history'
+		);
 	} else if ( isUsers && status === 'done' && users.length === 0 ) {
 		message = __( 'No users found.', 'simple-history' );
 	} else if ( ! isUsers && search && rows.length === 0 ) {
-		message = __( 'Nothing found.', 'simple-history' );
+		message = kind.getNothingFoundText?.();
 	}
+
+	// Seen on screen, so only for screen readers.
+	const foundCount = isUsers ? users.length : rows.length;
+	const help = getHelp( filterId );
+	const hasFound =
+		! message && ( isUsers ? status === 'done' : Boolean( search ) );
 
 	return (
 		<>
-			{ include && exclude && (
-				<IsOrIsNot
-					isExcluded={ isExcluded }
-					onChange={ handleIsOrIsNot }
-				/>
+			<Header
+				kind={ kind }
+				title={ title }
+				isExcluded={ isExcluded }
+				onChange={ handleIsOrIsNot }
+			/>
+			{ help && (
+				<p className="SimpleHistory-filterEditor__help">{ help }</p>
+			) }
+			{ joined && (
+				<p className="SimpleHistory-filterEditor__help" role="status">
+					{ isExcluded
+						? __(
+								'Includes what you had already hidden.',
+								'simple-history'
+						  )
+						: __(
+								'Includes what you had already chosen to show.',
+								'simple-history'
+						  ) }
+				</p>
 			) }
 			{ hasSearch && (
 				<TextControl
@@ -258,7 +441,16 @@ function ListEditor( {
 					label={
 						isUsers
 							? __( 'Find users to add', 'simple-history' )
-							: __( 'Search in the list', 'simple-history' )
+							: kind.getSearchLabel?.() ??
+							  __( 'Search', 'simple-history' )
+					}
+					help={
+						isUsers
+							? __(
+									'Type at least two characters of a name or email.',
+									'simple-history'
+							  )
+							: undefined
 					}
 					value={ searchText }
 					onChange={ handleSearch }
@@ -266,18 +458,54 @@ function ListEditor( {
 				/>
 			) }
 			<div className="SimpleHistory-filterEditor__options">
-				{ rows.map( ( option ) => (
-					<Choice
-						key={ option.key }
-						type="checkbox"
-						label={ option.label }
-						className={ option.isGroup ? 'is-group' : '' }
-						checked={ selectedKeys.includes( option.key ) }
-						onChange={ () => handleToggle( option ) }
-					/>
-				) ) }
+				{ rows.map( ( option ) => {
+					// Under its group, except when it is listed without it.
+					const isChild =
+						option.isGroup === false &&
+						! search &&
+						! chosenKeys.includes( option.key );
+
+					return (
+						<Choice
+							key={ option.key }
+							type="checkbox"
+							label={ option.label }
+							className={ [
+								option.isGroup && 'is-group',
+								isChild && 'is-child',
+							]
+								.filter( Boolean )
+								.join( ' ' ) }
+							checked={ selectedKeys.includes( option.key ) }
+							onChange={ () => handleToggle( option ) }
+						/>
+					);
+				} ) }
 			</div>
-			<div role="status">{ message }</div>
+			<div role="status">
+				{ message }
+				{ hasFound && (
+					<span className="screen-reader-text">
+						{ sprintf(
+							/* translators: %d: number of values found in a list. */
+							_n(
+								'%d found',
+								'%d found',
+								foundCount,
+								'simple-history'
+							),
+							foundCount
+						) }
+					</span>
+				) }
+			</div>
+			<div className="SimpleHistory-filterEditor__footer">
+				{ /* Screen readers are told by the row of filters. */ }
+				<span>{ getCountText( eventsCount ) }</span>
+				<Button variant="secondary" onClick={ onClose }>
+					{ __( 'Done', 'simple-history' ) }
+				</Button>
+			</div>
 		</>
 	);
 }
@@ -288,55 +516,92 @@ function ListEditor( {
  * @param {Object}   props
  * @param {string}   props.filterId Name of the filter, e.g. "metadata".
  * @param {Object}   props.kind     From getFilterKind().
- * @param {string}   props.label    Name of the filter as text.
+ * @param {string}   props.title    Name of the filter.
  * @param {Object}   props.filters  Filters in use.
  * @param {Function} props.onApply  Called with the filters to change and the name of the edited filter.
+ * @param {Function} props.onClose  Called when done without changes.
+ * @param {Object}   props.leaveRef Set to a function that uses the text and says if it could.
  */
-function TextEditor( { filterId, kind, label, filters, onApply } ) {
+function TextEditor( {
+	filterId,
+	kind,
+	title,
+	filters,
+	onApply,
+	onClose,
+	leaveRef,
+} ) {
 	const { include, exclude, isMultiline } = kind;
 	const [ text, setText ] = useState( filters[ filterId ] );
 	const [ isExcluded, setIsExcluded ] = useState( filterId === exclude );
+	const [ error, setError ] = useState( '' );
+	const fieldRef = useRef( null );
 	const Control = isMultiline ? TextareaControl : TextControl;
+
+	const nextId = isExcluded ? exclude : include;
+	const isChanged = nextId !== filterId || text !== filters[ filterId ];
+
+	const apply = ( isLeaving ) => {
+		const others = nextId === filterId ? '' : filters[ nextId ];
+		const nextText = [ others, text.trim() ].filter( Boolean ).join( '\n' );
+		const nextError = kind.getError?.( nextText ) || '';
+
+		setError( nextError );
+
+		if ( nextError ) {
+			return false;
+		}
+
+		onApply(
+			{ [ filterId ]: '', [ nextId ]: nextText },
+			nextId,
+			isLeaving
+		);
+
+		return true;
+	};
+
+	useEffect( () => {
+		leaveRef.current = () => ! isChanged || apply( true );
+	} );
 
 	const handleSubmit = ( event ) => {
 		event.preventDefault();
 
-		const nextId = isExcluded ? exclude : include;
-		const others = nextId === filterId ? '' : filters[ nextId ];
-
-		onApply(
-			{
-				[ filterId ]: '',
-				[ nextId ]: [ others, text.trim() ]
-					.filter( Boolean )
-					.join( '\n' ),
-			},
-			nextId
-		);
+		if ( ! isChanged ) {
+			onClose();
+		} else if ( ! apply( false ) ) {
+			fieldRef.current?.focus();
+		}
 	};
 
 	return (
 		<form onSubmit={ handleSubmit }>
-			{ include && exclude && (
-				<IsOrIsNot
-					isExcluded={ isExcluded }
-					onChange={ setIsExcluded }
-				/>
-			) }
+			<Header
+				kind={ kind }
+				title={ title }
+				isExcluded={ isExcluded }
+				onChange={ setIsExcluded }
+			/>
 			<Control
+				ref={ fieldRef }
 				__nextHasNoMarginBottom
-				label={ label }
-				help={
-					isMultiline
-						? __( 'One key:value pair per line.', 'simple-history' )
-						: undefined
-				}
+				label={ title }
+				hideLabelFromVision
+				help={ getHelp( nextId ) }
+				aria-invalid={ Boolean( error ) }
 				value={ text }
 				onChange={ setText }
+				{ ...( isMultiline ? { rows: 2 } : {} ) }
 			/>
-			<Button variant="secondary" type="submit">
-				{ __( 'Apply', 'simple-history' ) }
-			</Button>
+			<div role="alert" className="SimpleHistory-filterEditor__error">
+				{ error }
+			</div>
+			<div className="SimpleHistory-filterEditor__footer">
+				<Button variant="secondary" type="submit">
+					{ __( 'Apply', 'simple-history' ) }
+				</Button>
+			</div>
 		</form>
 	);
 }
@@ -347,13 +612,14 @@ function TextEditor( { filterId, kind, label, filters, onApply } ) {
  * @param {Object}      props
  * @param {Element}     props.anchor         Element to open under.
  * @param {string}      props.filterId       Name of the filter, e.g. "excludeUsers".
- * @param {string}      props.label          Name of the filter as text.
+ * @param {string}      props.label          Text before the values in the chip.
  * @param {string[]}    props.values         The filter's values as text.
  * @param {Object}      props.filters        Filters in use.
  * @param {Object|null} props.searchOptions  Response from /search-options.
+ * @param {number|null} props.eventsCount    Number of matching events, or null while they load.
  * @param {Function}    props.onChange       Called with the filters to change and the filter to go on editing.
  * @param {Function}    props.onApply        As onChange, when the editor is done.
- * @param {Function}    props.onClose        Called when closed with the keyboard.
+ * @param {Function}    props.onClose        Called when closed from inside.
  * @param {Function}    props.onFocusOutside Called when something else on the page is used.
  */
 export function FilterEditor( {
@@ -363,45 +629,59 @@ export function FilterEditor( {
 	values,
 	filters,
 	searchOptions,
+	eventsCount,
 	onChange,
 	onApply,
 	onClose,
 	onFocusOutside,
 } ) {
 	const kind = getFilterKind( filterId );
-	// "Users" and "User is not" are the same window, so it keeps its name.
-	const nameRef = useRef( label );
+	// A filter with only one side has no "is" or "is not" to say which.
+	const title = kind.include && kind.exclude ? kind.getName() : label;
+	const leaveRef = useRef( null );
+
+	const handleFocusOutside = () => {
+		// An error keeps the editor open, as closing it would lose the text.
+		if ( ! leaveRef.current || leaveRef.current() ) {
+			onFocusOutside();
+		}
+	};
 
 	return (
 		<Popover
 			anchor={ anchor }
 			placement="bottom-start"
-			offset={ 6 }
+			offset={ 4 }
 			shift
 			animate={ false }
 			role="dialog"
-			aria-label={ nameRef.current }
+			aria-label={ title }
 			className="SimpleHistory-filterEditor"
 			onClose={ onClose }
-			onFocusOutside={ onFocusOutside }
+			onFocusOutside={ handleFocusOutside }
 		>
 			<div className="SimpleHistory-filterEditor__content">
 				{ kind.getKey ? (
 					<ListEditor
 						filterId={ filterId }
 						kind={ kind }
+						title={ title }
 						values={ values }
 						filters={ filters }
 						searchOptions={ searchOptions }
+						eventsCount={ eventsCount }
 						onChange={ onChange }
+						onClose={ onClose }
 					/>
 				) : (
 					<TextEditor
 						filterId={ filterId }
 						kind={ kind }
-						label={ nameRef.current }
+						title={ title }
 						filters={ filters }
 						onApply={ onApply }
+						onClose={ onClose }
+						leaveRef={ leaveRef }
 					/>
 				) }
 			</div>

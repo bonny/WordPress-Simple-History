@@ -4255,8 +4255,9 @@ a.sh-SettingsTabs-link:hover {
 .SimpleHistory-activeFilters {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: center;
 	gap: 6px;
-	padding: 8px 12px;
+	padding: 8px 12px 12px;
 	border-bottom: 1px solid var(--sh-color-separator);
 	background-color: #f9f9f9;
 }
@@ -4273,20 +4274,21 @@ a.sh-SettingsTabs-link:hover {
 	align-items: center;
 	max-width: 100%;
 	box-sizing: border-box;
-	min-height: 26px;
+	min-height: 28px;
 	padding-right: 2px;
 	/* Only seen in high contrast mode, where the fill is gone. */
 	border: 1px solid transparent;
 	/* Half the height of one line, so a chip with several lines still
 	   has room for its text in the corners. */
-	border-radius: 13px;
+	border-radius: 14px;
 	background: #e4e6e9;
 	color: #1e1e1e;
-	font-size: 12px;
-	line-height: 1.6;
+	font-size: 13px;
+	line-height: 20px;
 }
 
 .SimpleHistory-activeFilters__remove.components-button {
+	flex: none;
 	min-width: 24px;
 	width: 24px;
 	height: 24px;
@@ -4296,10 +4298,10 @@ a.sh-SettingsTabs-link:hover {
 
 .SimpleHistory-activeFilters__edit {
 	min-width: 0;
-	max-width: 70em;
-	padding: 0 4px 0 10px;
+	max-width: 420px;
+	padding: 0 4px 0 11px;
 	border: 0;
-	border-radius: 13px;
+	border-radius: 14px;
 	background: none;
 	color: inherit;
 	font: inherit;
@@ -4308,14 +4310,33 @@ a.sh-SettingsTabs-link:hover {
 }
 
 button.SimpleHistory-activeFilters__edit {
+	align-self: stretch;
 	min-height: 24px;
 	cursor: pointer;
 }
 
-.SimpleHistory-activeFilters__chip.is-edited,
+/* Like the "Filters" button when filters are in use. */
+.SimpleHistory-activeFilters__chip.is-edited {
+	border-color: var(--wp-admin-theme-color, #3858e9);
+	background: #f0f6fc;
+}
+
 .SimpleHistory-activeFilters__edit:focus-visible {
 	outline: 2px solid var(--wp-admin-theme-color, #3858e9);
 	outline-offset: 1px;
+}
+
+.SimpleHistory-activeFilters__chipValue {
+	font-weight: 600;
+}
+
+.SimpleHistory-activeFilters__removed {
+	margin-left: 4px;
+	font-size: 13px;
+}
+
+.SimpleHistory-activeFilters__undo.components-button {
+	min-height: 24px;
 }
 
 .SimpleHistory-activeFilters__chipLabel,
@@ -4333,7 +4354,6 @@ button.SimpleHistory-activeFilters__edit {
 	.SimpleHistory-activeFilters__chip {
 		min-height: 32px;
 		border-radius: 16px;
-		font-size: 13px;
 	}
 
 	.SimpleHistory-activeFilters__remove.components-button {
@@ -4344,9 +4364,15 @@ button.SimpleHistory-activeFilters__edit {
 
 /* Opens under a chip, to change its filter. */
 .SimpleHistory-filterEditor__content {
+	display: flex;
+	flex-direction: column;
 	box-sizing: border-box;
 	width: 280px;
+	/* The popover's own limit, so that the list gets shorter when there is
+	   little room, and "Done" stays in view. */
+	max-height: inherit;
 	padding: 12px;
+	color: #1e1e1e;
 	font-size: 13px;
 }
 
@@ -4356,34 +4382,111 @@ button.SimpleHistory-activeFilters__edit {
 	text-transform: none;
 }
 
+.SimpleHistory-filterEditor__header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 8px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--sh-color-separator);
+}
+
+.SimpleHistory-filterEditor__title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 20px;
+}
+
+.SimpleHistory-filterEditor__help {
+	margin: 0 0 8px;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.SimpleHistory-filterEditor__error:not(:empty) {
+	margin-top: 8px;
+	color: #b32d2e;
+}
+
 .SimpleHistory-filterEditor__choice {
 	display: flex;
-	align-items: center;
+	box-sizing: border-box;
+	align-items: flex-start;
 	gap: 8px;
 	min-height: 28px;
+	padding: 5px 0;
 	overflow-wrap: anywhere;
 }
 
 .SimpleHistory-filterEditor__choice input {
 	flex: none;
-	margin: 0;
+	margin: 1px 0 0;
 }
 
 .SimpleHistory-filterEditor__choice.is-group {
 	font-weight: 600;
 }
 
+.SimpleHistory-filterEditor__choice.is-child {
+	padding-inline-start: 24px;
+}
+
+/* A switch, looks like .sh-EventsViewToggle. */
 .SimpleHistory-filterEditor__isOrIsNot {
-	display: flex;
-	gap: 16px;
-	margin: 0 0 8px;
-	padding: 0 0 8px;
+	display: inline-flex;
+	gap: 2px;
+	margin: 0;
+	padding: 3px;
 	border: 0;
-	border-bottom: 1px solid var(--sh-color-separator);
+	border-radius: 6px;
+	background: #f0f0f1;
+}
+
+.SimpleHistory-filterEditor__isOrIsNot .SimpleHistory-filterEditor__choice {
+	position: relative;
+	align-items: center;
+	padding: 0 10px;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	color: #50575e;
+}
+
+.SimpleHistory-filterEditor__isOrIsNot .is-checked {
+	border-color: #dcdcde;
+	background: #fff;
+	color: #1e1e1e;
+	font-weight: 600;
+}
+
+/* The radio button covers its label, unseen. */
+.SimpleHistory-filterEditor__isOrIsNot input[type="radio"] {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	min-width: 0;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.SimpleHistory-filterEditor__isOrIsNot .SimpleHistory-filterEditor__choice:focus-within {
+	outline: 2px solid var(--wp-admin-theme-color, #3858e9);
+	outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+	.SimpleHistory-filterEditor__isOrIsNot .is-checked {
+		border-color: Highlight;
+	}
 }
 
 /* The padding keeps focus rings from being cut off. */
 .SimpleHistory-filterEditor__options {
+	min-height: 84px;
 	max-height: 250px;
 	margin: 0 -4px;
 	padding: 2px 4px;
@@ -4394,8 +4497,39 @@ button.SimpleHistory-activeFilters__edit {
 	margin-top: 8px;
 }
 
-.SimpleHistory-filterEditor__content form > .components-button {
+.SimpleHistory-filterEditor__footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
 	margin-top: 8px;
+	padding-top: 12px;
+	border-top: 1px solid var(--sh-color-separator);
+}
+
+@media (max-width: 782px) {
+	.SimpleHistory-filterEditor__content {
+		width: min(342px, calc(100vw - 48px));
+	}
+
+	.SimpleHistory-filterEditor__isOrIsNot .SimpleHistory-filterEditor__choice {
+		min-height: 34px;
+		padding: 0 14px;
+	}
+
+	.SimpleHistory-filterEditor__options {
+		max-height: 320px;
+	}
+
+	.SimpleHistory-filterEditor__options .SimpleHistory-filterEditor__choice {
+		min-height: 40px;
+		padding-block: 7px;
+		line-height: 25px;
+	}
+
+	.SimpleHistory-filterEditor__options input {
+		margin-top: 0;
+	}
 }
 
 /* Wraps when "Clear filters" and a filter count don't fit, rather than
