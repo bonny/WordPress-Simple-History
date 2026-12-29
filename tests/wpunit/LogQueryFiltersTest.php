@@ -383,7 +383,7 @@ class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
 	private function get_grouped_rows_and_sql() {
 		$queries = [];
 		$collect = static function ( $sql ) use ( &$queries ) {
-			if ( strpos( $sql, 'INNER_SQL_QUERY_STATEMENT' ) !== false ) {
+			if ( strpos( $sql, '@counter:=@counter+1' ) !== false ) {
 				$queries[] = $sql;
 			}
 
@@ -413,8 +413,9 @@ class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
 		wp_cache_flush();
 		$queries = array_merge( $queries, $this->get_grouped_rows_and_sql()[1] );
 
-		// One query for the rows and one for the total, each time.
-		$this->assertCount( 4, $queries );
+		// One query each time, as it reads all events of a small log and so
+		// knows the total too.
+		$this->assertCount( 2, $queries );
 
 		foreach ( $queries as $sql ) {
 			$this->assertStringNotContainsString( 'simple_history_contexts', $sql );
@@ -746,11 +747,10 @@ class LogQueryFiltersTest extends \Codeception\TestCase\WPTestCase {
 
 		$queries = $this->get_grouped_rows_and_sql()[1];
 
-		// One query for the rows and one for the total.
-		$this->assertCount( 2, $queries );
+		$this->assertCount( 1, $queries );
 
 		foreach ( $queries as $sql ) {
-			$this->assertMatchesRegularExpression( '/@counter.+FROM \(\s+SELECT id, occasionsID\s.+ORDER BY date DESC, id DESC\s.+LIMIT 18446744073709551615\s+\) AS ordered_events/s', $sql );
+			$this->assertMatchesRegularExpression( '/@counter.+FROM \(\s+SELECT h2\.id, h2\.date, h2\.occasionsID\s.+ORDER BY h2\.date DESC, h2\.id DESC\s+LIMIT \d+\s+\) AS ordered_events/s', $sql );
 		}
 	}
 

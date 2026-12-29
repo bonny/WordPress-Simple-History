@@ -121,6 +121,16 @@ class Log_Query {
 	 */
 	const METADATA_SEARCH_EXCLUDED_KEYS = [ '_annotation' ];
 
+	/**
+	 * Number of events to read first, to find the groups on a page of the log.
+	 */
+	private const OVERVIEW_FIRST_READ = 2000;
+
+	/**
+	 * Limit that gives all rows. The largest number MySQL allows.
+	 */
+	private const ALL_ROWS = '18446744073709551615';
+
 	/** @var bool Whether another plugin changed the clauses in the last get_inner_where() call. */
 	private $is_inner_where_filtered = false;
 
@@ -568,167 +578,33 @@ class Log_Query {
 			return $cached_result;
 		}
 
-		global $wpdb;
-
-		$Simple_History = Simple_History::get_instance();
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query( 'SET @a:=NULL, @counter:=1, @groupby:=0, SQL_BIG_SELECTS=1' );
-
-		/**
-		 *  @var string SQL statement that will be used for inner join.
-		 *
-		 * The events are sorted in a subquery of their own, because the variables
-		 * count repeats in the order the rows are read. In a single query the
-		 * database can count first and sort afterwards.
-		 *
-		 * Template uses number argument to sprintf to insert values.
-		 * Arguments:
-		 * 1 = table name for events.
-		 * 2 = join with the message key, or an empty string.
-		 * 3 = where clause.
-		 */
-		$inner_sql_statement_template = '
-
-			## START INNER_SQL_QUERY_STATEMENT
-			SELECT
-				id,
-				#message,
-				IF(@a=occasionsID,@counter:=@counter+1,@counter:=1) AS repeatCount,
-				IF(@counter=1,@groupby:=@groupby+1,@groupby) AS repeated,
-				@a:=occasionsID
-			FROM (
-				SELECT id, occasionsID
-				FROM %1$s AS h2
-
-				%2$s
-
-				# Where statement.
-				%3$s
-
-				ORDER BY date DESC, id DESC
-
-				# All rows. Without a limit the database can ignore the order.
-				LIMIT 18446744073709551615
-			) AS ordered_events
-			## END INNER_SQL_QUERY_STATEMENT
-
-		';
-
 		$inner_where_string = $this->get_where_string( $this->get_inner_where( $args ) );
-		$message_key_join   = '';
+		$offset             = ( $args['paged'] - 1 ) * $args['posts_per_page'];
 
-		// The join reads context for every event in the log, which takes seconds
-		// on large logs. No clause here needs it, but clauses that other plugins
-		// add with simple_history/log_query_inner_where_array can use its columns.
-		if ( $this->is_inner_where_filtered ) {
-			$message_key_join = sprintf(
-				'LEFT OUTER JOIN %1$s AS contexts ON (contexts.history_id = h2.id AND contexts.key = \'_message_key\')',
-				$Simple_History->get_contexts_table_name()
-			);
+		// One group more than the page shows. The last group read can go on among
+		// the events that were not read, the ones before it can not.
+		$groups_needed = $offset + $args['posts_per_page'] + 1;
+		$max_events    = max( self::OVERVIEW_FIRST_READ, $groups_needed );
+
+		// The newest events are nearly always enough to fill the page, and reading
+		// all of them takes seconds on large logs. Read more only when they are not.
+		while ( true ) {
+			$groups = $this->get_occasion_groups( $inner_where_string, $max_events, $offset, $args['posts_per_page'] + 1 );
+
+			if ( is_wp_error( $groups ) ) {
+				return $groups;
+			}
+
+			$has_read_all = $groups['events_read'] < $max_events;
+
+			if ( $has_read_all || $groups['groups_count'] >= $groups_needed ) {
+				break;
+			}
+
+			$max_events *= 10;
 		}
 
-		$inner_sql_query_statement = sprintf(
-			$inner_sql_statement_template,
-			$Simple_History->get_events_table_name(), // 1
-			$message_key_join, // 2
-			$inner_where_string // 3
-		);
-
-		/**
-		 * @var string SQL statement template used to get IDs of all events.
-		 *
-		 * Template uses number argument to sprintf to insert values.
-		 * Arguments:
-		 * 1 = table name for events.
-		 * 2 = table name for contexts.
-		 * 3 = Inner join SQL query.
-		 * 4 = where clause for outer query.
-		 * 5 = limit clause.
-		 */
-		$sql_statement_max_ids_and_count_template = '
-
-			## START SQL_STATEMENT_MAX_IDS_AND_COUNT_TEMPLATE
-			SELECT 
-				max(h.id) as maxId,
-				min(h.id) as minId,
-				max(historyWithRepeated.repeatCount) as repeatCount,
-			max(h.date) as maxDate
-			FROM %1$s AS h
-
-			INNER JOIN (
-				%3$s
-			) as historyWithRepeated ON historyWithRepeated.id = h.id
-
-			# Outer where
-			%4$s
-			
-			GROUP BY historyWithRepeated.repeated
-			ORDER by maxDate DESC, maxId DESC
-
-			# Limit
-			%5$s
-
-			## END SQL_STATEMENT_MAX_IDS_AND_COUNT_TEMPLATE
-		';
-
-		$outer_where_string = $this->get_where_string( $this->get_outer_where( $args ) );
-
-		$limit_clause = sprintf(
-			'LIMIT %1$d, %2$d',
-			( $args['paged'] - 1 ) * $args['posts_per_page'],
-			$args['posts_per_page']
-		);
-
-		$max_ids_and_count_sql_statement = sprintf(
-			$sql_statement_max_ids_and_count_template,
-			$Simple_History->get_events_table_name(), // 1
-			$Simple_History->get_contexts_table_name(), // 2
-			$inner_sql_query_statement, // 3
-			$outer_where_string, // 4
-			$limit_clause // 5 Limit clause.
-		);
-
-		/**
-		 * @var string SQL template used to get all events from the ones
-		 *             found in statement sql_statement_max_ids_and_count_template.
-		 *             This final statement gets all columns we finally need.
-		 */
-		$sql_statement_log_rows = '
-
-			## START SQL_STATEMENT_LOG_ROWS
-			SELECT
-				simple_history_1.id,
-				maxId,
-				minId,
-				simple_history_1.logger,
-				simple_history_1.level,
-				simple_history_1.date,
-				simple_history_1.message,
-				simple_history_1.initiator,
-				simple_history_1.occasionsID,
-				repeatCount,
-				repeatCount AS subsequentOccasions
-
-			FROM %1$s AS simple_history_1
-
-			INNER JOIN (
-				%2$s
-			) AS max_ids_and_count ON simple_history_1.id = max_ids_and_count.maxId
-
-			ORDER BY simple_history_1.date DESC, simple_history_1.id DESC
-			## END SQL_STATEMENT_LOG_ROWS
-
-		';
-
-		$sql_query_log_rows = sprintf(
-			$sql_statement_log_rows,
-			$Simple_History->get_events_table_name(), // 1
-			$max_ids_and_count_sql_statement // 2
-		);
-
-		$found_rows      = null;
-		$result_log_rows = $this->get_log_rows( $sql_query_log_rows, $found_rows, true );
+		$result_log_rows = $this->get_log_rows_for_groups( array_slice( $groups['groups'], 0, $args['posts_per_page'] ) );
 
 		if ( is_wp_error( $result_log_rows ) ) {
 			return $result_log_rows;
@@ -750,43 +626,186 @@ class Log_Query {
 		$total_found_rows = null;
 
 		if ( ! $args['skip_count_query'] ) {
-			// Like $sql_statement_log_rows but all columns is replaced by a single COUNT(*).
-			$sql_statement_log_rows_count = '
-				## START SQL_STATEMENT_LOG_ROWS
-				SELECT
-					count(*) as count
-
-				FROM %1$s AS simple_history_1
-
-				INNER JOIN (
-					%2$s
-				) AS max_ids_and_count ON simple_history_1.id = max_ids_and_count.maxId
-
-				ORDER BY simple_history_1.date DESC, simple_history_1.id DESC
-				## END SQL_STATEMENT_LOG_ROWS
-			';
-
-			// Create $max_ids_and_count_sql_statement without limit,
-			// to get count(*).
-			$max_ids_and_count_without_limit_sql_statement = sprintf(
-				$sql_statement_max_ids_and_count_template,
-				$Simple_History->get_events_table_name(), // 1
-				$Simple_History->get_contexts_table_name(), // 2
-				$inner_sql_query_statement, // 3
-				$outer_where_string, // 4
-				'', // 5 Limit clause.
-			);
-
-			$sql_query_log_rows_count = sprintf(
-				$sql_statement_log_rows_count,
-				$Simple_History->get_events_table_name(), // 1
-				$max_ids_and_count_without_limit_sql_statement // 2
-			);
-
-			$total_found_rows = $this->get_row_count( $sql_query_log_rows_count );
+			$total_found_rows = $has_read_all
+				? $groups['groups_count']
+				: $this->get_occasion_groups_count( $inner_where_string );
 		}
 
 		return $this->build_overview_result( $args, $cache_key, $result_log_rows, $total_found_rows, $max_id, $min_id, $max_date, (bool) $args['include_sticky'] );
+	}
+
+	/**
+	 * Get SQL that numbers events by the group of repeated events they are in.
+	 *
+	 * Events that follow each other and have the same occasions ID are one group.
+	 * The variables need to be reset before each use, see reset_occasion_variables().
+	 *
+	 * @param string $where      Where clause, including "WHERE".
+	 * @param string $max_events Number of events to read, newest first.
+	 * @return string SQL.
+	 */
+	private function get_occasion_groups_sql( $where, $max_events ) {
+		$simple_history   = Simple_History::get_instance();
+		$message_key_join = '';
+
+		// The join reads context for every event in the log, which takes seconds
+		// on large logs. No clause here needs it, but clauses that other plugins
+		// add with simple_history/log_query_inner_where_array can use its columns.
+		if ( $this->is_inner_where_filtered ) {
+			$message_key_join = sprintf(
+				'LEFT OUTER JOIN %1$s AS contexts ON (contexts.history_id = h2.id AND contexts.key = \'_message_key\')',
+				$simple_history->get_contexts_table_name()
+			);
+		}
+
+		// The events are sorted in a subquery of their own, because the variables
+		// count repeats in the order the rows are read. In a single query the
+		// database can count first and sort afterwards. Without a limit in the
+		// subquery the database can ignore the order.
+		return sprintf(
+			'
+			SELECT
+				id,
+				date,
+				@events_read:=@events_read+1 AS eventNumber,
+				IF(@a=occasionsID,@counter:=@counter+1,@counter:=1) AS repeatCount,
+				IF(@counter=1,@groupby:=@groupby+1,@groupby) AS repeated,
+				@a:=occasionsID
+			FROM (
+				SELECT h2.id, h2.date, h2.occasionsID
+				FROM %1$s AS h2
+				%2$s
+				%3$s
+				ORDER BY h2.date DESC, h2.id DESC
+				LIMIT %4$s
+			) AS ordered_events
+			',
+			$simple_history->get_events_table_name(), // 1
+			$message_key_join, // 2
+			$where, // 3
+			$max_events // 4
+		);
+	}
+
+	/**
+	 * Reset the variables used in get_occasion_groups_sql().
+	 */
+	private function reset_occasion_variables() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query( 'SET @a:=NULL, @counter:=1, @groupby:=0, @events_read:=0, SQL_BIG_SELECTS=1' );
+	}
+
+	/**
+	 * Get groups of repeated events, newest first.
+	 *
+	 * @param string $where      Where clause, including "WHERE".
+	 * @param int    $max_events Number of events to read.
+	 * @param int    $offset     Groups to skip.
+	 * @param int    $limit      Groups to get.
+	 * @return array{groups: array<array<string,string>>, groups_count: int, events_read: int}|\WP_Error
+	 *   `groups_count` is the number of groups among the events that were read.
+	 */
+	private function get_occasion_groups( $where, $max_events, $offset, $limit ) {
+		global $wpdb;
+
+		$this->reset_occasion_variables();
+
+		$sql = sprintf(
+			'
+			SELECT
+				max(id) AS maxId,
+				min(id) AS minId,
+				max(repeatCount) AS repeatCount,
+				max(date) AS maxDate
+			FROM ( %1$s ) AS historyWithRepeated
+			GROUP BY repeated
+			ORDER BY maxDate DESC, maxId DESC
+			LIMIT %2$d, %3$d
+			',
+			$this->get_occasion_groups_sql( $where, (string) $max_events ), // 1
+			$offset, // 2
+			$limit // 3
+		);
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$groups = $wpdb->get_results( $sql, ARRAY_A );
+
+		if ( ! empty( $wpdb->last_error ) ) {
+			return $this->get_db_error();
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$counts = $wpdb->get_row( 'SELECT @groupby AS groups_count, @events_read AS events_read' );
+
+		return [
+			'groups'       => $groups,
+			'groups_count' => (int) ( $counts->groups_count ?? 0 ),
+			'events_read'  => (int) ( $counts->events_read ?? 0 ),
+		];
+	}
+
+	/**
+	 * Count the groups of repeated events in the whole log.
+	 *
+	 * @param string $where Where clause, including "WHERE".
+	 * @return int
+	 */
+	private function get_occasion_groups_count( $where ) {
+		$this->reset_occasion_variables();
+
+		// The groups are numbered from 1.
+		return $this->get_row_count(
+			sprintf(
+				'SELECT max(repeated) FROM ( %s ) AS historyWithRepeated',
+				$this->get_occasion_groups_sql( $where, self::ALL_ROWS )
+			)
+		);
+	}
+
+	/**
+	 * Get the event that stands for each group, the one with the highest id.
+	 *
+	 * @param array<array<string,string>> $groups Groups from get_occasion_groups().
+	 * @return array<object>|\WP_Error Log rows or WP_Error on database error.
+	 */
+	private function get_log_rows_for_groups( $groups ) {
+		if ( $groups === [] ) {
+			return [];
+		}
+
+		$groups_by_id = array_column( $groups, null, 'maxId' );
+		$found_rows   = null;
+
+		$log_rows = $this->get_log_rows(
+			sprintf(
+				'
+				SELECT id, logger, level, date, message, initiator, occasionsID
+				FROM %1$s
+				WHERE id IN (%2$s)
+				ORDER BY date DESC, id DESC
+				',
+				Simple_History::get_instance()->get_events_table_name(), // 1
+				implode( ',', array_map( 'intval', array_keys( $groups_by_id ) ) ) // 2
+			),
+			$found_rows,
+			true
+		);
+
+		if ( is_wp_error( $log_rows ) ) {
+			return $log_rows;
+		}
+
+		foreach ( $log_rows as $log_row ) {
+			foreach ( [ 'maxId', 'minId', 'repeatCount' ] as $key ) {
+				$log_row->$key = $groups_by_id[ $log_row->id ][ $key ];
+			}
+
+			$log_row->{'subsequentOccasions'} = $log_row->{'repeatCount'};
+		}
+
+		return $log_rows;
 	}
 
 	/**
@@ -3050,16 +3069,6 @@ class Log_Query {
 			' AND c.key NOT IN ( ' . $this->get_placeholders( $keys ) . ' )' . str_repeat( ' AND c.key NOT LIKE %s', count( $patterns ) ),
 			array_merge( $keys, $patterns ),
 		];
-	}
-
-	/**
-	 * Get outer where clause.
-	 *
-	 * @param array $args Arguments.
-	 * @return array<string> Where clauses.
-	 */
-	protected function get_outer_where( $args ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
-		return [];
 	}
 
 	/**
