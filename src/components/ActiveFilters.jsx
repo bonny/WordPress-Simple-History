@@ -1,56 +1,78 @@
 import { speak } from '@wordpress/a11y';
 import { Button } from '@wordpress/components';
-import { useEffect, useRef } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { Icon, closeSmall, unseen } from '@wordpress/icons';
+import { closeSmall } from '@wordpress/icons';
 import { getChipText } from '../active-filters';
 
+// A longer list of values starts folded, as the first few and "+N more".
+const MAX_VALUES = 3;
+const VALUES_WHEN_FOLDED = 2;
+
 /**
- * The text of a chip, with the filter's name toned down so the value stands out.
+ * The text of a chip, with the filter's name toned down so the values stand out.
  *
  * @param {Object} props
  * @param {Object} props.chip Chip from getFilterChips().
  */
 function ChipText( { chip } ) {
-	if ( ! chip.label ) {
-		return chip.value;
-	}
+	const [ isUnfolded, setIsUnfolded ] = useState( false );
+	const canFold = chip.values.length > MAX_VALUES;
+	const isFolded = canFold && ! isUnfolded;
+	const hiddenCount = chip.values.length - VALUES_WHEN_FOLDED;
 
 	// Translations decide the order and the punctuation, so split the
-	// finished text around the value.
+	// finished text around the values.
 	const placeholder = '\n';
-	const [ before, after ] = getChipText( {
-		label: chip.label,
-		value: placeholder,
-	} ).split( placeholder );
+	const [ before, after ] = chip.label
+		? getChipText( { label: chip.label, values: [ placeholder ] } ).split(
+				placeholder
+		  )
+		: [ '', '' ];
 
 	return (
-		<>
+		<span className="SimpleHistory-activeFilters__chipText">
 			<span className="SimpleHistory-activeFilters__chipLabel">
 				{ before }
 			</span>
-			{ chip.value }
+			{ ( isFolded
+				? chip.values.slice( 0, VALUES_WHEN_FOLDED )
+				: chip.values
+			).join( ', ' ) }
 			<span className="SimpleHistory-activeFilters__chipLabel">
 				{ after }
 			</span>
-		</>
+			{ canFold && (
+				<>
+					{ ' ' }
+					<Button
+						variant="link"
+						aria-expanded={ isUnfolded }
+						onClick={ () => setIsUnfolded( ! isUnfolded ) }
+					>
+						{ isFolded
+							? sprintf(
+									/* translators: %d: number of values that are not shown, as in "Users: Anna, Ben +3 more". */
+									_n(
+										'+%d more',
+										'+%d more',
+										hiddenCount,
+										'simple-history'
+									),
+									hiddenCount
+							  )
+							: __( 'Show fewer', 'simple-history' ) }
+					</Button>
+				</>
+			) }
+		</span>
 	);
 }
 
-// Removes everything that is hidden, whatever hides it.
-const NOTHING_HIDDEN = {
-	excludeUsers: [],
-	excludeRoles: [],
-	excludeMessages: [],
-	excludeLevels: [],
-	excludeLoggers: [],
-	excludeInitiator: [],
-	excludeSearch: '',
-	excludeContext: '',
-};
-
 /**
  * The filters in use, as chips that can be removed one by one.
+ *
+ * A chip holds all the values of its filter, and is removed as a whole.
  *
  * Shows them however they were set: by hand, from an "Ask in your own words"
  * answer, from a shared link or from an event's menu. So the filter panel can
@@ -122,92 +144,37 @@ export function ActiveFilters( {
 		return null;
 	}
 
-	const shown = chips.filter( ( chip ) => ! chip.isExcluded );
-	const hidden = chips.filter( ( chip ) => chip.isExcluded );
-
-	const renderGroup = ( heading, groupChips, getRemoveLabel, after ) =>
-		groupChips.length > 0 && (
-			<div
-				className="SimpleHistory-activeFilters__group"
-				role="group"
-				aria-label={ heading }
-			>
-				<span
-					className="SimpleHistory-activeFilters__heading"
-					aria-hidden="true"
-				>
-					{ heading }
-				</span>
-				<div className="SimpleHistory-activeFilters__chips">
-					{ groupChips.map( ( chip ) => {
-						const text = getChipText( chip );
-
-						return (
-							<span
-								key={ chip.id }
-								className="SimpleHistory-activeFilters__chip"
-							>
-								{ chip.isExcluded && (
-									<Icon icon={ unseen } size={ 16 } />
-								) }
-								<span
-									className="SimpleHistory-activeFilters__chipText"
-									title={ text }
-								>
-									<ChipText chip={ chip } />
-								</span>
-								<Button
-									icon={ closeSmall }
-									size="small"
-									className="SimpleHistory-activeFilters__remove"
-									label={ getRemoveLabel( text ) }
-									onClick={ () => {
-										removedIndexRef.current =
-											chips.indexOf( chip );
-										onUpdateFilters( chip.without );
-									} }
-								/>
-							</span>
-						);
-					} ) }
-					{ after }
-				</div>
-			</div>
-		);
-
 	return (
-		<div className="SimpleHistory-activeFilters" ref={ rowRef }>
-			{ renderGroup(
-				__( 'Showing:', 'simple-history' ),
-				shown,
-				( text ) =>
-					sprintf(
-						/* translators: %s: a filter and its value, e.g. "Users: Anna". */
-						__( 'Remove filter %s', 'simple-history' ),
-						text
-					)
-			) }
-			{ renderGroup(
-				__( 'Hiding:', 'simple-history' ),
-				hidden,
-				( text ) =>
-					sprintf(
-						/* translators: %s: what is hidden, e.g. "Users: Anna". */
-						__( 'Stop hiding %s', 'simple-history' ),
-						text
-					),
-				hidden.length > 1 && (
+		<div
+			className="SimpleHistory-activeFilters"
+			ref={ rowRef }
+			role="group"
+			aria-label={ __( 'Filters in use', 'simple-history' ) }
+		>
+			{ chips.map( ( chip, index ) => (
+				<span
+					key={ chip.id }
+					className={ `SimpleHistory-activeFilters__chip${
+						chip.isExcluded ? ' is-excluded' : ''
+					}` }
+				>
+					<ChipText chip={ chip } />
 					<Button
-						variant="link"
+						icon={ closeSmall }
+						size="small"
+						className="SimpleHistory-activeFilters__remove"
+						label={ sprintf(
+							/* translators: %s: a filter and its values, e.g. "Users: Anna, Ben". */
+							__( 'Remove filter %s', 'simple-history' ),
+							getChipText( chip )
+						) }
 						onClick={ () => {
-							removedIndexRef.current = chips.length;
-							onUpdateFilters( NOTHING_HIDDEN );
+							removedIndexRef.current = index;
+							onUpdateFilters( chip.without );
 						} }
-					>
-						{ __( 'Stop hiding all', 'simple-history' ) }
-					</Button>
-				)
-			) }
+					/>
+				</span>
+			) ) }
 		</div>
 	);
 }

@@ -4252,16 +4252,14 @@ a.sh-SettingsTabs-link:hover {
 	height: 65px;
 }
 
-/* The filters in use, as removable chips. Headings in one column and chips
-   in the other, so the chips of both groups line up. */
+/* The filters in use, as removable chips. */
 .SimpleHistory-activeFilters {
-	display: grid;
-	grid-template-columns: max-content minmax(0, 1fr);
+	display: flex;
+	flex-wrap: wrap;
 	gap: 6px;
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--sh-color-separator);
 	background-color: #f9f9f9;
-	font-size: 13px;
 }
 
 /* No line between the question box and the filters it sets. */
@@ -4269,22 +4267,6 @@ a.sh-SettingsTabs-link:hover {
 	position: relative;
 	margin-top: -1px;
 	padding-top: 4px;
-}
-
-.SimpleHistory-activeFilters__group {
-	display: contents;
-}
-
-.SimpleHistory-activeFilters__heading {
-	line-height: 26px;
-}
-
-.SimpleHistory-activeFilters__chips {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
 }
 
 .SimpleHistory-activeFilters__chip {
@@ -4297,16 +4279,13 @@ a.sh-SettingsTabs-link:hover {
 	padding: 0 2px 0 10px;
 	/* Only seen in high contrast mode, where the fill is gone. */
 	border: 1px solid transparent;
-	border-radius: 999px;
+	/* Half the height of one line, so a chip with several lines still
+	   has room for its text in the corners. */
+	border-radius: 13px;
 	background: #e4e6e9;
 	color: #1e1e1e;
 	font-size: 12px;
 	line-height: 1.6;
-}
-
-.SimpleHistory-activeFilters__chip svg {
-	flex: none;
-	fill: currentColor;
 }
 
 .SimpleHistory-activeFilters__remove.components-button {
@@ -4318,10 +4297,17 @@ a.sh-SettingsTabs-link:hover {
 }
 
 .SimpleHistory-activeFilters__chipText {
-	max-width: 32em;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	min-width: 0;
+	max-width: 70em;
+	overflow-wrap: anywhere;
+}
+
+/* The fill is darker than the page, so the link needs a darker blue. */
+.SimpleHistory-activeFilters__chipText .components-button.is-link {
+	min-width: 24px;
+	margin-left: 2px;
+	color: #0a4b78;
+	font-size: inherit;
 }
 
 .SimpleHistory-activeFilters__chipLabel,
@@ -4329,27 +4315,16 @@ a.sh-SettingsTabs-link:hover {
 	color: #50575e;
 }
 
-/* No room for a column of headings on small screens. */
+/* "is not" must not be missed. */
+.SimpleHistory-activeFilters__chip.is-excluded .SimpleHistory-activeFilters__chipLabel {
+	color: inherit;
+}
+
 @media (max-width: 782px) {
-	.SimpleHistory-activeFilters {
-		display: flex;
-		flex-direction: column;
-	}
-
-	.SimpleHistory-activeFilters__group {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-	}
-
-	.SimpleHistory-activeFilters__chips {
-		display: contents;
-	}
-
 	/* Easier to hit with a finger. */
 	.SimpleHistory-activeFilters__chip {
 		min-height: 32px;
+		border-radius: 16px;
 		font-size: 13px;
 	}
 

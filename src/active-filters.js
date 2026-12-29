@@ -81,45 +81,35 @@ export function getFiltersKey( filters ) {
 }
 
 /**
- * The filters in use as chips, one per value.
+ * The filters in use as chips, one per filter.
  *
  * Date and search text are not here: they have their own fields, always
  * visible above the row.
  *
  * @param {Object}      filters       Filters in use.
  * @param {Object|null} searchOptions Response from /search-options, for labels.
- * @param {number|null} currentUserId Current user, whose own events get their own label.
- * @return {Array<{id: string, isExcluded: boolean, label: string, value: string, without: Object}>}
- *   `without` holds the filters to change to remove the chip.
+ * @param {number|null} currentUserId Current user, called "me" when their events are hidden.
+ * @return {Array<{id: string, isExcluded: boolean, label: string, values: string[], without: Object}>}
+ *   `id` is the name of the filter. `without` holds the filters to change to
+ *   remove the chip.
  */
 export function getFilterChips( filters, searchOptions, currentUserId ) {
 	const chips = [];
 
-	const add = ( key, label, isExcluded, items, getValue, join ) => {
-		items.forEach( ( item, index ) => {
-			const rest = items.filter( ( _, position ) => position !== index );
-
+	const add = ( key, label, items, getValue ) => {
+		if ( items.length > 0 ) {
 			chips.push( {
-				id: `${ key }:${ index }`,
-				isExcluded,
+				id: key,
+				isExcluded: key.startsWith( 'exclude' ),
 				label,
-				value: getValue( item ),
-				without: { [ key ]: join ? join( rest ) : rest },
+				values: items.map( getValue ),
+				without: { [ key ]: Array.isArray( filters[ key ] ) ? [] : '' },
 			} );
-		} );
+		}
 	};
 
-	const addText = ( key, label, isExcluded, text ) =>
-		add(
-			key,
-			label,
-			isExcluded,
-			text.trim() ? [ text.trim() ] : [],
-			String,
-			() => ''
-		);
-
-	const joinLines = ( lines ) => lines.join( '\n' );
+	const addText = ( key, label ) =>
+		add( key, label, [ filters[ key ].trim() ].filter( Boolean ), String );
 
 	// Links can hold the slug or the translated label.
 	const levelLabel = ( level ) =>
@@ -136,33 +126,40 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 	const typeLabel = ( messageType ) =>
 		messageType.value.replace( /^\s*-\s/, '' ).trim();
 	const valueLabel = ( item ) => item.value;
+	// "Hide my own events" is stored as a hidden user.
+	const hiddenUserLabel = ( user ) =>
+		currentUserId && String( user.id ) === String( currentUserId )
+			? /* translators: the current user, as in "User is not: me". */
+			  __( 'me', 'simple-history' )
+			: user.value;
 
-	const users = __( 'Users', 'simple-history' );
-	const roles = __( 'Roles', 'simple-history' );
-	const messageTypes = __( 'Message types', 'simple-history' );
-	const levels = __( 'Log levels', 'simple-history' );
-	const initiators = __( 'Initiators', 'simple-history' );
-	const context = __( 'Context', 'simple-history' );
-
-	add( 'users', users, false, filters.users, valueLabel );
-	add( 'roles', roles, false, filters.roles, roleLabel );
-	add( 'messages', messageTypes, false, filters.messages, typeLabel );
-	add( 'levels', levels, false, filters.levels, levelLabel );
-	add( 'initiator', initiators, false, filters.initiator, valueLabel );
-	addText( 'ip', __( 'IP address', 'simple-history' ), false, filters.ip );
-	addText(
-		'metadata',
-		__( 'Event metadata', 'simple-history' ),
-		false,
-		filters.metadata
+	add( 'users', __( 'Users', 'simple-history' ), filters.users, valueLabel );
+	add( 'roles', __( 'Roles', 'simple-history' ), filters.roles, roleLabel );
+	add(
+		'messages',
+		__( 'Message types', 'simple-history' ),
+		filters.messages,
+		typeLabel
 	);
 	add(
+		'levels',
+		__( 'Log levels', 'simple-history' ),
+		filters.levels,
+		levelLabel
+	);
+	add(
+		'initiator',
+		__( 'Initiators', 'simple-history' ),
+		filters.initiator,
+		valueLabel
+	);
+	addText( 'ip', __( 'IP address', 'simple-history' ) );
+	addText( 'metadata', __( 'Event metadata', 'simple-history' ) );
+	add(
 		'context',
-		context,
-		false,
+		__( 'Context', 'simple-history' ),
 		toLines( filters.context ),
-		String,
-		joinLines
+		String
 	);
 
 	if ( filters.aiOnly ) {
@@ -170,74 +167,66 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 			id: 'aiOnly',
 			isExcluded: false,
 			label: '',
-			value: __( 'AI-initiated events only', 'simple-history' ),
+			values: [ __( 'AI-initiated events only', 'simple-history' ) ],
 			without: { aiOnly: false },
 		} );
 	}
 
-	add( 'excludeUsers', users, true, filters.excludeUsers, valueLabel );
-	add( 'excludeRoles', roles, true, filters.excludeRoles, roleLabel );
+	/* translators: a filter that hides events. What it hides follows after a colon, e.g. "User is not: Anna, Ben". */
+	const userIsNot = __( 'User is not', 'simple-history' );
+	/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Role is not: Editor". */
+	const roleIsNot = __( 'Role is not', 'simple-history' );
+	/* translators: a filter that hides events. What it hides follows after a colon. */
+	const messageTypeIsNot = __( 'Message type is not', 'simple-history' );
+	/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Log level is not: Debug". */
+	const levelIsNot = __( 'Log level is not', 'simple-history' );
+	/* translators: a filter that hides events. What it hides follows after a colon. */
+	const loggerIsNot = __( 'Logger is not', 'simple-history' );
+	/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Initiator is not: WP-CLI". */
+	const initiatorIsNot = __( 'Initiator is not', 'simple-history' );
+	/* translators: a filter that hides events. The text it looks for follows after a colon. */
+	const doesNotContain = __( 'Text does not contain', 'simple-history' );
+	/* translators: a filter that hides events. What it hides follows after a colon. */
+	const contextIsNot = __( 'Context is not', 'simple-history' );
+
+	add( 'excludeUsers', userIsNot, filters.excludeUsers, hiddenUserLabel );
+	add( 'excludeRoles', roleIsNot, filters.excludeRoles, roleLabel );
 	add(
 		'excludeMessages',
-		messageTypes,
-		true,
+		messageTypeIsNot,
 		filters.excludeMessages,
 		typeLabel
 	);
-	add( 'excludeLevels', levels, true, filters.excludeLevels, levelLabel );
-	add(
-		'excludeLoggers',
-		__( 'Loggers', 'simple-history' ),
-		true,
-		filters.excludeLoggers,
-		loggerLabel
-	);
+	add( 'excludeLevels', levelIsNot, filters.excludeLevels, levelLabel );
+	add( 'excludeLoggers', loggerIsNot, filters.excludeLoggers, loggerLabel );
 	add(
 		'excludeInitiator',
-		initiators,
-		true,
+		initiatorIsNot,
 		filters.excludeInitiator,
 		valueLabel
 	);
-	addText(
-		'excludeSearch',
-		__( 'Search text', 'simple-history' ),
-		true,
-		filters.excludeSearch
-	);
+	addText( 'excludeSearch', doesNotContain );
 	add(
 		'excludeContext',
-		context,
-		true,
+		contextIsNot,
 		toLines( filters.excludeContext ),
-		String,
-		joinLines
+		String
 	);
-
-	// "Hide my own events" is stored as a hidden user called "Me".
-	filters.excludeUsers.forEach( ( user, index ) => {
-		if ( currentUserId && String( user.id ) === String( currentUserId ) ) {
-			const chip = chips.find(
-				( { id } ) => id === `excludeUsers:${ index }`
-			);
-
-			chip.label = '';
-			chip.value = __( 'My own events', 'simple-history' );
-		}
-	} );
 
 	return chips;
 }
 
 /**
- * A chip as text: "Users: Anna", or only the value when it needs no label.
+ * A filter as text: "Users: Anna, Ben", or only the values when it needs no label.
  *
- * @param {Object} chip       Chip from getFilterChips().
- * @param {string} chip.label Name of the filter, may be empty.
- * @param {string} chip.value What it is set to.
+ * @param {Object}   chip        Chip from getFilterChips().
+ * @param {string}   chip.label  Name of the filter, may be empty.
+ * @param {string[]} chip.values What it is set to.
  * @return {string} Text.
  */
-export function getChipText( { label, value } ) {
+export function getChipText( { label, values } ) {
+	const value = values.join( ', ' );
+
 	return label
 		? sprintf(
 				/* translators: 1: name of a filter, e.g. "Users". 2: what it is set to. */
@@ -297,13 +286,15 @@ export function getDateSummary( filters, dateOptionGroups, isDateKept ) {
 
 	return getChipText( {
 		label: __( 'Date', 'simple-history' ),
-		value: isDateKept
-			? sprintf(
-					/* translators: %s: dates, e.g. "Last 30 days". */
-					__( '%s (not changed)', 'simple-history' ),
-					dateText
-			  )
-			: dateText,
+		values: [
+			isDateKept
+				? sprintf(
+						/* translators: %s: dates, e.g. "Last 30 days". */
+						__( '%s (not changed)', 'simple-history' ),
+						dateText
+				  )
+				: dateText,
+		],
 	} );
 }
 
@@ -324,40 +315,16 @@ export function getFiltersSummary(
 	dateOptionGroups,
 	isDateKept
 ) {
-	const pair = ( label, value ) => getChipText( { label, value } );
-	const byLabel = new Map();
-
-	chips
-		.filter( ( chip ) => ! chip.isExcluded )
-		.forEach( ( chip ) => {
-			byLabel.set( chip.label, [
-				...( byLabel.get( chip.label ) || [] ),
-				chip.value,
-			] );
-		} );
-
-	const parts = [ ...byLabel ].map( ( [ label, values ] ) =>
-		pair( label, values.join( ', ' ) )
-	);
-
-	if ( filters.q.trim() ) {
-		parts.push(
-			pair( __( 'Search text', 'simple-history' ), filters.q.trim() )
-		);
-	}
-
-	const hidden = chips.filter( ( chip ) => chip.isExcluded );
-
-	if ( hidden.length > 0 ) {
-		parts.push(
-			pair(
-				__( 'Hiding', 'simple-history' ),
-				hidden.map( getChipText ).join( ', ' )
-			)
-		);
-	}
-
-	parts.push( getDateSummary( filters, dateOptionGroups, isDateKept ) );
+	const parts = [
+		...chips.filter( ( chip ) => ! chip.isExcluded ).map( getChipText ),
+		filters.q.trim() &&
+			getChipText( {
+				label: __( 'Search text', 'simple-history' ),
+				values: [ filters.q.trim() ],
+			} ),
+		...chips.filter( ( chip ) => chip.isExcluded ).map( getChipText ),
+		getDateSummary( filters, dateOptionGroups, isDateKept ),
+	];
 
 	return parts
 		.filter( Boolean )

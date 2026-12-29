@@ -127,7 +127,7 @@ test.describe( 'Hide event type from the current view', () => {
 		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
 		const chips = page.locator( '.SimpleHistory-activeFilters' );
 		await expect( chips ).toBeVisible();
-		await expect( chips ).toContainText( 'Hiding:' );
+		await expect( chips ).toContainText( 'Message type is not:' );
 		await expect(
 			page.locator( '.SimpleHistoryLogitem__text', {
 				hasText: firstEventText,
@@ -135,7 +135,11 @@ test.describe( 'Hide event type from the current view', () => {
 		).toHaveCount( 0 );
 
 		// Removing the chip brings the type back.
-		await chips.getByRole( 'button', { name: /^Stop hiding / } ).click();
+		await chips
+			.getByRole( 'button', {
+				name: /^Remove filter Message type is not: /,
+			} )
+			.click();
 		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
 		await expect( chips ).toHaveCount( 0 );
 		await expect(

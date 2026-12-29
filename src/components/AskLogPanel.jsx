@@ -359,7 +359,9 @@ export function AskLogPanel( {
 	const showsAllUsers =
 		response?.user_messages.length > 0 &&
 		! chips.some( ( chip ) =>
-			/^(users|roles|excludeUsers|excludeRoles):/.test( chip.id )
+			[ 'users', 'roles', 'excludeUsers', 'excludeRoles' ].includes(
+				chip.id
+			)
 		);
 
 	// What the user should know about the answer, besides the filters.
