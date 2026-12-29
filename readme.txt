@@ -301,7 +301,9 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 -   "Add filter" replaces the "Filters" button and its panel. Saved and shared links to a filtered log still work.
 -   The "Search events" button is gone. The log updates by itself when you type or change a filter.
 -   The filter "AI-initiated events only" is now called "Only events by AI agents".
--   "Custom range…" opens the calendars in a small window instead of pushing the events down, and the date menu shows the chosen dates. On phones the two calendars no longer overlap.
+-   The event log shows events from all dates when you open it, and only logs with 100,000 events or more start with a date filter.
+-   The date is now a filter under "Add filter" instead of a menu of its own, and "Custom range…" opens its calendars in the same small window.
+-   Faster event log with all dates shown: 0.1 seconds with 100,000 events, down from 0.3.
 -   Experimental features are marked with a small "Experimental" tag where they appear, and the list under Settings → General shows them all.
 -   Experimental: if you use Simple History as your start page, the site name in the toolbar on your site now takes you to the event log too, not only the login. The option on your profile is now called "Use Simple History as my start page". The Dashboard is still in the menu. Changed after feedback from users.
 -   The boxes in the event log sidebar share one look: the same title size, spacing and edges, at most one button each, and a plain "Dismiss" link at the bottom. Boxes that need your attention, like failed emails or a missing license key, have a dark yellow icon. The sidebar is marked up as a landmark with proper headings for screen readers. The "Review this plugin" and "Need help?" boxes are now one box. The event log, its sidebar and the History Insights page now use the same box edges: rounder corners, a light border and a faint shadow.
@@ -309,6 +311,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Fixed**
 
 -   On a slow site, an older search could finish last and replace the events of the newer one.
+-   Months in the date filter having the name of the month before when your computer was set to a time zone east of the site's.
 -   In a custom date range, choosing an end date before the start date gave an empty log or did nothing. Now the other date moves to the same day.
 -   When a search fails, the events from before are no longer shown as if they were the answer, and you can try again without reloading the page.
 -   The event log works better on small screens. On phones, the buttons above the events no longer cover each other, the links at the top are not cut off, and the menu for each event has its own room beside the text. On tablets, the sidebar no longer makes the page wider than the screen.

@@ -1,11 +1,13 @@
 import { DropdownMenu, MenuGroup, MenuItem } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { check, plus } from '@wordpress/icons';
+import { isFilterSet } from '../active-filters';
 import { getFilterKind } from '../filter-options';
 
 // Names of either side of a filter, the most used first.
 const WHO_FILTERS = [ 'users', 'roles', 'initiator', 'ip' ];
 const WHAT_FILTERS = [
+	'date',
 	'messages',
 	'levels',
 	'excludeSearch',
@@ -71,7 +73,9 @@ export function AddFilterMenu( {
 
 	// The side of the filter that is in use, if any.
 	const getUsed = ( { include, exclude } ) =>
-		[ include, exclude ].find( ( id ) => id && filters[ id ].length > 0 );
+		[ include, exclude ].find(
+			( id ) => id && isFilterSet( id, filters[ id ] )
+		);
 
 	const renderFilter = ( id, onClose ) => {
 		const used = getUsed( getFilterKind( id ) );
@@ -118,7 +122,7 @@ export function AddFilterMenu( {
 			label={ __( 'Add filter', 'simple-history' ) }
 			className="SimpleHistory-addFilter"
 			popoverProps={ {
-				placement: 'bottom-start',
+				placement: 'bottom-end',
 				offset: 4,
 				flip: false,
 				shift: true,
@@ -207,8 +211,8 @@ export function AddFilterMenu( {
 					</MenuGroup>
 					<MenuGroup
 						label={
-							/* translators: heading in a menu, above filters for what was done, such as message type and log level. */
-							__( 'What happened', 'simple-history' )
+							/* translators: heading in a menu, above filters for what was done and when, such as date and message type. */
+							__( 'What and when', 'simple-history' )
 						}
 					>
 						{ WHAT_FILTERS.map( ( id ) =>

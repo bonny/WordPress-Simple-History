@@ -1,12 +1,13 @@
 import { speak } from '@wordpress/a11y';
 import { Button } from '@wordpress/components';
-import { useEffect, useRef, useState } from '@wordpress/element';
+import { createPortal, useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import { closeSmall } from '@wordpress/icons';
 import {
 	getChipText,
 	getFilterLabel,
 	getFiltersKey,
+	isFilterSet,
 	joinValues,
 	sortFilterChips,
 } from '../active-filters';
@@ -37,8 +38,10 @@ function ChipText( { chip } ) {
 	let text = placeholder;
 
 	if ( isEmpty ) {
+		const { getKey, isDate } = getFilterKind( chip.id );
+
 		text =
-			getFilterKind( chip.id ).getKey && ! chip.isExcluded
+			( getKey || isDate ) && ! chip.isExcluded
 				? /* translators: a filter with no value chosen, as in "Log level: any". */
 				  _x( 'any', 'filter value', 'simple-history' )
 				: '…';
@@ -88,7 +91,7 @@ function ChipText( { chip } ) {
  *
  * @param {Object}  notice           See `notice` in ActiveFilters.
  * @param {string}  notice.type      "removed", "combined", "cleared" or "unused".
- * @param {boolean} notice.isSeveral Whether more than filters were cleared, or more than one filter was removed.
+ * @param {boolean} notice.isSeveral Whether the search text was cleared too, or more than one filter was removed.
  * @param {boolean} notice.isNew     Whether the text that could not be used was for a new filter.
  * @param {string}  notice.error     What is wrong with that text.
  * @return {string} Text.
@@ -105,7 +108,7 @@ function getNoticeText( { type, isSeveral, isNew, error } ) {
 
 	if ( type === 'cleared' ) {
 		return isSeveral
-			? __( 'Filters, search and dates reset.', 'simple-history' )
+			? __( 'Filters and search cleared.', 'simple-history' )
 			: __( 'Filters cleared.', 'simple-history' );
 	}
 
@@ -121,7 +124,7 @@ function getNoticeText( { type, isSeveral, isNew, error } ) {
 /**
  * The text said to screen readers when a change has reached the list.
  *
- * @param {string} change "added", "removed", "changed", "restored", "cleared", "allReset" or "allRestored".
+ * @param {string} change "added", "removed", "changed", "restored", "cleared", "allCleared" or "allRestored".
  * @param {number} count  Number of matching events.
  * @return {string} Text.
  */
@@ -178,12 +181,12 @@ function getChangeText( change, count ) {
 			'simple-history'
 		),
 	];
-	texts.allReset = [
-		__( 'Filters, search and dates reset. No events.', 'simple-history' ),
+	texts.allCleared = [
+		__( 'Filters and search cleared. No events.', 'simple-history' ),
 		/* translators: %s: number of events. */
 		_n(
-			'Filters, search and dates reset. %s event.',
-			'Filters, search and dates reset. %s events.',
+			'Filters and search cleared. %s event.',
+			'Filters and search cleared. %s events.',
 			count,
 			'simple-history'
 		),
@@ -210,6 +213,9 @@ function getChangeText( change, count ) {
  *
  * A chip holds all the values of its filter, and is removed as a whole.
  *
+ * The button is put in `addFilterSlot`, beside the search field, so that the
+ * row takes no room until it has something to show.
+ *
  * Shows them however they were set: by hand, from an "Ask in your own words"
  * answer, from a shared link or from an event's menu, so it always says why
  * the list looks as it does.
@@ -218,6 +224,8 @@ function getChangeText( change, count ) {
  * @param {Array}         props.chips               Chips from getFilterChips().
  * @param {Object}        props.filters             Filters in use.
  * @param {Object|null}   props.searchOptions       Response from /search-options.
+ * @param {Array}         props.dateOptionGroups    Groups of dates to choose from.
+ * @param {Element|null}  props.addFilterSlot       Where to put "Add filter".
  * @param {Function}      props.onUpdateFilters     Changes the filters given to it.
  * @param {Function|null} props.onClearFilters      Clears all filters, null when there are none.
  * @param {Object|null}   props.clearedFilters      What was cleared last, see handleClearFilters in EventsGui.
@@ -228,6 +236,8 @@ export function ActiveFilters( {
 	chips,
 	filters,
 	searchOptions,
+	dateOptionGroups,
+	addFilterSlot,
 	onUpdateFilters,
 	onClearFilters,
 	clearedFilters,
@@ -305,7 +315,7 @@ export function ActiveFilters( {
 		const undoButton = find( 'undo' )[ 0 ];
 
 		if ( target.isAddButton || ( chips.length === 0 && ! undoButton ) ) {
-			rowRef.current
+			addFilterSlot
 				?.querySelector( '.SimpleHistory-addFilter__toggle' )
 				?.focus();
 		} else if ( index !== -1 ) {
@@ -317,7 +327,7 @@ export function ActiveFilters( {
 		} else {
 			undoButton?.focus();
 		}
-	}, [ chips, editing, notice, isNoticeShown ] );
+	}, [ chips, editing, notice, isNoticeShown, addFilterSlot ] );
 
 	// Cleared here or from the text shown when no events match.
 	const seenClearedRef = useRef( clearedFilters );
@@ -329,13 +339,13 @@ export function ActiveFilters( {
 
 		seenClearedRef.current = clearedFilters;
 		focusRef.current = { isUndo: true };
-		changeRef.current = clearedFilters.isMoreThanFilters
-			? 'allReset'
+		changeRef.current = clearedFilters.hasClearedSearch
+			? 'allCleared'
 			: 'cleared';
 		setEditing( null );
 		setNotice( {
 			type: 'cleared',
-			isSeveral: clearedFilters.isMoreThanFilters,
+			isSeveral: clearedFilters.hasClearedSearch,
 			changes: clearedFilters.before,
 			filtersKey: clearedFilters.filtersKey,
 		} );
@@ -356,19 +366,23 @@ export function ActiveFilters( {
 		}
 	}, [ matchingEventsCount, hasLoadingError ] );
 
-	// The filters behind "is" and "is not".
+	// The filters behind "is" and "is not", and those that go with them.
 	const getBefore = ( id, from ) => {
-		const { include, exclude } = getFilterKind( id ) || { include: id };
+		const {
+			include,
+			exclude,
+			fields = [ include, exclude ],
+		} = getFilterKind( id ) || { include: id };
 
 		return Object.fromEntries(
-			[ include, exclude ]
-				.filter( Boolean )
-				.map( ( name ) => [ name, from[ name ] ] )
+			fields.filter( Boolean ).map( ( name ) => [ name, from[ name ] ] )
 		);
 	};
 
 	const isUnset = ( before ) =>
-		Object.values( before ).every( ( values ) => values.length === 0 );
+		! Object.entries( before ).some( ( [ name, value ] ) =>
+			isFilterSet( name, value )
+		);
 
 	const getAddedOrChanged = ( id ) =>
 		isUnset( getBefore( id, filters ) ) ? 'added' : 'changed';
@@ -409,17 +423,19 @@ export function ActiveFilters( {
 			draft,
 		} = ( ! isCancelled && getTextChangesRef.current?.() ) || {};
 		const nextFilters = { ...filters, ...changes };
-		const isRemoved = nextFilters[ nextId ].length === 0;
+		const isRemoved = ! isFilterSet( nextId, nextFilters[ nextId ] );
 		const isNew = isUnset( editing.before );
 		// Added from the menu, and closed with nothing chosen.
 		const isUnused = isRemoved && isNew;
 		const isCombined = Object.keys( editing.before ).some(
 			( name ) =>
 				name !== editing.key &&
-				editing.before[ name ].length > 0 &&
-				editing.before[ editing.key ].length > 0 &&
-				( nextFilters[ name ].length === 0 ||
-					nextFilters[ editing.key ].length === 0 )
+				isFilterSet( name, editing.before[ name ] ) &&
+				isFilterSet( editing.key, editing.before[ editing.key ] ) &&
+				! (
+					isFilterSet( name, nextFilters[ name ] ) &&
+					isFilterSet( editing.key, nextFilters[ editing.key ] )
+				)
 		);
 		let nextNotice = notice;
 
@@ -540,7 +556,7 @@ export function ActiveFilters( {
 	const handleAddPress = () => {
 		isClickedRef.current = true;
 		leaveEditor();
-		makeRoomBelow( rowRef.current, 300 );
+		makeRoomBelow( addFilterSlot, 330 );
 	};
 
 	const handleSwitch = ( id, changes, isOn ) => {
@@ -628,7 +644,11 @@ export function ActiveFilters( {
 			{ /* Only notes that the mouse is down. The buttons in the row do the work. */ }
 			{ /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */ }
 			<div
-				className="SimpleHistory-activeFilters"
+				className={ `SimpleHistory-activeFilters${
+					shownChips.length === 0 && ! isNoticeShown
+						? ' is-empty'
+						: ''
+				}` }
 				ref={ rowRef }
 				onMouseDown={ handleRowMouseDown }
 				role="group"
@@ -680,24 +700,16 @@ export function ActiveFilters( {
 						</span>
 					);
 				} ) }
-				<span className="SimpleHistory-activeFilters__actions">
-					<AddFilterMenu
-						filters={ filters }
-						searchOptions={ searchOptions }
-						onPress={ handleAddPress }
-						onPick={ ( id ) => openEditor( id ) }
-						onSwitch={ handleSwitch }
-					/>
-					{ onClearFilters && (
-						<Button
-							variant="link"
-							className="SimpleHistory-activeFilters__clear"
-							onClick={ handleClear }
-						>
-							{ __( 'Clear filters', 'simple-history' ) }
-						</Button>
-					) }
-				</span>
+				{ /* The search field has a clear button of its own. */ }
+				{ shownChips.length > 0 && onClearFilters && (
+					<Button
+						variant="link"
+						className="SimpleHistory-activeFilters__clear"
+						onClick={ handleClear }
+					>
+						{ __( 'Clear filters', 'simple-history' ) }
+					</Button>
+				) }
 				{ isNoticeShown && (
 					<span className="SimpleHistory-activeFilters__notice">
 						{ getNoticeText( notice ) }{ ' ' }
@@ -723,6 +735,18 @@ export function ActiveFilters( {
 						) }
 					</span>
 				) }
+				{ /* Presses on it are handled by the row, wherever it is. */ }
+				{ addFilterSlot &&
+					createPortal(
+						<AddFilterMenu
+							filters={ filters }
+							searchOptions={ searchOptions }
+							onPress={ handleAddPress }
+							onPick={ ( id ) => openEditor( id ) }
+							onSwitch={ handleSwitch }
+						/>,
+						addFilterSlot
+					) }
 			</div>
 			{ editing && anchor && (
 				<FilterEditor
@@ -733,6 +757,7 @@ export function ActiveFilters( {
 					values={ editedChip.fullValues }
 					filters={ filters }
 					searchOptions={ searchOptions }
+					dateOptionGroups={ dateOptionGroups }
 					eventsCount={ matchingEventsCount }
 					onChange={ handleChange }
 					hasLoadingError={ hasLoadingError }

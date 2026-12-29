@@ -1,8 +1,8 @@
 import apiFetch from '@wordpress/api-fetch';
-import { dateI18n } from '@wordpress/date';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
+import { getMonthLabel } from '../active-filters';
 import {
 	DATE_OPTION_GROUPS_LOADING,
 	DEFAULT_DATE_OPTION_GROUPS,
@@ -30,7 +30,6 @@ import {
  *
  * @param {Object}   props                                  Setters owned by EventsGui, plus the two values read below.
  * @param {string}   props.selectedDateOption               Date option already chosen, if any.
- * @param {Object}   props.defaultDateOptionRef             Ref the API's recommended date option is written to.
  * @param {Function} props.setSelectedDateOption            Sets the chosen date option.
  * @param {Function} props.setSearchOptionsLoaded           Flips once the request settles, either way.
  * @param {Function} props.setPagerSize                     Sets the pager size.
@@ -47,11 +46,10 @@ import {
  * @param {Function} props.setAlertsPageURL                 Sets the alerts page URL.
  * @param {Function} props.setCurrentUserId                 Sets the current user id.
  * @param {Function} props.setUserCanManageOptions          Sets whether the user may manage options.
- * @return {{searchOptions: (Object|null), dateOptionGroups: Array}} The response, and the date dropdown's groups.
+ * @return {{searchOptions: (Object|null), dateOptionGroups: Array}} The response, and the groups of dates to choose from.
  */
 export function useSearchOptions( {
 	selectedDateOption,
-	defaultDateOptionRef,
 	setSelectedDateOption,
 	setSearchOptionsLoaded,
 	setPagerSize,
@@ -95,10 +93,7 @@ export function useSearchOptions( {
 
 				setSearchOptions( searchOptionsResponse );
 
-				// "All dates" is rendered as an ungrouped option at the
-				// very top — it's the conventional "reset/clear" slot
-				// in a select, immediately discoverable, and avoids the
-				// orphaned-option problem of placing it after optgroups.
+				// Names "All dates" where the filters are described in words.
 				const allDatesGroup = {
 					label: '',
 					options: [
@@ -111,10 +106,11 @@ export function useSearchOptions( {
 
 				const monthsOptions =
 					searchOptionsResponse.dates.result_months.map(
-						( row ) => ( {
-							label: dateI18n( 'F Y', row.yearMonth ),
-							value: `month:${ row.yearMonth }`,
-						} )
+						( { yearMonth } ) => {
+							const value = `month:${ yearMonth }`;
+
+							return { label: getMonthLabel( value ), value };
+						}
 					);
 
 				const monthsGroup = {
@@ -128,14 +124,12 @@ export function useSearchOptions( {
 					monthsGroup,
 				] );
 
-				// Store the default date option for use when clearing filters.
-				const apiDefaultDateOption = `lastdays:${ searchOptionsResponse.dates.daysToShow }`;
-				defaultDateOptionRef.current = apiDefaultDateOption;
+				// Very large logs start with a date filter, others show all
+				// dates. Not when the URL already says which dates.
+				const { daysToShow } = searchOptionsResponse.dates;
 
-				// Set selected date option to "recommended" option from API.
-				// Only set if not already set, because it can be set in the URL.
-				if ( ! selectedDateOptionRef.current ) {
-					setSelectedDateOption( apiDefaultDateOption );
+				if ( daysToShow > 0 && ! selectedDateOptionRef.current ) {
+					setSelectedDateOption( `lastdays:${ daysToShow }` );
 				}
 
 				setPagerSize( searchOptionsResponse.pager_size );
@@ -213,7 +207,6 @@ export function useSearchOptions( {
 
 		fetchSearchOptions();
 	}, [
-		defaultDateOptionRef,
 		setPagerSize,
 		setSearchOptionsLoaded,
 		setSelectedDateOption,

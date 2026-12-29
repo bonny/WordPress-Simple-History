@@ -168,6 +168,13 @@ function getIPAddressError( text ) {
 // is called everywhere.
 const FILTER_KINDS = [
 	{
+		include: 'date',
+		getName: () => __( 'Date', 'simple-history' ),
+		isDate: true,
+		// Filters that are changed together with this one.
+		fields: [ 'date', 'from', 'to' ],
+	},
+	{
 		include: 'users',
 		getName: () => __( 'User', 'simple-history' ),
 		exclude: 'excludeUsers',

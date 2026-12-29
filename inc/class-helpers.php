@@ -2767,10 +2767,42 @@ class Helpers {
 	}
 
 	/**
+	 * Check if the log has so many events that it is slow to search all of them.
+	 *
+	 * @return bool
+	 */
+	private static function is_log_very_large() {
+		global $wpdb;
+
+		/**
+		 * Filter the number of events from which the event log starts with a date filter.
+		 *
+		 * Smaller logs show all events from the start. On larger logs the
+		 * filter can be removed like any other.
+		 *
+		 * @since 5.40.0
+		 *
+		 * @example Start with a date filter already at 20,000 events, for example on a slow server.
+		 *
+		 * ```php
+		 * add_filter( 'simple_history/very_large_log_events_count', fn() => 20000 );
+		 * ```
+		 *
+		 * @param int $events_count Number of events. Default 100,000.
+		 */
+		$events_count = max( 1, (int) apply_filters( 'simple_history/very_large_log_events_count', 100000 ) );
+		$table_name   = Simple_History::get_instance()->get_events_table_name();
+
+		// Stops at the number asked for, so it is quick on any log.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$table_name} LIMIT 1 OFFSET %d", $events_count - 1 ) ) !== null;
+	}
+
+	/**
 	 * Calculates what to show in the date filter dropdown.
 	 * Returns an array with keys and values:
 	 * - "arr_days_and_pages": Array with debug info about how many days and pages to show.
-	 * - "daysToShow": Optimal number of days to show, regarding to number of items in the log, to prevent the initial query from being too slow.
+	 * - "daysToShow": Number of days to show when the log is opened, or 0 for all. Only very large logs start with a limit.
 	 * - "result_months": Array with unique months, so the date dropdown can show only months with events.
 	 *
 	 * @return array
@@ -2809,12 +2841,16 @@ class Helpers {
 
 		$arr_days_and_pages = array();
 
-		// Default month = current month
-		// Mainly for performance reasons, since often
-		// it's not the users intention to view all events,
-		// but just the latest.
+		if ( ! self::is_log_very_large() ) {
+			return [
+				'arr_days_and_pages' => $arr_days_and_pages,
+				'daysToShow'         => 0,
+				'result_months'      => $result_months,
+			];
+		}
 
-		// Determine if we limit the date range by default.
+		// Searching and filtering all events of a very large log can take many
+		// seconds, so start with as few days as it takes to fill some pages.
 		$daysToShow = 1;
 
 		// Start with the latest day.

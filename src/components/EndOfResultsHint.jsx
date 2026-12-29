@@ -14,17 +14,14 @@ import { useEventsSettings } from './EventsSettingsContext';
  * events actually exist outside the current window. The user knows they're
  * looking; the hint just reminds them of the available options.
  *
- * Always renders on the last page with results — even when the active date
- * is the server's "default" (e.g. "Last 30 days"). A default date is still
- * a date filter the user can widen.
+ * Always renders on the last page with results.
  *
  * The "Adjust the filters above" line is gated on `canAdjustFilters`:
- * showing it when the date is already "All dates" and no other filters
- * are active would point the user at filters they haven't set.
+ * showing it when no filters are active would point the user at filters
+ * they haven't set.
  *
  * @param {Object}  props
- * @param {boolean} props.canAdjustFilters Whether at least one non-date filter
- *                                         is active AND the date is not "All dates".
+ * @param {boolean} props.canAdjustFilters Whether any filter or search text is in use.
  * @return {JSX.Element} Hint element.
  */
 export function EndOfResultsHint( { canAdjustFilters } ) {

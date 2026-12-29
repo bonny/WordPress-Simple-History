@@ -2,7 +2,11 @@ import apiFetch from '@wordpress/api-fetch';
 import { Button, TextControl } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { getDateSummary, getFiltersSummary } from '../active-filters';
+import {
+	getDateSummary,
+	getFiltersSummary,
+	isFilterSet,
+} from '../active-filters';
 import { AskLogConnectHint } from './AskLogConnectHint';
 import { ExperimentalTag } from './ExperimentalTag';
 
@@ -344,7 +348,7 @@ export function AskLogPanel( {
 		if (
 			matchingEventsCount === 0 &&
 			isDateKept &&
-			activeFilters.date !== 'allDates'
+			isFilterSet( 'date', activeFilters.date )
 		) {
 			countText += ` ${ __(
 				'Try a longer date range.',

@@ -22,6 +22,7 @@ import {
 	searchUsers,
 } from '../filter-options';
 import { getTrackingUrl } from '../functions';
+import { DateEditor } from './DateEditor';
 
 // Longer lists get a search field.
 const MAX_OPTIONS_WITHOUT_SEARCH = 12;
@@ -35,7 +36,7 @@ const isUserFilter = ( kind ) => kind.include === 'users';
  * @param {string} props.label     Label.
  * @param {string} props.className Class name for the label.
  */
-function Choice( { label, className = '', ...inputProps } ) {
+export function Choice( { label, className = '', ...inputProps } ) {
 	const id = useInstanceId( Choice, 'SimpleHistory-filterEditor-choice' );
 
 	return (
@@ -216,6 +217,26 @@ export function getCountText( count, hasLoadingError ) {
 				),
 				count.toLocaleString()
 		  );
+}
+
+/**
+ * Number of matching events and "Done", for an editor whose changes are used at once.
+ *
+ * @param {Object}      props
+ * @param {number|null} props.eventsCount     Number of matching events, or null while they load.
+ * @param {boolean}     props.hasLoadingError Whether the events could not be loaded.
+ * @param {Function}    props.onDone          Called when done.
+ */
+export function Footer( { eventsCount, hasLoadingError, onDone } ) {
+	return (
+		<div className="SimpleHistory-filterEditor__footer">
+			{ /* Screen readers are told by the row of filters. */ }
+			<span>{ getCountText( eventsCount, hasLoadingError ) }</span>
+			<Button variant="secondary" onClick={ onDone }>
+				{ __( 'Done', 'simple-history' ) }
+			</Button>
+		</div>
+	);
 }
 
 /**
@@ -556,13 +577,11 @@ function ListEditor( {
 					</span>
 				) }
 			</div>
-			<div className="SimpleHistory-filterEditor__footer">
-				{ /* Screen readers are told by the row of filters. */ }
-				<span>{ getCountText( eventsCount, hasLoadingError ) }</span>
-				<Button variant="secondary" onClick={ onDone }>
-					{ __( 'Done', 'simple-history' ) }
-				</Button>
-			</div>
+			<Footer
+				eventsCount={ eventsCount }
+				hasLoadingError={ hasLoadingError }
+				onDone={ onDone }
+			/>
 		</>
 	);
 }
@@ -714,6 +733,7 @@ function TextEditor( {
  * @param {string[]}    props.values            The filter's values as text.
  * @param {Object}      props.filters           Filters in use.
  * @param {Object|null} props.searchOptions     Response from /search-options.
+ * @param {Array}       props.dateOptionGroups  Groups of dates to choose from.
  * @param {number|null} props.eventsCount       Number of matching events, or null while they load.
  * @param {boolean}     props.hasLoadingError   Whether the events could not be loaded.
  * @param {Object}      props.getTextChangesRef Set to a function that says what leaving a text changes.
@@ -731,6 +751,7 @@ export function FilterEditor( {
 	values,
 	filters,
 	searchOptions,
+	dateOptionGroups,
 	eventsCount,
 	hasLoadingError,
 	getTextChangesRef,
@@ -744,11 +765,16 @@ export function FilterEditor( {
 	// Start with what the window is for: the search field, the text or the
 	// first choice, not "is". Popover leaves focus that is already inside.
 	const focusFirstField = useCallback( ( content ) => {
-		content
-			?.querySelector(
-				'input[type="text"], textarea, input[type="checkbox"]'
-			)
-			?.focus( { preventScroll: true } );
+		const field =
+			content?.querySelector(
+				'.SimpleHistory-dateEditor input:checked'
+			) ??
+			content?.querySelector(
+				'input[type="text"], textarea, input[type="checkbox"], .SimpleHistory-dateEditor :is(input, button)'
+			);
+
+		// A chosen month can be far down in its list.
+		field?.focus( { preventScroll: field.type !== 'radio' } );
 	}, [] );
 
 	const kind = getFilterKind( filterId );
@@ -773,7 +799,19 @@ export function FilterEditor( {
 				className="SimpleHistory-filterEditor__content"
 				ref={ focusFirstField }
 			>
-				{ kind.getKey ? (
+				{ kind.isDate && (
+					<DateEditor
+						title={ title }
+						filters={ filters }
+						searchOptions={ searchOptions }
+						dateOptionGroups={ dateOptionGroups }
+						eventsCount={ eventsCount }
+						hasLoadingError={ hasLoadingError }
+						onChange={ onChange }
+						onDone={ onDone }
+					/>
+				) }
+				{ kind.getKey && (
 					<ListEditor
 						filterId={ filterId }
 						kind={ kind }
@@ -786,7 +824,8 @@ export function FilterEditor( {
 						onChange={ onChange }
 						onDone={ onDone }
 					/>
-				) : (
+				) }
+				{ ! kind.isDate && ! kind.getKey && (
 					<TextEditor
 						filterId={ filterId }
 						kind={ kind }

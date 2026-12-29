@@ -44,7 +44,7 @@ test.describe( 'Simple History log page', () => {
 		await page.getByRole( 'menuitem', { name: 'Role' } ).focus();
 		await page.keyboard.press( 'ArrowRight' );
 		await expect(
-			page.getByRole( 'menuitem', { name: 'Log level' } )
+			page.getByRole( 'menuitem', { name: 'Message type' } )
 		).toBeFocused();
 		await page.keyboard.press( 'ArrowLeft' );
 		await expect(
@@ -179,13 +179,15 @@ test.describe( 'Simple History log page', () => {
 			.getByRole( 'status' )
 			.filter( { hasText: 'No matching events' } );
 
+		await page.goto( `${ SIMPLE_HISTORY_PAGE }&date=lastdays:7` );
+		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
 		await page
 			.getByRole( 'searchbox', { name: 'Search events' } )
 			.fill( 'zzz-no-such-event' );
 		await expect( empty ).toContainText( 'longer date range' );
 		await page
-			.getByRole( 'combobox', { name: 'Dates' } )
-			.selectOption( 'allDates' );
+			.getByRole( 'button', { name: 'Remove filter: Date: Last 7 days' } )
+			.click();
 		await expect( empty ).toContainText( 'Change the search text' );
 		await expect( empty ).not.toContainText( 'longer date range' );
 	} );
@@ -249,24 +251,76 @@ test.describe( 'Simple History log page', () => {
 		await expect( field ).toHaveValue( 'no colon' );
 	} );
 
-	test( 'custom dates are chosen in a window and shown in the menu', async ( {
-		page,
-	} ) => {
-		const dates = page.getByRole( 'combobox', { name: 'Dates' } );
-		const dialog = page.getByRole( 'dialog', {
-			name: 'Custom date range',
-		} );
+	test( 'the date is a filter like the others', async ( { page } ) => {
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+		const dialog = page.getByRole( 'dialog', { name: 'Date' } );
 
-		await dates.selectOption( 'customRange' );
-		await expect( dialog ).toBeVisible();
+		// All dates from the start.
+		await expect( chips ).toHaveCount( 0 );
+
+		await page.getByRole( 'button', { name: 'Add filter' } ).click();
+		await page
+			.getByRole( 'menuitem', { name: 'Date', exact: true } )
+			.click();
+		await expect( chips ).toHaveText( 'Date: any' );
+		await dialog.getByLabel( 'Last 7 days' ).check();
+		await expect( chips ).toHaveText( 'Date: Last 7 days' );
+		await expect( page ).toHaveURL( /date=lastdays:7/ );
+
+		await dialog.getByRole( 'button', { name: 'Custom range…' } ).click();
+		await expect(
+			dialog.getByRole( 'group', { name: 'From date' } )
+		).toBeVisible();
+		await expect( chips ).toHaveText( /^Date: \S+ \d+/ );
 		await dialog.getByRole( 'button', { name: 'Done' } ).click();
 		await expect( dialog ).toHaveCount( 0 );
-		await expect( dates ).toBeFocused();
-		await expect( dates.locator( 'option:checked' ) ).toHaveText(
-			/^\S+ \d+/
-		);
-		await dates.selectOption( { label: 'Change dates…' } );
-		await expect( dialog ).toBeVisible();
+
+		// Its pill opens the calendars again.
+		await chips.getByRole( 'button', { name: /^Date/ } ).click();
+		await expect(
+			dialog.getByRole( 'group', { name: 'From date' } )
+		).toBeVisible();
+		await page.keyboard.press( 'Escape' );
+
+		await chips.getByRole( 'button', { name: /^Remove filter/ } ).click();
+		await expect( chips ).toHaveCount( 0 );
+		await expect( page ).not.toHaveURL( /date=/ );
+		await page.getByRole( 'button', { name: 'Undo' } ).click();
+		await expect( chips ).toHaveCount( 1 );
+	} );
+
+	test( 'a very large log starts with a date filter that stays removed', async ( {
+		page,
+	} ) => {
+		await page.route( /search-options/, async ( route ) => {
+			const response = await route.fetch();
+			const json = await response.json();
+
+			json.dates.daysToShow = 7;
+			await route.fulfill( { response, json } );
+		} );
+		await page.reload();
+
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+
+		await expect( chips ).toHaveText( 'Date: Last 7 days' );
+		await chips.getByRole( 'button', { name: /^Remove filter/ } ).click();
+		await expect( chips ).toHaveCount( 0 );
+		await expect( page ).toHaveURL( /date=allDates/ );
+		await page.reload();
+		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
+		await expect( chips ).toHaveCount( 0 );
+	} );
+
+	test.describe( 'in a time zone far from the one of the site', () => {
+		test.use( { timezoneId: 'Pacific/Auckland' } );
+
+		test( 'months have the right name', async ( { page } ) => {
+			await page.goto( `${ SIMPLE_HISTORY_PAGE }&date=month:2025-04` );
+			await expect(
+				page.locator( '.SimpleHistory-activeFilters__chip' )
+			).toHaveText( 'Date: April 2025' );
+		} );
 	} );
 
 	test( 'shows History Insights sidebar box', async ( { page } ) => {

@@ -27,7 +27,7 @@ import {
 	SEARCH_FILTER_DEFAULT_END_DATE,
 	SEARCH_FILTER_DEFAULT_START_DATE,
 } from '../constants';
-import { getFiltersKey } from '../active-filters';
+import { getFiltersKey, isFilterSet } from '../active-filters';
 import {
 	generateAPIQueryParams,
 	isQueryForAllDates,
@@ -492,16 +492,12 @@ function EventsGUI() {
 	 * End filter/search options states.
 	 */
 
-	// Store the default date option from the API so we can restore it when clearing filters.
-	const defaultDateOptionRef = useRef( '' );
-
 	// The page's one call to /search-options. It fills the filter dropdowns,
 	// but it also carries the pager size, the add-on flags, the admin page
 	// URLs and the current user — so it belongs to the page, not to the
 	// filter panel it used to live inside. See useSearchOptions().
 	const { searchOptions, dateOptionGroups } = useSearchOptions( {
 		selectedDateOption,
-		defaultDateOptionRef,
 		setSelectedDateOption,
 		setSearchOptionsLoaded,
 		setPagerSize,
@@ -530,11 +526,10 @@ function EventsGUI() {
 		[ currentUserId, currentUserName ]
 	);
 
-	// Check if any non-date filter has a non-default value. Used by the
-	// end-of-results hint to decide whether "adjust filters above" is
-	// actionable advice.
-	const hasNonDateActiveFilters = useMemo( () => {
+	// Check if any filter or search text is in use.
+	const hasAnyActiveFilters = useMemo( () => {
 		const hasFilters =
+			isFilterSet( 'date', selectedDateOption ) ||
 			selectedLogLevels.length > 0 ||
 			selectedMessageTypes.length > 0 ||
 			selectedUsersWithId.length > 0 ||
@@ -557,6 +552,7 @@ function EventsGUI() {
 
 		return hasFilters || hasSearchText;
 	}, [
+		selectedDateOption,
 		selectedLogLevels,
 		selectedMessageTypes,
 		selectedUsersWithId,
@@ -576,15 +572,6 @@ function EventsGUI() {
 		excludeContextFilters,
 		enteredSearchText,
 	] );
-
-	// Check if any filter has a non-default value.
-	const hasAnyActiveFilters = useMemo( () => {
-		const hasNonDefaultDate =
-			defaultDateOptionRef.current &&
-			selectedDateOption !== defaultDateOptionRef.current;
-
-		return hasNonDateActiveFilters || hasNonDefaultDate;
-	}, [ hasNonDateActiveFilters, selectedDateOption ] );
 
 	// Every filter in one object, for the row of active filters and for
 	// "Ask in your own words". The helpers in active-filters.js read it.
@@ -637,6 +624,8 @@ function EventsGUI() {
 		]
 	);
 
+	const startsWithDateFilter = searchOptions?.dates.daysToShow > 0;
+
 	// Change some of the filters in activeFilters, by the same names.
 	const updateFilters = useCallback(
 		( changes ) => {
@@ -664,11 +653,17 @@ function EventsGUI() {
 				excludeContext: setExcludeContextFilters,
 			};
 
-			Object.entries( changes ).forEach( ( [ name, value ] ) =>
-				setters[ name ]( value )
-			);
+			Object.entries( changes ).forEach( ( [ name, value ] ) => {
+				// On a very large log, no date in the URL gives the date filter
+				// it starts with, so say that there is none.
+				const isDateRemoved =
+					name === 'date' && ! value && startsWithDateFilter;
+
+				setters[ name ]( isDateRemoved ? 'allDates' : value );
+			} );
 		},
 		[
+			startsWithDateFilter,
 			setSelectedDateOption,
 			setSelectedCustomDateFrom,
 			setSelectedCustomDateTo,
@@ -693,13 +688,19 @@ function EventsGUI() {
 		]
 	);
 
+	// Whether the filters take a row of their own, for the space the table
+	// view keeps for them.
+	const hasFilterRow = Object.entries( activeFilters ).some(
+		( [ name, value ] ) => name !== 'q' && isFilterSet( name, value )
+	);
+
 	// What "Clear filters" cleared last, for the Undo in the row of active filters.
 	const [ clearedFilters, setClearedFilters ] = useState( null );
 
-	// Set every filter to its default, also the dates and the search text.
+	// Remove every filter, also the search text.
 	const handleClearFilters = useCallback( () => {
 		const defaults = {
-			date: defaultDateOptionRef.current,
+			date: '',
 			from: SEARCH_FILTER_DEFAULT_START_DATE,
 			to: SEARCH_FILTER_DEFAULT_END_DATE,
 			q: '',
@@ -726,8 +727,7 @@ function EventsGUI() {
 		setClearedFilters( {
 			before: activeFilters,
 			filtersKey: getFiltersKey( defaults ),
-			isMoreThanFilters:
-				activeFilters.q !== '' || activeFilters.date !== defaults.date,
+			hasClearedSearch: activeFilters.q !== '',
 		} );
 	}, [ activeFilters, updateFilters ] );
 
@@ -1425,28 +1425,24 @@ function EventsGUI() {
 			   Only after a switch, though. On a fresh load of a ?view=table
 			   link — a shared view, a bookmark, the stored preference —
 			   there is no previous layout and so no jump, and the reservation
-			   was simply 101px of blank space at the very top of the page,
+			   was simply blank space at the very top of the page,
 			   above everything, every time. That was the first thing on the
 			   screen and it read as a broken margin. */ }
 			{ ! surroundingEventId &&
 				eventsView === 'table' &&
 				hasSwitchedView && (
 					<div
-						className="SimpleHistory-filters__reservedSpace"
+						className={ `SimpleHistory-filters__reservedSpace${
+							hasFilterRow ? ' has-filters' : ''
+						}` }
 						aria-hidden="true"
 					/>
 				) }
 
 			{ ! surroundingEventId && eventsView !== 'table' && (
 				<EventsSearchFilters
-					selectedDateOption={ selectedDateOption }
-					setSelectedDateOption={ setSelectedDateOption }
 					enteredSearchText={ enteredSearchText }
 					setEnteredSearchText={ setEnteredSearchText }
-					selectedCustomDateFrom={ selectedCustomDateFrom }
-					setSelectedCustomDateFrom={ setSelectedCustomDateFrom }
-					selectedCustomDateTo={ selectedCustomDateTo }
-					setSelectedCustomDateTo={ setSelectedCustomDateTo }
 					searchOptions={ searchOptions }
 					dateOptionGroups={ dateOptionGroups }
 					searchOptionsLoaded={ searchOptionsLoaded }
@@ -1540,10 +1536,7 @@ function EventsGUI() {
 					onRetry={ handleReload }
 					// Of the events on screen, which can be from before a change.
 					isAllDates={ isQueryForAllDates( loadedQueryParams ) }
-					canAdjustFilters={
-						hasNonDateActiveFilters &&
-						selectedDateOption !== 'allDates'
-					}
+					canAdjustFilters={ hasAnyActiveFilters }
 					eventsView={ eventsView }
 				/>
 			) }

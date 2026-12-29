@@ -1,6 +1,6 @@
 import { dateI18n } from '@wordpress/date';
 import { __, _x, sprintf } from '@wordpress/i18n';
-import { LOGLEVELS_OPTIONS } from './constants';
+import { DEFAULT_DATE_OPTION_GROUPS, LOGLEVELS_OPTIONS } from './constants';
 import { getFilterKind, getFilterOrder, getUserLabel } from './filter-options';
 import { parseContextFilters } from './functions';
 
@@ -29,6 +29,28 @@ export function toDay( value ) {
 }
 
 /**
+ * Whether a filter limits what the log shows.
+ *
+ * @param {string} filterId Name of the filter, e.g. "users".
+ * @param {*}      value    What it is set to.
+ * @return {boolean} Whether it does.
+ */
+export function isFilterSet( filterId, value ) {
+	switch ( filterId ) {
+		case 'date':
+			return Boolean( value ) && value !== 'allDates';
+		case 'from':
+		case 'to':
+			// They go with the date filter.
+			return false;
+		case 'aiOnly':
+			return value;
+		default:
+			return value.length > 0;
+	}
+}
+
+/**
  * A string that is the same for two sets of filters that show the same events.
  *
  * Labels are left out, so a set of filters compares equal however it was made.
@@ -45,7 +67,7 @@ export function getFiltersKey( filters ) {
 	const isCustomRange = filters.date === 'customRange';
 
 	return JSON.stringify( [
-		filters.date,
+		isFilterSet( 'date', filters.date ) ? filters.date : '',
 		isCustomRange ? toDay( filters.from ) : '',
 		isCustomRange ? toDay( filters.to ) : '',
 		filters.q,
@@ -106,17 +128,22 @@ export function getFilterLabel( filterId ) {
 /**
  * The filters in use as chips, one per filter.
  *
- * Date and search text are not here: they have their own fields, always
- * visible above the row.
+ * Search text is not here: it has its own field, always visible above the row.
  *
- * @param {Object}      filters       Filters in use.
- * @param {Object|null} searchOptions Response from /search-options, for labels.
- * @param {number|null} currentUserId Current user, called "me".
+ * @param {Object}      filters          Filters in use.
+ * @param {Object|null} searchOptions    Response from /search-options, for labels.
+ * @param {number|null} currentUserId    Current user, called "me".
+ * @param {Array}       dateOptionGroups Groups of dates to choose from, for labels.
  * @return {Array<{id: string, isExcluded: boolean, label: string, values: string[], fullValues: string[], without: Object}>}
  *   `id` is the name of the filter. `fullValues` has the emails of users too. `without` holds the filters to change to
  *   remove the chip.
  */
-export function getFilterChips( filters, searchOptions, currentUserId ) {
+export function getFilterChips(
+	filters,
+	searchOptions,
+	currentUserId,
+	dateOptionGroups
+) {
 	const chips = [];
 
 	const add = ( key, items, getValue, getFullValue = getValue ) => {
@@ -161,6 +188,20 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 			? /* translators: the current user, as in "User is not: me". */
 			  _x( 'me', 'filter value', 'simple-history' )
 			: userFullLabel( user ).replace( /^(.*\S)\s+\(\S+@\S+\)$/, '$1' );
+
+	if ( isFilterSet( 'date', filters.date ) ) {
+		const dateText = getDateText( filters, dateOptionGroups );
+
+		chips.push( {
+			id: 'date',
+			isExcluded: false,
+			label: getFilterLabel( 'date' ),
+			values: [ dateText ],
+			fullValues: [ dateText ],
+			without: { date: '' },
+		} );
+	}
+
 	add( 'users', filters.users, userLabel, userFullLabel );
 	add( 'roles', filters.roles, roleLabel );
 	add( 'messages', filters.messages, typeLabel );
@@ -251,20 +292,36 @@ export function getChipText( { label, values } ) {
 }
 
 /**
- * The chosen dates as text, in the words of the date dropdown.
+ * Name of a month, such as "December 2026".
+ *
+ * @param {string} value Date option for a month, e.g. "month:2026-12".
+ * @return {string|undefined} Name, undefined when it is not a month.
+ */
+export function getMonthLabel( value ) {
+	const month = /^month:(\d{4}-\d{2})$/.exec( value )?.[ 1 ];
+
+	// The middle of the month and in UTC, so that no time zone moves it to
+	// the month before.
+	return month && dateI18n( 'F Y', `${ month }-15T12:00:00Z`, true );
+}
+
+/**
+ * The chosen dates as text, in the words of the date filter.
  *
  * @param {Object} filters          Filters in use.
- * @param {Array}  dateOptionGroups Groups of the date dropdown.
+ * @param {Array}  dateOptionGroups Groups of dates to choose from.
  * @return {string} Text.
  */
 export function getDateText( filters, dateOptionGroups ) {
 	if ( filters.date !== 'customRange' ) {
-		return (
-			dateOptionGroups
-				.flatMap( ( group ) => group.options )
-				.find( ( option ) => option.value === filters.date )?.label ??
-			filters.date
-		);
+		// The standard choices are known before the ones from the server.
+		const label = [ ...dateOptionGroups, ...DEFAULT_DATE_OPTION_GROUPS ]
+			.flatMap( ( group ) => group.options )
+			.find(
+				( option ) => option.value && option.value === filters.date
+			)?.label;
+
+		return label ?? getMonthLabel( filters.date ) ?? filters.date;
 	}
 
 	// Read and shown in UTC, so the day stays the same in every time zone.
@@ -291,7 +348,7 @@ export function getDateText( filters, dateOptionGroups ) {
  * The chosen dates with their label: "Date: Last 30 days (not changed)".
  *
  * @param {Object}  filters          Filters in use.
- * @param {Array}   dateOptionGroups Groups of the date dropdown.
+ * @param {Array}   dateOptionGroups Groups of dates to choose from.
  * @param {boolean} isDateKept       Whether a question left the dates as they were.
  * @return {string} Text, empty when there is no date to name.
  */
@@ -323,7 +380,7 @@ export function getDateSummary( filters, dateOptionGroups, isDateKept ) {
  *
  * @param {Object}  filters          Filters in use.
  * @param {Array}   chips            Chips from getFilterChips().
- * @param {Array}   dateOptionGroups Groups of the date dropdown.
+ * @param {Array}   dateOptionGroups Groups of dates to choose from.
  * @param {boolean} isDateKept       Whether the dates were left as they were.
  * @return {string} Text.
  */
@@ -333,8 +390,11 @@ export function getFiltersSummary(
 	dateOptionGroups,
 	isDateKept
 ) {
+	// The dates come last, with a word on whether they were changed.
 	const parts = [
-		...chips.filter( ( chip ) => ! chip.isExcluded ).map( getChipText ),
+		...chips
+			.filter( ( chip ) => ! chip.isExcluded && chip.id !== 'date' )
+			.map( getChipText ),
 		filters.q.trim() &&
 			getChipText( {
 				label: __( 'Search text', 'simple-history' ),

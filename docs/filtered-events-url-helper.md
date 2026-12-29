@@ -41,7 +41,7 @@ The function accepts an array of filter arguments. Each one is written to the UR
   - Array of user arrays for multiple users
 
 - **`date`** (string) - Date range filter (`date`)
-  - Values the date dropdown understands: `'lastdays:1'` (today), `'yesterday'`, `'lastdays:7'`, `'lastdays:14'`, `'lastdays:30'`, `'lastdays:60'`, `'month:2025-04'`, `'allDates'`
+  - Values the date filter understands: `'lastdays:1'` (today), `'yesterday'`, `'lastdays:7'`, `'lastdays:14'`, `'lastdays:30'`, `'lastdays:60'`, `'month:2025-04'`, `'allDates'`
   - `'customRange'` needs `from` and `to`, which this function does not support. Use `get_filtered_history_url()` for that.
 
 - **`search`** (string) - Search text filter (`q`)

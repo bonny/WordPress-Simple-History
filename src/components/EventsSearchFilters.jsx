@@ -1,13 +1,12 @@
 import { Disabled } from '@wordpress/components';
-import { useMemo, Fragment } from '@wordpress/element';
+import { useMemo, useState, Fragment } from '@wordpress/element';
 import { DefaultFilters } from './DefaultFilters';
 import { ActiveFilters } from './ActiveFilters';
 import { AskLogPanel } from './AskLogPanel';
-import { getDateText, getFilterChips, getFiltersKey } from '../active-filters';
+import { getFilterChips, getFiltersKey } from '../active-filters';
 
 /**
- * Search text and dates, and under them the other filters: the ones in use
- * and a button to add more.
+ * Search text and a button to add filters, and under them the filters in use.
  *
  * Presentational: the /search-options request that fills these controls
  * lives in useSearchOptions(), called by EventsGui. This component can
@@ -19,14 +18,8 @@ import { getDateText, getFilterChips, getFiltersKey } from '../active-filters';
 export function EventsSearchFilters( props ) {
 	const {
 		onReload,
-		selectedDateOption,
-		setSelectedDateOption,
 		enteredSearchText,
 		setEnteredSearchText,
-		selectedCustomDateFrom,
-		setSelectedCustomDateFrom,
-		selectedCustomDateTo,
-		setSelectedCustomDateTo,
 		searchOptions,
 		dateOptionGroups,
 		searchOptionsLoaded,
@@ -46,9 +39,19 @@ export function EventsSearchFilters( props ) {
 	const isAskLogEnabled = Boolean( searchOptions?.ask_log?.enabled );
 
 	const chips = useMemo(
-		() => getFilterChips( activeFilters, searchOptions, currentUserId ),
-		[ activeFilters, searchOptions, currentUserId ]
+		() =>
+			getFilterChips(
+				activeFilters,
+				searchOptions,
+				currentUserId,
+				dateOptionGroups
+			),
+		[ activeFilters, searchOptions, currentUserId, dateOptionGroups ]
 	);
+
+	// "Add filter" is shown beside the search field, but belongs to the row
+	// of filters under it.
+	const [ addFilterSlot, setAddFilterSlot ] = useState( null );
 
 	// Dynamic created <Disabled> elements. Used to disable the whole search component while loading.
 	const MaybeDisabledTag = searchOptionsLoaded ? Fragment : Disabled;
@@ -58,23 +61,16 @@ export function EventsSearchFilters( props ) {
 			<div className="SimpleHistory-filters">
 				<div className="SimpleHistory-filters__searchRow">
 					<DefaultFilters
-						dateOptionGroups={ dateOptionGroups }
-						selectedDateOption={ selectedDateOption }
-						setSelectedDateOption={ setSelectedDateOption }
 						searchText={ enteredSearchText }
 						setSearchText={ setEnteredSearchText }
-						selectedCustomDateFrom={ selectedCustomDateFrom }
-						setSelectedCustomDateFrom={ setSelectedCustomDateFrom }
-						selectedCustomDateTo={ selectedCustomDateTo }
-						setSelectedCustomDateTo={ setSelectedCustomDateTo }
 						onReload={ onReload }
-						dateText={ getDateText(
-							activeFilters,
-							dateOptionGroups
-						) }
 						matchingEventsCount={ matchingEventsCount }
 						hasLoadingError={ eventsLoadingHasErrors }
 					>
+						<div
+							className="SimpleHistory-filters__addFilter"
+							ref={ setAddFilterSlot }
+						/>
 						{ isAskLogEnabled && onApplyAskLogFilters && (
 							<AskLogPanel
 								onApplyFilters={ onApplyAskLogFilters }
@@ -91,6 +87,8 @@ export function EventsSearchFilters( props ) {
 					chips={ chips }
 					filters={ activeFilters }
 					searchOptions={ searchOptions }
+					dateOptionGroups={ dateOptionGroups }
+					addFilterSlot={ addFilterSlot }
 					onUpdateFilters={ onUpdateFilters }
 					onClearFilters={
 						hasAnyActiveFilters ? handleClearFilters : null

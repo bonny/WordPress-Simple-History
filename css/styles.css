@@ -4186,7 +4186,7 @@ a.sh-SettingsTabs-link:hover {
 }
 
 /* Filters, moved from old filter-dropin.css */
-/* Compact search row: date dropdown, search input, button, links all inline. */
+/* Compact search row: search input, "Add filter" and links all inline. */
 .SimpleHistory-filters__searchRow {
 	display: flex;
 	align-items: center;
@@ -4200,14 +4200,6 @@ a.sh-SettingsTabs-link:hover {
    search row, and what it opens is on a line of its own under the row. */
 .SimpleHistory-askLog {
 	display: contents;
-}
-
-/* Room before the link. On the date menu, and only where the link is on the
-   same line, so that both line up with the rest when it is not. */
-@media (min-width: 1200px) {
-	.SimpleHistory-filters__dateSelect:not(:last-child) {
-		margin-right: 6px;
-	}
 }
 
 @media (min-width: 1280px) {
@@ -4325,7 +4317,7 @@ a.sh-SettingsTabs-link:hover {
 
 /* Stands in for the filters in the table view, which renders its own query
    bar instead and leaves them out of the DOM entirely. Same height as the
-   filters with one row of chips, so switching between the views does not
+   filters, with one row of chips when any are in use, so switching between the views does not
    move the content below. Empty and transparent: it is reserved space, not a
    control, so it carries neither background nor border.
 
@@ -4334,10 +4326,14 @@ a.sh-SettingsTabs-link:hover {
    reserving that height for everyone. */
 .SimpleHistory-filters__reservedSpace {
 	box-sizing: border-box;
+	height: 65px;
+}
+
+.SimpleHistory-filters__reservedSpace.has-filters {
 	height: 101px;
 }
 
-/* The filters in use, as removable chips, and "Add filter". */
+/* The filters in use, as removable chips. Only a bottom edge without any. */
 .SimpleHistory-activeFilters {
 	display: flex;
 	flex-wrap: wrap;
@@ -4349,25 +4345,29 @@ a.sh-SettingsTabs-link:hover {
 	background-color: #f9f9f9;
 }
 
-/* "Add filter": a chip in outline, after the chips in use. */
-.SimpleHistory-activeFilters
-	.SimpleHistory-addFilter
+.SimpleHistory-activeFilters.is-empty {
+	padding-top: 0;
+}
+
+/* "Add filter", beside the search field. Quiet, as it is always there, and
+   not a filled shape like the chips, so that it does not look like a filter. */
+.SimpleHistory-filters__addFilter
 	.SimpleHistory-addFilter__toggle.components-button {
-	height: 28px;
+	height: 40px;
 	min-width: 0;
-	padding: 0 12px 0 7px;
-	border: 1px solid var(--wp-admin-theme-color, #3858e9);
-	border-radius: 14px;
-	background: #fff;
-	color: var(--wp-admin-theme-color, #3858e9);
+	padding: 0 12px 0 8px;
+	border-radius: 4px;
+	color: #50575e;
 	font-size: 13px;
+	font-weight: 400;
+	white-space: nowrap;
 	gap: 4px;
 }
 
-.SimpleHistory-activeFilters
-	.SimpleHistory-addFilter
-	.SimpleHistory-addFilter__toggle.components-button[aria-expanded="true"] {
-	background: #f0f6fc;
+.SimpleHistory-filters__addFilter
+	.SimpleHistory-addFilter__toggle.components-button:is(:hover, [aria-expanded="true"]) {
+	background: #e9eaec;
+	color: #1e1e1e;
 }
 
 .SimpleHistory-addFilter__menu {
@@ -4455,15 +4455,54 @@ a.sh-SettingsTabs-link:hover {
 		#fff;
 }
 
-.SimpleHistory-dateRange {
-	padding: 12px;
+/* The periods and months to choose from, or two calendars. */
+.SimpleHistory-dateEditor {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.SimpleHistory-dateEditor__group {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.SimpleHistory-dateEditor__group + .SimpleHistory-dateEditor__group {
+	margin-top: 8px;
+}
+
+.SimpleHistory-dateEditor__group legend {
+	padding: 4px 0;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.SimpleHistory-dateEditor__switch {
+	padding: 8px 0;
+	border-top: 1px solid var(--sh-color-separator);
+}
+
+.SimpleHistory-dateEditor.is-range .SimpleHistory-dateEditor__switch {
+	padding-bottom: 0;
+}
+
+.SimpleHistory-dateEditor__switch .components-button {
+	min-height: 24px;
+}
+
+.SimpleHistory-filterEditor__content:has(.SimpleHistory-dateEditor.is-range) {
+	width: min(560px, calc(100vw - 48px));
 }
 
 .SimpleHistory-dateRange__calendars {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 16px 24px;
-	margin-bottom: 12px;
+	/* The padding keeps focus rings from being cut off. */
+	margin: 0 -4px;
+	padding: 2px 4px;
+	overflow-y: auto;
 }
 
 .SimpleHistory-dateRange__calendar {
@@ -4471,16 +4510,8 @@ a.sh-SettingsTabs-link:hover {
 	width: 256px;
 }
 
-@media (min-width: 783px) {
-	.SimpleHistory-dateRange {
-		width: 560px;
-	}
-}
-
-.SimpleHistory-dateRange .components-base-control__label {
-	font-size: 13px;
+.SimpleHistory-dateRange__calendars .components-base-control__label {
 	font-weight: 600;
-	text-transform: none;
 }
 
 .SimpleHistory-addFilter__used {
@@ -4489,15 +4520,9 @@ a.sh-SettingsTabs-link:hover {
 	font-size: 12px;
 }
 
-/* "Clear filters" goes with "Add filter" to the next line. */
-.SimpleHistory-activeFilters__actions {
-	display: inline-flex;
-	align-items: center;
-	gap: 12px;
-}
-
 .SimpleHistory-activeFilters__clear.components-button {
 	height: 28px;
+	margin-inline-start: 6px;
 }
 
 .SimpleHistory-activeFilters__chip {
@@ -4593,17 +4618,8 @@ button.SimpleHistory-activeFilters__edit {
 
 @media (max-width: 782px) {
 	/* Easier to hit with a finger. */
-	.SimpleHistory-activeFilters
-	.SimpleHistory-addFilter
-	.SimpleHistory-addFilter__toggle.components-button,
 	.SimpleHistory-activeFilters__clear.components-button {
 		height: 32px;
-	}
-
-	.SimpleHistory-activeFilters
-	.SimpleHistory-addFilter
-	.SimpleHistory-addFilter__toggle.components-button {
-		border-radius: 16px;
 	}
 
 	.SimpleHistory-addFilter__columns
@@ -4780,21 +4796,6 @@ button.SimpleHistory-activeFilters__edit {
 	border-top: 1px solid var(--sh-color-separator);
 }
 
-/* Always in view, as in the other windows. */
-.SimpleHistory-dateRange .SimpleHistory-filterEditor__footer {
-	position: sticky;
-	bottom: 0;
-	margin: 0 -12px -12px;
-	padding: 12px;
-	background: #fff;
-	color: #1e1e1e;
-}
-
-/* So that a focused day is not under the footer. */
-.SimpleHistory-dateRangePopover .components-popover__content {
-	scroll-padding-bottom: 61px;
-}
-
 /* The list runs all the way down to the line. */
 .SimpleHistory-filterEditor__options ~ .SimpleHistory-filterEditor__footer {
 	margin-top: 0;
@@ -4836,23 +4837,11 @@ button.SimpleHistory-activeFilters__edit {
 	min-width: 0;
 }
 
-/* Room for its placeholder. What follows goes to the next line instead. */
-.SimpleHistory-filters__defaultRow .SimpleHistory-filters__searchControl {
-	min-width: 200px;
-}
-
-/* Reserve the width the loaded options usually need, so the select does not
-   grow when the month options arrive from the API and replace the single
-   "Loading…" option. No max-width: locales with long month names may still
-   need more room, and clipping the label is worse than a rare resize. */
-.SimpleHistory-filters__dateSelect {
-	min-width: 180px;
-}
-
 /* Search InputControl. */
 .SimpleHistory-filters__searchControl {
-	flex: 1 1 140px;
-	min-width: 140px;
+	flex: 1 1 160px;
+	/* Room for its placeholder, and for "Add filter" beside it on a phone. */
+	min-width: 160px;
 	max-width: 600px;
 	line-height: 1;
 }
@@ -4908,13 +4897,13 @@ button.SimpleHistory-activeFilters__edit {
 		flex-wrap: wrap;
 	}
 
-	.SimpleHistory-filters__dateSelect {
-		min-width: 100%;
+	.SimpleHistory-filters__searchControl {
+		max-width: 100%;
 	}
 
-	.SimpleHistory-filters__searchControl {
-		min-width: 100%;
-		max-width: 100%;
+	/* The room is needed for the placeholder. */
+	.SimpleHistory-filters__searchShortcut {
+		display: none;
 	}
 }
 
