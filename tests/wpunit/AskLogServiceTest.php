@@ -58,7 +58,6 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 				'levels'           => [],
 				'initiators'       => [],
 				'roles'            => [],
-				'explanation'      => '',
 				'not_applied'      => [],
 			],
 			$overrides
@@ -154,7 +153,8 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( [ (string) $anna_id ], array_column( $result['filters']['users'], 'id' ) );
 		$this->assertSame( 'Anna Svensson (anna@example.org)', $result['filters']['users'][0]['value'] );
 		$this->assertCount( 1, $result['not_applied'] );
-		$this->assertStringContainsString( 'Nobody Atall', $result['not_applied'][0] );
+		$this->assertSame( 'No user found for "Nobody Atall".', $result['not_applied'][0] );
+		$this->assertTrue( $result['has_unmatched_users'] );
 	}
 
 	/**
@@ -174,6 +174,75 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 
 		$this->assertSame( [], $result['filters']['users'] );
 		$this->assertCount( 1, $result['not_applied'] );
+		$this->assertStringContainsString( 'Several users match "jonasson"', $result['not_applied'][0] );
+		$this->assertTrue( $result['has_unmatched_users'] );
+	}
+
+	/**
+	 * The same goes for people who share a full name.
+	 *
+	 * @covers ::find_users
+	 */
+	public function test_full_name_shared_by_too_many_users_is_not_used() {
+		self::factory()->user->create_many( Ask_Log_Service::MAX_MATCHED_USERS + 1, [ 'display_name' => 'Kim Berg' ] );
+
+		$result = $this->service->answer_to_filters(
+			$this->answer( [ 'user_names' => [ 'Kim Berg' ] ] ),
+			$this->service->get_filter_catalog()
+		);
+
+		$this->assertSame( [], $result['filters']['users'] );
+		$this->assertStringContainsString( 'Several users match "Kim Berg"', $result['not_applied'][0] );
+	}
+
+	/**
+	 * The log page keeps its filters when the answer has none.
+	 *
+	 * @covers ::answer_to_filters
+	 */
+	public function test_has_filters() {
+		$catalog = $this->service->get_filter_catalog();
+
+		foreach (
+			[
+				[ false, [] ],
+				[ false, [ 'not_applied' => [ 'compared with last month' ] ] ],
+				[ false, [ 'user_names' => [ 'Nobody Atall' ] ] ],
+				[ false, [ 'message_type_ids' => [ 99999 ] ] ],
+				[ true, [ 'date_preset' => 'allDates' ] ],
+				[ true, [ 'search_text' => 'Akismet' ] ],
+				[ true, [ 'exclude_current_user' => true ] ],
+				[ true, [ 'exclude_message_type_ids' => [ 0 ] ] ],
+			] as [ $expected, $overrides ]
+		) {
+			$result = $this->service->answer_to_filters( $this->answer( $overrides ), $catalog );
+
+			$this->assertSame( $expected, $result['has_filters'], wp_json_encode( $overrides ) );
+		}
+	}
+
+	/**
+	 * The provider's own error is kept apart from the text that says what to do.
+	 *
+	 * @covers ::rest_ask
+	 */
+	public function test_rest_ask_provider_error() {
+		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_true' );
+
+		$service = new class( Simple_History::get_instance() ) extends Ask_Log_Service {
+			protected function get_ai_response( $question, $system_instruction, $schema ) {
+				return new WP_Error( 'provider', 'Out of credits' );
+			}
+		};
+
+		$request = new WP_REST_Request( 'POST', '/simple-history/v1/ask-log' );
+		$request->set_param( 'question', 'Any errors?' );
+
+		$response = $service->rest_ask( $request );
+
+		$this->assertWPError( $response );
+		$this->assertStringNotContainsString( 'Out of credits', $response->get_error_message() );
+		$this->assertSame( 'Out of credits', $response->get_error_data()['provider_message'] );
 	}
 
 	/**
@@ -284,7 +353,7 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 				$this->answer(
 					[
 						'levels'      => [ 'error' ],
-						'explanation' => 'Errors.',
+						'explanation' => 'Errors by Anna.',
 					]
 				)
 			) . "\n```"
@@ -297,7 +366,8 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 
 		$this->assertInstanceOf( WP_REST_Response::class, $response );
 		$this->assertSame( [ 'error' ], $response->get_data()['filters']['levels'] );
-		$this->assertSame( 'Errors.', $response->get_data()['explanation'] );
+		$this->assertTrue( $response->get_data()['has_filters'] );
+		$this->assertStringNotContainsString( 'Errors by Anna', wp_json_encode( $response->get_data() ), 'The AI does not describe its own answer.' );
 	}
 
 	/**

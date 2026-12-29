@@ -1,11 +1,19 @@
 import { Button, Disabled, Icon } from '@wordpress/components';
-import { useEffect, useMemo, useState, Fragment } from '@wordpress/element';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	Fragment,
+} from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { settings, chevronDown } from '@wordpress/icons';
 import { DefaultFilters } from './DefaultFilters';
 import { ExpandedFilters } from './ExpandedFilters';
-import { HiddenMessageTypes } from './HiddenMessageTypes';
+import { ActiveFilters } from './ActiveFilters';
 import { AskLogPanel } from './AskLogPanel';
+import { getFilterChips, getFiltersKey } from '../active-filters';
 
 /**
  * Search component with a search input visible by default.
@@ -39,7 +47,6 @@ export function EventsSearchFilters( props ) {
 		setSelectedUserRoles,
 		selectedInitiator,
 		setSelectedInitiator,
-		enteredIPAddress,
 		selectedContextFilters,
 		setSelectedContextFilters,
 		enteredMetadataSearch,
@@ -51,8 +58,10 @@ export function EventsSearchFilters( props ) {
 		searchOptionsLoaded,
 		hideOwnEvents,
 		setHideOwnEvents,
-		excludeMessages,
-		setExcludeMessages,
+		activeFilters,
+		onUpdateFilters,
+		currentUserId,
+		matchingEventsCount,
 		handleClearFilters,
 		hasAnyActiveFilters,
 		onApplyAskLogFilters,
@@ -62,95 +71,54 @@ export function EventsSearchFilters( props ) {
 	// user may ask; the box itself finds out whether a provider can answer.
 	const isAskLogEnabled = Boolean( searchOptions?.ask_log?.enabled );
 
-	// Count active expanded filters — used for badge and auto-expand logic.
-	const activeExpandedFilterCount = useMemo( () => {
-		let count = 0;
-		if ( selectedLogLevels.length > 0 ) {
-			count++;
-		}
-		if ( selectedMessageTypes.length > 0 ) {
-			count++;
-		}
-		if ( selectedUsersWithId.length > 0 ) {
-			count++;
-		}
-		if ( selectedUserRoles.length > 0 ) {
-			count++;
-		}
-		if ( selectedInitiator.length > 0 ) {
-			count++;
-		}
-		if ( enteredIPAddress.trim().length > 0 ) {
-			count++;
-		}
-		if ( selectedContextFilters.trim().length > 0 ) {
-			count++;
-		}
-		if ( enteredMetadataSearch.trim().length > 0 ) {
-			count++;
-		}
-		if ( showAIOnly ) {
-			count++;
-		}
-		if ( hideOwnEvents ) {
-			count++;
-		}
-		return count;
-	}, [
-		selectedLogLevels,
-		selectedMessageTypes,
-		selectedUsersWithId,
-		selectedUserRoles,
-		selectedInitiator,
-		enteredIPAddress,
-		selectedContextFilters,
-		enteredMetadataSearch,
-		showAIOnly,
-		hideOwnEvents,
-	] );
+	const chips = useMemo(
+		() => getFilterChips( activeFilters, searchOptions, currentUserId ),
+		[ activeFilters, searchOptions, currentUserId ]
+	);
 
-	// Opening the panel on load when a filter is active is the right call
-	// here: this panel is the only place those filters are visible. It used
-	// to need a "unless this is the table view" guard, because the table
-	// view rendered the panel collapsed and would have arrived from a shared
-	// link showing a 500px panel that only repeated what its own chips
-	// already said. EventsGui no longer renders this component in the table
-	// view at all, so the guard is gone with it.
-	//
-	// `show-filters=1` always opens the panel: that is someone asking.
-	const [ isAutoExpanded, setIsAutoExpanded ] = useState( () => {
-		const urlParams = new URLSearchParams( window.location.search );
+	// The panel opens only when someone asks for it: with the button, with
+	// "Edit filters" or with `show-filters=1` in the URL. Filters that came
+	// from a link or an answer are shown by <ActiveFilters> instead.
+	const [ isExpanded, setIsExpanded ] = useState(
+		() =>
+			new URLSearchParams( window.location.search ).get(
+				'show-filters'
+			) === '1'
+	);
+	const panelRef = useRef( null );
+	const filtersButtonRef = useRef( null );
+	const [ editRequests, setEditRequests ] = useState( 0 );
 
-		if ( urlParams.get( 'show-filters' ) === '1' ) {
-			return true;
+	// "Edit filters" is further down the page than the panel's own button,
+	// so take focus along to the panel.
+	useEffect( () => {
+		if ( editRequests > 0 ) {
+			panelRef.current?.focus();
 		}
+	}, [ editRequests ] );
 
-		return activeExpandedFilterCount > 0;
-	} );
-	const [ isManuallyExpanded, setIsManuallyExpanded ] = useState( null );
-	const moreOptionsIsExpanded =
-		isManuallyExpanded !== null ? isManuallyExpanded : isAutoExpanded;
-
-	// Wrap parent's clear handler to also reset local UI state.
-	const handleClearFiltersWithUI = () => {
-		handleClearFilters();
-		setIsManuallyExpanded( null );
-		setIsAutoExpanded( false );
+	const handleEditFilters = () => {
+		setIsExpanded( true );
+		setEditRequests( editRequests + 1 );
 	};
 
-	// Auto-expand when filters are applied via URL parameters.
-	useEffect( () => {
-		if ( activeExpandedFilterCount > 0 && ! isAutoExpanded ) {
-			setIsAutoExpanded( true );
-		}
-	}, [ activeExpandedFilterCount, isAutoExpanded ] );
+	const focusFiltersButton = useCallback(
+		() => filtersButtonRef.current?.focus(),
+		[]
+	);
+
+	// Wrap parent's clear handler to also close the panel.
+	const handleClearFiltersWithUI = () => {
+		handleClearFilters();
+		setIsExpanded( false );
+	};
 
 	const filtersButtonLabel =
-		activeExpandedFilterCount > 0
+		chips.length > 0
 			? sprintf(
 					/* translators: %d: number of active filters */
 					__( 'Filters (%d)', 'simple-history' ),
-					activeExpandedFilterCount
+					chips.length
 			  )
 			: __( 'Filters', 'simple-history' );
 
@@ -176,19 +144,12 @@ export function EventsSearchFilters( props ) {
 						<Button
 							variant="secondary"
 							__next40pxDefaultSize
-							onClick={ () => {
-								const currentExpanded =
-									isManuallyExpanded !== null
-										? isManuallyExpanded
-										: isAutoExpanded;
-								setIsManuallyExpanded( ! currentExpanded );
-							} }
+							ref={ filtersButtonRef }
+							onClick={ () => setIsExpanded( ! isExpanded ) }
 							className={ `SimpleHistory-filters__filtersToggle${
-								activeExpandedFilterCount > 0
-									? ' has-active-filters'
-									: ''
+								chips.length > 0 ? ' has-active-filters' : ''
 							}` }
-							aria-expanded={ moreOptionsIsExpanded }
+							aria-expanded={ isExpanded }
 							aria-controls="SimpleHistory-expandedFilters"
 						>
 							<Icon icon={ settings } size={ 16 } />
@@ -214,16 +175,29 @@ export function EventsSearchFilters( props ) {
 					</DefaultFilters>
 				</div>
 				{ isAskLogEnabled && onApplyAskLogFilters && (
-					<AskLogPanel onApplyFilters={ onApplyAskLogFilters } />
+					<AskLogPanel
+						onApplyFilters={ onApplyAskLogFilters }
+						onEditFilters={ handleEditFilters }
+						activeFilters={ activeFilters }
+						filtersKey={ getFiltersKey( activeFilters ) }
+						chips={ chips }
+						dateOptionGroups={ dateOptionGroups }
+						matchingEventsCount={ matchingEventsCount }
+					/>
 				) }
-				<HiddenMessageTypes
-					excludeMessages={ excludeMessages }
-					setExcludeMessages={ setExcludeMessages }
+				<ActiveFilters
+					chips={ chips }
+					onUpdateFilters={ onUpdateFilters }
+					onEmptied={ focusFiltersButton }
 				/>
-				{ moreOptionsIsExpanded ? (
+				{ isExpanded ? (
 					<div
 						className="SimpleHistory-filters__expandedFilters"
 						id="SimpleHistory-expandedFilters"
+						ref={ panelRef }
+						role="group"
+						aria-label={ __( 'Filters', 'simple-history' ) }
+						tabIndex={ -1 }
 					>
 						<ExpandedFilters
 							selectedLogLevels={ selectedLogLevels }

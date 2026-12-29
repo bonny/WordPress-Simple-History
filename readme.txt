@@ -131,6 +131,8 @@ Useful for site owners, agencies with client sites, and teams who want regular u
 
 Simple History sends no log data to outside services, and Premium's log forwarding sends events only where you tell it to. The plugin itself contacts WordPress.org to check core files, ipinfo.io only when an administrator clicks an IP address, and GitHub only when an administrator opens the details of a plugin installed from GitHub. Paid add-ons check simple-history.com for updates. User pictures follow your WordPress avatar setting.
 
+If you turn on experimental features and ask the log a question, the question, today's date and the log's filter options, such as message types and roles, are sent to the AI provider you connected in WordPress. Like other requests from WordPress, it also includes your site's address. No events are sent.
+
 ### Accessibility
 
 I work to make Simple History's screens meet WCAG 2.2 AA. If something doesn't work with a keyboard or a screen reader, please tell me in the [support forum](https://wordpress.org/support/plugin/simple-history/).
@@ -288,11 +290,13 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 
 **Added**
 
--   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?", and the filters are set for you. You can also leave things out, such as "not me" or "except logins". It uses the AI provider connected under Settings → Connectors (WordPress 7.0 and later), and is shown only to administrators. Only your question and the names of the log's filters are sent to the provider, never any events. If no provider is connected, the link explains what the feature does and where to connect one, and you can hide it for good.
+-   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?" or "everything except logins", and the filters are set for you. For administrators on WordPress 7.0 and later with an AI provider connected under Settings → Connectors. Your question, today's date and the log's filter options are sent to the provider, but no events. Without a provider, the link explains what the feature does and where to connect one, and you can hide it for good.
+-   The filters in use are shown as a row above the events, and each one can be removed on its own. The row also shows filters that hide events, for example from a shared link.
 -   Experimental: when failed login throttling kicks in and the attack then stops, the log gets one event saying how many attempts were not recorded. The size of an attack stays on record after the throttling banner is gone. Not yet with Premium.
 
 **Changed**
 
+-   The filter panel stays closed until you open it. It used to open by itself when a filter was in use, which pushed the events down the page.
 -   Experimental features are marked with a small "Experimental" tag where they appear, and the list under Settings → General shows them all.
 -   Experimental: if you use Simple History as your start page, the site name in the toolbar on your site now takes you to the event log too, not only the login. The option on your profile is now called "Use Simple History as my start page". The Dashboard is still in the menu. Changed after feedback from users.
 -   The boxes in the event log sidebar share one look: the same title size, spacing and edges, at most one button each, and a plain "Dismiss" link at the bottom. Boxes that need your attention, like failed emails or a missing license key, have a yellow edge. The sidebar is marked up as a landmark with proper headings for screen readers. The "Review this plugin" and "Need help?" boxes are now one box. The event log, its sidebar and the History Insights page now use the same box edges: rounder corners, a light border and a faint shadow.

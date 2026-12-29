@@ -19,11 +19,13 @@ use WP_REST_Server;
  * description of the log's filters. The provider answers with filter values
  * only, and the log page applies them like any other filter.
  *
- * No log data is sent: not events, not the user list, not the site URL. What
- * leaves the site is the question as typed and the names of the available
- * filters (log levels, initiators, roles and message types, which say which
- * plugins are installed). A user named in the question is matched to a user on
- * this site after the answer comes back, never by sending users to the AI.
+ * No log data is sent: not events, not the user list. What leaves the site is
+ * the question as typed, today's date and the available filter options (log
+ * levels, initiators, roles and message types, which say which plugins are
+ * installed). WordPress adds the site's address and its own version, in the
+ * User-Agent header it puts on outgoing requests. A user named in the question
+ * is matched to a user on this site after the answer comes back, never by
+ * sending users to the AI.
  *
  * Everything the AI returns is checked against the same lists before it is
  * used, so a made-up message type or role is dropped and reported as not
@@ -215,7 +217,7 @@ class Ask_Log_Service extends Service {
 				[
 					'type'       => 'object',
 					'properties' => [
-						'explanation' => [ 'type' => 'string' ],
+						'search_text' => [ 'type' => 'string' ],
 					],
 				]
 			);
@@ -526,7 +528,7 @@ class Ask_Log_Service extends Service {
 		if ( ! self::site_supports_questions() ) {
 			return new WP_Error(
 				'simple_history_ask_log_unavailable',
-				__( 'No AI provider that can answer questions is connected. Connect one under Settings → Connectors.', 'simple-history' ),
+				__( 'The AI provider can’t answer questions right now. Check it under Settings → Connectors.', 'simple-history' ),
 				[ 'status' => 400 ]
 			);
 		}
@@ -540,12 +542,11 @@ class Ask_Log_Service extends Service {
 		if ( is_wp_error( $ai_response ) ) {
 			return new WP_Error(
 				'simple_history_ask_log_provider_error',
-				sprintf(
-					/* translators: %s: error message from the AI provider. */
-					__( 'The AI provider did not answer: %s', 'simple-history' ),
-					$ai_response->get_error_message()
-				),
-				[ 'status' => 502 ]
+				__( 'The AI provider returned an error, so your filters are unchanged. Try again, or check your account with the provider.', 'simple-history' ),
+				[
+					'status'           => 502,
+					'provider_message' => $ai_response->get_error_message(),
+				]
 			);
 		}
 
@@ -554,7 +555,7 @@ class Ask_Log_Service extends Service {
 		if ( ! is_array( $answer ) ) {
 			return new WP_Error(
 				'simple_history_ask_log_bad_answer',
-				__( 'The AI provider answered with something that is not a list of filters. Try asking again.', 'simple-history' ),
+				__( 'The AI provider’s answer could not be used, so your filters are unchanged. Try again.', 'simple-history' ),
 				[ 'status' => 502 ]
 			);
 		}
@@ -780,7 +781,6 @@ class Ask_Log_Service extends Service {
 			'- levels: log levels, only when the question is about severity, warnings or errors.',
 			'- initiators: who or what caused the event, only when the question says so (for example WP-CLI, WordPress itself, a visitor who is not logged in).',
 			'- roles: user roles, only when the question names a role.',
-			'- explanation: one short sentence, in the language of the question, saying how you read it. Plain text.',
 			'- not_applied: short phrases, in the language of the question, for parts of the question these filters cannot express (counting, comparing, "why", "unusual", countries, leaving out a named user, a role, a log level, an initiator or a word). Empty list when everything fits.',
 			'Leave a field empty rather than guess.',
 			'',
@@ -843,7 +843,6 @@ class Ask_Log_Service extends Service {
 				'levels'                   => $string_list( $catalog['levels'] ),
 				'initiators'               => $string_list( array_keys( $catalog['initiators'] ) ),
 				'roles'                    => $string_list( array_keys( $catalog['roles'] ) ),
-				'explanation'              => [ 'type' => 'string' ],
 				'not_applied'              => $string_list(),
 			],
 			'required'             => [
@@ -859,7 +858,6 @@ class Ask_Log_Service extends Service {
 				'levels',
 				'initiators',
 				'roles',
-				'explanation',
 				'not_applied',
 			],
 			'additionalProperties' => false,
@@ -874,7 +872,7 @@ class Ask_Log_Service extends Service {
 	 *
 	 * @param array $answer  Decoded model answer.
 	 * @param array $catalog Filter catalog from get_filter_catalog().
-	 * @return array{filters: array, explanation: string, not_applied: string[]}
+	 * @return array{filters: array, has_filters: bool, has_unmatched_users: bool, not_applied: string[]}
 	 */
 	public function answer_to_filters( $answer, $catalog ) {
 		$not_applied = [];
@@ -998,7 +996,8 @@ class Ask_Log_Service extends Service {
 		$filters['roles'] = array_values( array_unique( $filters['roles'] ) );
 
 		// Users: matched here, never sent to the AI.
-		$user_ids = [];
+		$user_ids            = [];
+		$has_unmatched_users = false;
 
 		if ( ! empty( $answer['current_user'] ) && get_current_user_id() ) {
 			$user_ids[] = get_current_user_id();
@@ -1012,10 +1011,14 @@ class Ask_Log_Service extends Service {
 			$name    = self::clean_text( $name, 60 );
 			$matches = $this->find_users( $name );
 
-			if ( empty( $matches ) ) {
-				$not_applied[] = sprintf(
-					/* translators: %s: a name from the question. */
-					__( 'No user matches "%s"', 'simple-history' ),
+			if ( empty( $matches ) || count( $matches ) > self::MAX_MATCHED_USERS ) {
+				$has_unmatched_users = true;
+				$not_applied[]       = sprintf(
+					empty( $matches )
+						/* translators: %s: a name from the question. */
+						? __( 'No user found for "%s".', 'simple-history' )
+						/* translators: %s: a name from the question. */
+						: __( 'Several users match "%s". Use a full name, username or email address.', 'simple-history' ),
 					$name
 				);
 
@@ -1045,12 +1048,12 @@ class Ask_Log_Service extends Service {
 			];
 		}
 
-		$explanation = is_string( $answer['explanation'] ?? null ) ? self::clean_text( $answer['explanation'], 300 ) : '';
-
 		return [
-			'filters'     => $filters,
-			'explanation' => $explanation,
-			'not_applied' => array_values( array_unique( $not_applied ) ),
+			'filters'             => $filters,
+			// Without any, the log page leaves its filters as they are.
+			'has_filters'         => array_filter( $filters ) !== [],
+			'has_unmatched_users' => $has_unmatched_users,
+			'not_applied'         => array_values( array_unique( $not_applied ) ),
 		];
 	}
 
@@ -1058,11 +1061,11 @@ class Ask_Log_Service extends Service {
 	 * Find users matching a name from the question.
 	 *
 	 * Exact login, email or display name first; then a partial match on the
-	 * same fields. More than MAX_MATCHED_USERS partial matches means the name
-	 * says too little, so none is used.
+	 * same fields. More than MAX_MATCHED_USERS matches means the name says too
+	 * little, so the caller uses none of them.
 	 *
 	 * @param string $name Name, username or email.
-	 * @return int[] User IDs.
+	 * @return int[] User IDs, at most one more than MAX_MATCHED_USERS.
 	 */
 	protected function find_users( $name ) {
 		$exact = get_users(
@@ -1070,7 +1073,7 @@ class Ask_Log_Service extends Service {
 				'search'         => $name,
 				'search_columns' => [ 'user_login', 'user_email', 'display_name', 'user_nicename' ],
 				'fields'         => 'ID',
-				'number'         => self::MAX_MATCHED_USERS,
+				'number'         => self::MAX_MATCHED_USERS + 1,
 			]
 		);
 
@@ -1086,10 +1089,6 @@ class Ask_Log_Service extends Service {
 				'number'         => self::MAX_MATCHED_USERS + 1,
 			]
 		);
-
-		if ( count( $partial ) > self::MAX_MATCHED_USERS ) {
-			return [];
-		}
 
 		return array_map( 'intval', $partial );
 	}

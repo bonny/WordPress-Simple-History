@@ -4180,6 +4180,22 @@ a.sh-SettingsTabs-link:hover {
 	color: #b32d2e;
 }
 
+.SimpleHistory-askLog__error p,
+.SimpleHistory-askLog__result p {
+	margin: 0;
+}
+
+.SimpleHistory-askLog__result > * + * {
+	margin-top: 6px;
+}
+
+.SimpleHistory-askLog__resultActions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
 .SimpleHistory-askLog__result {
 	margin-top: 8px;
 	padding: 8px 12px;
@@ -4187,13 +4203,8 @@ a.sh-SettingsTabs-link:hover {
 	background-color: #fff;
 }
 
-.SimpleHistory-askLog__explanation {
-	margin: 0;
+.SimpleHistory-askLog__result .SimpleHistory-askLog__explanation {
 	font-weight: 600;
-}
-
-.SimpleHistory-askLog__notApplied p {
-	margin: 8px 0 2px;
 }
 
 .SimpleHistory-askLog__notApplied ul {
@@ -4217,11 +4228,10 @@ a.sh-SettingsTabs-link:hover {
 	height: 65px;
 }
 
-/* Chips for event types hidden from the current list. */
-.SimpleHistory-hiddenTypes {
+/* The filters in use, as removable chips. */
+.SimpleHistory-activeFilters {
 	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
+	flex-direction: column;
 	gap: 6px;
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--sh-color-separator);
@@ -4229,10 +4239,19 @@ a.sh-SettingsTabs-link:hover {
 	font-size: 13px;
 }
 
-.SimpleHistory-hiddenTypes__chip {
+.SimpleHistory-activeFilters__group {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.SimpleHistory-activeFilters__chip {
 	display: inline-flex;
 	align-items: center;
 	gap: 2px;
+	max-width: 100%;
+	box-sizing: border-box;
 	padding: 2px 2px 2px 8px;
 	border: 1px solid #c3c4c7;
 	border-radius: 2px;
@@ -4240,7 +4259,7 @@ a.sh-SettingsTabs-link:hover {
 	line-height: 1.6;
 }
 
-.SimpleHistory-hiddenTypes__chipText {
+.SimpleHistory-activeFilters__chipText {
 	max-width: 32em;
 	overflow: hidden;
 	text-overflow: ellipsis;

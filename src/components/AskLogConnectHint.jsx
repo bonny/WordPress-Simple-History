@@ -66,7 +66,7 @@ export function AskLogConnectHint( {
 					tabIndex={ -1 }
 				>
 					{ __(
-						'Hidden. If an AI provider is connected later, you can ask questions here.',
+						'Hidden. The question box appears here when an AI provider can answer.',
 						'simple-history'
 					) }
 				</p>
@@ -100,17 +100,17 @@ export function AskLogConnectHint( {
 					<p className="SimpleHistory-askLog__hintText">
 						{ hasConnectedProvider
 							? __(
-									'An AI provider is connected, but it can’t answer questions right now. Check its API key under Settings → Connectors, or reload this page in a few minutes.',
+									'An AI provider is connected, but it can’t answer questions right now. Reload this page in a minute. If that doesn’t help, check its API key under Settings → Connectors.',
 									'simple-history'
 							  )
 							: __(
-									'To use it, connect an AI provider that can answer questions. You use your own account with the provider, which may charge for it.',
+									'To use it, connect an AI provider, such as Anthropic, Google or OpenAI. You need your own account there, and the provider may charge for each question.',
 									'simple-history'
 							  ) }
 					</p>
 					<p className="SimpleHistory-askLog__note">
 						{ __(
-							'When you ask, the provider gets your question as you typed it, today’s date and the names of the log’s filters, such as event types and user roles. No events and no list of users are sent.',
+							'When you ask, the provider gets your question as you typed it, today’s date and the log’s filter options, such as message types and roles. Like other requests from WordPress, it also includes your site’s address. No events and no list of users are sent.',
 							'simple-history'
 						) }
 					</p>
@@ -134,7 +134,7 @@ export function AskLogConnectHint( {
 						{ hasError && (
 							<p className="SimpleHistory-askLog__error">
 								{ __(
-									'Could not save that. Try again.',
+									'Could not hide this. Try again.',
 									'simple-history'
 								) }
 							</p>

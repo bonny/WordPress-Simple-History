@@ -88,7 +88,7 @@ class Experimental_Features_Dropin extends Dropin {
 				<?php esc_html_e( 'View current experimental features', 'simple-history' ); ?>
 			</summary>
 			<ul class="description" style="margin-top: 0.5em; list-style: disc; padding-left: 1.5em;">
-				<li><?php esc_html_e( 'Ask in your own words: type a question on the event log page and the filters are set for you, using the AI provider connected under Settings → Connectors (WordPress 7.0 and later)', 'simple-history' ); ?></li>
+				<li><?php esc_html_e( 'Ask in your own words: type a question on the event log page and the filters are set for you. The question goes to the AI provider connected under Settings → Connectors, but no events are sent. For administrators, WordPress 7.0 and later.', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'Failed email logging, a box in the event log sidebar when emails fail to send, and a warning when unusually many emails are sent in an hour', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'Failed application password logins are logged', 'simple-history' ); ?></li>
 				<li><?php esc_html_e( 'One event in the log when failed login attempts stopped being recorded during an attack, with how many were not recorded (not yet with Premium)', 'simple-history' ); ?></li>

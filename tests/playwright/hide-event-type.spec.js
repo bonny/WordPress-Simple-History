@@ -125,9 +125,9 @@ test.describe( 'Hide event type from the current view', () => {
 
 		// The list reloads without that type.
 		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
-		const chips = page.locator( '.SimpleHistory-hiddenTypes' );
+		const chips = page.locator( '.SimpleHistory-activeFilters' );
 		await expect( chips ).toBeVisible();
-		await expect( chips ).toContainText( 'Hiding 1 event type' );
+		await expect( chips ).toContainText( 'Hiding:' );
 		await expect(
 			page.locator( '.SimpleHistoryLogitem__text', {
 				hasText: firstEventText,
@@ -135,7 +135,7 @@ test.describe( 'Hide event type from the current view', () => {
 		).toHaveCount( 0 );
 
 		// Removing the chip brings the type back.
-		await chips.getByRole( 'button', { name: /Show .* again/ } ).click();
+		await chips.getByRole( 'button', { name: /^Stop hiding / } ).click();
 		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
 		await expect( chips ).toHaveCount( 0 );
 		await expect(
