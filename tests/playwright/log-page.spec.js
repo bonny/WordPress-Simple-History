@@ -91,6 +91,24 @@ test.describe( 'Simple History log page', () => {
 		await expect( chips ).toHaveText( [ 'Log level: Info' ] );
 	} );
 
+	test( 'the log is searched while typing', async ( { page } ) => {
+		const field = page.getByRole( 'searchbox', { name: 'Search events' } );
+
+		await field.fill( 'zzz-no-such-event' );
+		await expect(
+			page
+				.getByRole( 'status' )
+				.filter( { hasText: 'No matching events' } )
+		).toBeVisible();
+
+		// Enter loads the events again.
+		const request = page.waitForRequest( ( req ) =>
+			decodeURIComponent( req.url() ).includes( 'zzz-no-such-event' )
+		);
+		await field.press( 'Enter' );
+		await request;
+	} );
+
 	test( 'a text that can not be used can be edited again', async ( {
 		page,
 	} ) => {

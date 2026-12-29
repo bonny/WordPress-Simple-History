@@ -299,6 +299,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Changed**
 
 -   "Add filter" replaces the "Filters" button and its panel. Saved and shared links to a filtered log still work.
+-   The "Search events" button is gone. The log updates by itself when you type or change a filter.
 -   "Custom range…" opens the calendars in a small window instead of pushing the events down, and the date menu shows the chosen dates. On phones the two calendars no longer overlap.
 -   Experimental features are marked with a small "Experimental" tag where they appear, and the list under Settings → General shows them all.
 -   Experimental: if you use Simple History as your start page, the site name in the toolbar on your site now takes you to the event log too, not only the login. The option on your profile is now called "Use Simple History as my start page". The Dashboard is still in the menu. Changed after feedback from users.

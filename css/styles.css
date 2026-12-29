@@ -4716,6 +4716,11 @@ button.SimpleHistory-activeFilters__edit {
 	min-width: 0;
 }
 
+/* Room for its placeholder. What follows goes to the next line instead. */
+.SimpleHistory-filters__defaultRow .SimpleHistory-filters__searchControl {
+	min-width: 200px;
+}
+
 /* Reserve the width the loaded options usually need, so the select does not
    grow when the month options arrive from the API and replace the single
    "Loading…" option. No max-width: locales with long month names may still

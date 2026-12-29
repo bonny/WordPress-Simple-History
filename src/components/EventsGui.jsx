@@ -1246,7 +1246,7 @@ function EventsGUI() {
 	 * Function to set reload time to current time,
 	 * which will trigger a reload of the events.
 	 * This is used as a callback function for child components,
-	 * for example for the search button in the search component.
+	 * for example when Enter is pressed in the search field.
 	 */
 	const handleReload = () => {
 		setPage( 1 );

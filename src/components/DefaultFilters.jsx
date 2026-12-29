@@ -1,5 +1,5 @@
+import { speak } from '@wordpress/a11y';
 import {
-	Button,
 	SelectControl,
 	__experimentalInputControl as InputControl,
 	__experimentalInputControlPrefixWrapper as InputControlPrefixWrapper,
@@ -9,6 +9,7 @@ import { __ } from '@wordpress/i18n';
 import { Icon, search } from '@wordpress/icons';
 import { makeRoomBelow } from '../functions';
 import { DateRangePopover } from './DateRangePopover';
+import { getCountText } from './FilterEditor';
 
 // Choice in the date menu that opens the window with the dates.
 const CHANGE_RANGE = 'changeCustomRange';
@@ -107,12 +108,35 @@ export function DefaultFilters( props ) {
 		setSelectedCustomDateTo,
 	] );
 
+	// The log is searched while typing, so tell screen readers when it is done.
+	const isChangedRef = useRef( false );
+
+	useEffect( () => {
+		if (
+			! isChangedRef.current ||
+			( matchingEventsCount === null && ! hasLoadingError )
+		) {
+			return;
+		}
+
+		isChangedRef.current = false;
+		speak( getCountText( matchingEventsCount, hasLoadingError ) );
+	}, [ matchingEventsCount, hasLoadingError ] );
+
+	// Many press Enter to search. It also loads the events again.
+	const handleSearchKeyDown = ( event ) => {
+		if ( event.key === 'Enter' && ! event.nativeEvent.isComposing ) {
+			onReload();
+		}
+	};
+
 	const dateSelectRef = useRef( null );
 	const [ isRangeOpen, setIsRangeOpen ] = useState( false );
 	const isCustomRange = selectedDateOption === 'customRange';
 
 	const handleDateChange = ( value ) => {
 		if ( value !== CHANGE_RANGE && value !== 'customRange' ) {
+			isChangedRef.current = true;
 			setSelectedDateOption( value );
 			setIsRangeOpen( false );
 			return;
@@ -151,7 +175,11 @@ export function DefaultFilters( props ) {
 					ref={ searchInputRef }
 					type="search"
 					value={ searchText }
-					onChange={ ( value ) => setSearchText( value || '' ) }
+					onChange={ ( value ) => {
+						isChangedRef.current = true;
+						setSearchText( value || '' );
+					} }
+					onKeyDown={ handleSearchKeyDown }
 					placeholder={ __( 'Search events', 'simple-history' ) }
 					aria-label={ __( 'Search events', 'simple-history' ) }
 					prefix={
@@ -208,14 +236,6 @@ export function DefaultFilters( props ) {
 						);
 					} ) }
 				</SelectControl>
-
-				<Button
-					variant="secondary"
-					onClick={ onReload }
-					__next40pxDefaultSize
-				>
-					{ __( 'Search events', 'simple-history' ) }
-				</Button>
 
 				{ children }
 			</div>
