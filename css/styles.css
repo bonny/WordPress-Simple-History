@@ -4159,11 +4159,7 @@ a.sh-SettingsTabs-link:hover {
 	outline-offset: 2px;
 }
 
-.postbox.sh-SidebarCard--attention {
-	border-left: 4px solid #dba617;
-}
-
-/* #996800 on white is 4.9:1. */
+/* The icon colour is what sets these cards apart. #996800 on white is 4.9:1. */
 .sh-SidebarCard--attention .sh-SidebarCard-icon {
 	color: #996800;
 }
