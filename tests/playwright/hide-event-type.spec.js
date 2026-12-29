@@ -102,6 +102,41 @@ test.describe( 'Hide event type from the current view', () => {
 		).toHaveCount( 0 );
 	} );
 
+	test( 'a chip can be changed where it is', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		await setExperimentalFeatures( requestUtils, true );
+
+		await page.goto( `${ SIMPLE_HISTORY_PAGE }&levels=info,debug` );
+		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
+
+		const chips = page.locator( '.SimpleHistory-activeFilters' );
+		await chips.getByRole( 'button', { name: /^Log levels: / } ).click();
+
+		const editor = page.getByRole( 'dialog', { name: 'Log levels' } );
+		await editor.getByLabel( 'Debug' ).uncheck();
+		await expect( chips ).toHaveText( 'Log levels: Info' );
+
+		// The editor stays open when nothing is chosen, to choose anew.
+		await editor.getByLabel( 'Info' ).uncheck();
+		await expect( chips ).toHaveText( 'Log levels: nothing chosen' );
+		await editor.getByLabel( 'Warning' ).check();
+		await editor.getByLabel( 'is not', { exact: true } ).check();
+		await expect( chips ).toHaveText( 'Log level is not: Warning' );
+		await expect( page ).toHaveURL( /exclude-levels=warning/ );
+
+		// Focus goes back to the chip.
+		await page.keyboard.press( 'Escape' );
+		await expect( editor ).toHaveCount( 0 );
+		await expect(
+			chips.getByRole( 'button', {
+				name: 'Log level is not: Warning',
+				exact: true,
+			} )
+		).toBeFocused();
+	} );
+
 	test( 'hiding a type removes its events and shows a removable chip', async ( {
 		page,
 		requestUtils,

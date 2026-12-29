@@ -1,4 +1,3 @@
-import apiFetch from '@wordpress/api-fetch';
 import {
 	CheckboxControl,
 	Flex,
@@ -9,11 +8,15 @@ import {
 	TextareaControl,
 	__experimentalInputControl as InputControl,
 } from '@wordpress/components';
-import { useEffect, useState } from '@wordpress/element';
+import { useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { help } from '@wordpress/icons';
-import { addQueryArgs } from '@wordpress/url';
 import { LOGLEVELS_OPTIONS, SUBITEM_PREFIX } from '../constants';
+import {
+	getInitiatorOptions,
+	getMessageTypeOptions,
+	searchUsers,
+} from '../filter-options';
 import { getTrackingUrl } from '../functions';
 
 /**
@@ -45,10 +48,9 @@ export function ExpandedFilters( props ) {
 		setHideOwnEvents,
 	} = props;
 
-	// Array with objects that contains message types suggestions, used in the message types select control.
-	// Keys are "slug" for search and "value".
-	const [ messageTypesSuggestions, setMessageTypesSuggestions ] = useState(
-		[]
+	const messageTypesSuggestions = useMemo(
+		() => getMessageTypeOptions( searchOptions ),
+		[ searchOptions ]
 	);
 
 	// User suggestions is the list of users that are loaded from the API
@@ -56,23 +58,10 @@ export function ExpandedFilters( props ) {
 	// userSuggestions is an array of objects with properties "id" (user id) and "value" (name email).
 	const [ userSuggestions, setUserSuggestions ] = useState( [] );
 
-	// Generate initiator suggestions for the FormTokenField.
-	const [ initiatorSuggestions, setInitiatorSuggestions ] = useState( [] );
-
-	// Update initiator suggestions when searchOptions changes
-	useEffect( () => {
-		if ( searchOptions?.initiators ) {
-			const suggestions = searchOptions.initiators
-				.filter( Boolean )
-				.map( ( initiator ) => ( {
-					value: initiator.label,
-					initiator_key: initiator.value,
-					search_options: [ initiator.label ],
-				} ) );
-
-			setInitiatorSuggestions( suggestions );
-		}
-	}, [ searchOptions ] );
+	const initiatorSuggestions = useMemo(
+		() => getInitiatorOptions( searchOptions ),
+		[ searchOptions ]
+	);
 
 	const handleInitiatorsChange = ( nextValues ) => {
 		nextValues.map( ( value, index ) => {
@@ -180,80 +169,17 @@ export function ExpandedFilters( props ) {
 		return logLevel.label;
 	} );
 
-	// Update message types suggestions when searchOptions changes
-	useEffect( () => {
-		if ( ! searchOptions?.loggers ) {
-			return;
-		}
-
-		const nextMessageTypesSuggestions = [];
-		searchOptions.loggers.forEach( ( logger ) => {
-			const searchData = logger.search_data || {};
-
-			if ( ! searchData.search ) {
-				return;
-			}
-
-			// "WordPress och tilläggsuppdateringar"
-			nextMessageTypesSuggestions.push( {
-				value: searchData.search.label,
-				search_options: searchData.search.options,
-				// key: logger.slug,
-			} );
-
-			// "Alla hittade uppdateringar"
-			if ( searchData?.search_all?.label ) {
-				nextMessageTypesSuggestions.push( {
-					value: SUBITEM_PREFIX + searchData.search_all.label,
-					// key: `${logger.slug}:all`,
-					search_options: searchData.search_all.options,
-				} );
-			}
-
-			// Each single message.
-			if ( searchData?.search_options ) {
-				searchData.search_options.forEach( ( option ) => {
-					nextMessageTypesSuggestions.push( {
-						value: SUBITEM_PREFIX + option.label,
-						// key: `${logger.slug}:${option.key}`,
-						search_options: option.options,
-					} );
-				} );
-			}
-		} );
-
-		setMessageTypesSuggestions( nextMessageTypesSuggestions );
-	}, [ searchOptions ] );
-
-	const searchUsers = async ( searchText ) => {
+	const handleUserSearch = async ( searchText ) => {
 		if ( searchText.length < 2 ) {
 			return;
 		}
 
-		apiFetch( {
-			path: addQueryArgs( '/simple-history/v1/search-user', {
-				q: searchText,
-			} ),
-		} )
-			.then( ( searchUsersResponse ) => {
-				const userSuggestionsLocal = [];
-
-				searchUsersResponse.forEach( ( user ) => {
-					userSuggestionsLocal.push( {
-						id: user.id,
-						value: user.display_name + ' (' + user.user_email + ')',
-					} );
-				} );
-
-				setUserSuggestions( userSuggestionsLocal );
-			} )
-			.catch( ( error ) => {
-				// eslint-disable-next-line no-console
-				console.error(
-					'Simple History: Failed to search users',
-					error
-				);
-			} );
+		try {
+			setUserSuggestions( await searchUsers( searchText ) );
+		} catch ( error ) {
+			// eslint-disable-next-line no-console
+			console.error( 'Simple History: Failed to search users', error );
+		}
 	};
 
 	/**
@@ -352,7 +278,7 @@ export function ExpandedFilters( props ) {
 							label={ __( 'Users', 'simple-history' ) }
 							placeholder={ __( 'All users', 'simple-history' ) }
 							onChange={ handleUserChange }
-							onInputChange={ searchUsers }
+							onInputChange={ handleUserSearch }
 							suggestions={ userSuggestions.map(
 								( suggestion ) => {
 									return suggestion.value;

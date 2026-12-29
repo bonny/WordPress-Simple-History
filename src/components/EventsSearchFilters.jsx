@@ -190,6 +190,8 @@ export function EventsSearchFilters( props ) {
 				) }
 				<ActiveFilters
 					chips={ chips }
+					filters={ activeFilters }
+					searchOptions={ searchOptions }
 					onUpdateFilters={ onUpdateFilters }
 					onEmptied={ focusFiltersButton }
 					matchingEventsCount={ matchingEventsCount }

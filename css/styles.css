@@ -4177,10 +4177,9 @@ a.sh-SettingsTabs-link:hover {
 	color: #50575e;
 }
 
-/* One style for the small text actions in the box and in the chips row. */
+/* One style for the small text actions in the box. */
 .SimpleHistory-askLog__examples .components-button.is-link,
-.SimpleHistory-askLog__resultActions .components-button.is-link,
-.SimpleHistory-activeFilters .components-button.is-link {
+.SimpleHistory-askLog__resultActions .components-button.is-link {
 	min-height: 24px;
 	font-size: 13px;
 	font-weight: 400;
@@ -4272,11 +4271,10 @@ a.sh-SettingsTabs-link:hover {
 .SimpleHistory-activeFilters__chip {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
 	max-width: 100%;
 	box-sizing: border-box;
 	min-height: 26px;
-	padding: 0 2px 0 10px;
+	padding-right: 2px;
 	/* Only seen in high contrast mode, where the fill is gone. */
 	border: 1px solid transparent;
 	/* Half the height of one line, so a chip with several lines still
@@ -4296,18 +4294,28 @@ a.sh-SettingsTabs-link:hover {
 	border-radius: 999px;
 }
 
-.SimpleHistory-activeFilters__chipText {
+.SimpleHistory-activeFilters__edit {
 	min-width: 0;
 	max-width: 70em;
+	padding: 0 4px 0 10px;
+	border: 0;
+	border-radius: 13px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
 	overflow-wrap: anywhere;
 }
 
-/* The fill is darker than the page, so the link needs a darker blue. */
-.SimpleHistory-activeFilters__chipText .components-button.is-link {
-	min-width: 24px;
-	margin-left: 2px;
-	color: #0a4b78;
-	font-size: inherit;
+button.SimpleHistory-activeFilters__edit {
+	min-height: 24px;
+	cursor: pointer;
+}
+
+.SimpleHistory-activeFilters__chip.is-edited,
+.SimpleHistory-activeFilters__edit:focus-visible {
+	outline: 2px solid var(--wp-admin-theme-color, #3858e9);
+	outline-offset: 1px;
 }
 
 .SimpleHistory-activeFilters__chipLabel,
@@ -4332,6 +4340,62 @@ a.sh-SettingsTabs-link:hover {
 		width: 32px;
 		height: 30px;
 	}
+}
+
+/* Opens under a chip, to change its filter. */
+.SimpleHistory-filterEditor__content {
+	box-sizing: border-box;
+	width: 280px;
+	padding: 12px;
+	font-size: 13px;
+}
+
+.SimpleHistory-filterEditor__content .components-base-control__label {
+	font-size: 13px;
+	font-weight: 400;
+	text-transform: none;
+}
+
+.SimpleHistory-filterEditor__choice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+	overflow-wrap: anywhere;
+}
+
+.SimpleHistory-filterEditor__choice input {
+	flex: none;
+	margin: 0;
+}
+
+.SimpleHistory-filterEditor__choice.is-group {
+	font-weight: 600;
+}
+
+.SimpleHistory-filterEditor__isOrIsNot {
+	display: flex;
+	gap: 16px;
+	margin: 0 0 8px;
+	padding: 0 0 8px;
+	border: 0;
+	border-bottom: 1px solid var(--sh-color-separator);
+}
+
+/* The padding keeps focus rings from being cut off. */
+.SimpleHistory-filterEditor__options {
+	max-height: 250px;
+	margin: 0 -4px;
+	padding: 2px 4px;
+	overflow-y: auto;
+}
+
+.SimpleHistory-filterEditor__content .components-base-control + .SimpleHistory-filterEditor__options {
+	margin-top: 8px;
+}
+
+.SimpleHistory-filterEditor__content form > .components-button {
+	margin-top: 8px;
 }
 
 /* Wraps when "Clear filters" and a filter count don't fit, rather than
