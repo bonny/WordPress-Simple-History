@@ -2,7 +2,7 @@ import { dateI18n } from '@wordpress/date';
 import { __, _x, sprintf } from '@wordpress/i18n';
 import { DEFAULT_DATE_OPTION_GROUPS, LOGLEVELS_OPTIONS } from './constants';
 import { getFilterKind, getFilterOrder, getUserLabel } from './filter-options';
-import { parseContextFilters } from './functions';
+import { parseContextFilters, toUtcYmd } from './functions';
 
 /**
  * Helpers for the filters in use on the event log page.
@@ -13,20 +13,6 @@ import { parseContextFilters } from './functions';
  * excludeLevels, excludeLoggers, excludeRoles, excludeInitiator,
  * excludeSearch and excludeContext.
  */
-
-/**
- * The calendar day of a custom date, as Y-m-d.
- *
- * A picked date is a Date at UTC midnight, the default is a string.
- *
- * @param {Date|string} value Custom from or to date.
- * @return {string} Day.
- */
-export function toDay( value ) {
-	return value instanceof Date
-		? value.toISOString().slice( 0, 10 )
-		: String( value || '' ).slice( 0, 10 );
-}
 
 /**
  * Whether a filter limits what the log shows.
@@ -46,7 +32,10 @@ export function isFilterSet( filterId, value ) {
 		case 'aiOnly':
 			return value;
 		default:
-			return value.length > 0;
+			// Blank text does not filter.
+			return (
+				( typeof value === 'string' ? value.trim() : value ).length > 0
+			);
 	}
 }
 
@@ -68,8 +57,8 @@ export function getFiltersKey( filters ) {
 
 	return JSON.stringify( [
 		isFilterSet( 'date', filters.date ) ? filters.date : '',
-		isCustomRange ? toDay( filters.from ) : '',
-		isCustomRange ? toDay( filters.to ) : '',
+		isCustomRange ? toUtcYmd( filters.from ) : '',
+		isCustomRange ? toUtcYmd( filters.to ) : '',
 		filters.q,
 		filters.levels,
 		types( filters.messages ),
@@ -190,16 +179,7 @@ export function getFilterChips(
 			: userFullLabel( user ).replace( /^(.*\S)\s+\(\S+@\S+\)$/, '$1' );
 
 	if ( isFilterSet( 'date', filters.date ) ) {
-		const dateText = getDateText( filters, dateOptionGroups );
-
-		chips.push( {
-			id: 'date',
-			isExcluded: false,
-			label: getFilterLabel( 'date' ),
-			values: [ dateText ],
-			fullValues: [ dateText ],
-			without: { date: '' },
-		} );
+		add( 'date', [ getDateText( filters, dateOptionGroups ) ], String );
 	}
 
 	add( 'users', filters.users, userLabel, userFullLabel );
@@ -325,8 +305,8 @@ export function getDateText( filters, dateOptionGroups ) {
 	}
 
 	// Read and shown in UTC, so the day stays the same in every time zone.
-	const from = toDay( filters.from );
-	const to = toDay( filters.to );
+	const from = toUtcYmd( filters.from );
+	const to = toUtcYmd( filters.to );
 	const thisYear = String( new Date().getFullYear() );
 	const isThisYear = [ from, to ].every( ( day ) =>
 		day.startsWith( thisYear )

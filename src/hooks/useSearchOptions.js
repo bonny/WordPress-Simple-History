@@ -3,10 +3,7 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 import { getMonthLabel } from '../active-filters';
-import {
-	DATE_OPTION_GROUPS_LOADING,
-	DEFAULT_DATE_OPTION_GROUPS,
-} from '../constants';
+import { DEFAULT_DATE_OPTION_GROUPS } from '../constants';
 
 /**
  * Fetch /search-options once and spread the answer across the page's state.
@@ -67,9 +64,7 @@ export function useSearchOptions( {
 	setCurrentUserId,
 	setUserCanManageOptions,
 } ) {
-	const [ dateOptionGroups, setDateOptionGroups ] = useState(
-		DATE_OPTION_GROUPS_LOADING
-	);
+	const [ dateOptionGroups, setDateOptionGroups ] = useState( [] );
 	const [ searchOptions, setSearchOptions ] = useState( null );
 
 	// The search options effect only needs to know whether a date option was

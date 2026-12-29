@@ -430,17 +430,20 @@ class Ask_Log_Service extends Service {
 			try {
 				$result = ( new Log_Query() )->query(
 					[
-						'posts_per_page' => 1,
-						'messages'       => [ implode( ',', $messages ) ],
-						'date_from'      => $date_from,
-						'date_to'        => $date_to,
+						'posts_per_page'   => 1,
+						// One matching event is enough to know, so don't group or count them.
+						'ungrouped'        => true,
+						'skip_count_query' => true,
+						'messages'         => [ implode( ',', $messages ) ],
+						'date_from'        => $date_from,
+						'date_to'          => $date_to,
 					]
 				);
 			} catch ( \Throwable $e ) {
 				continue;
 			}
 
-			if ( ! is_array( $result ) || empty( $result['total_row_count'] ) ) {
+			if ( ! is_array( $result ) || empty( $result['log_rows_count'] ) ) {
 				continue;
 			}
 

@@ -29,25 +29,10 @@ export const DEFAULT_DATE_OPTION_GROUPS = [
 				label: __( 'Last 60 days', 'simple-history' ),
 				value: 'lastdays:60',
 			},
-			{
-				label: __( 'Custom range…', 'simple-history' ),
-				value: 'customRange',
-			},
 		],
 	},
 ];
 
-export const DATE_OPTION_GROUPS_LOADING = [
-	{
-		label: '',
-		options: [
-			{
-				label: __( 'Loading…', 'simple-history' ),
-				value: '',
-			},
-		],
-	},
-];
 export const LOGLEVELS_OPTIONS = [
 	{
 		label: _x( 'Debug', 'Log level in gui', 'simple-history' ),

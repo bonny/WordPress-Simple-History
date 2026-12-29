@@ -9,7 +9,6 @@ export function FetchEventsNoResultsMessage( props ) {
 	const {
 		eventsIsLoading,
 		events,
-		hasActiveFilters,
 		onClearFilters,
 		hasErrors = false,
 		isAllDates = false,
@@ -89,7 +88,7 @@ export function FetchEventsNoResultsMessage( props ) {
 						  ) }
 				</Text>
 
-				{ hasActiveFilters && onClearFilters && (
+				{ onClearFilters && (
 					<Button
 						variant="secondary"
 						onClick={ onClearFilters }

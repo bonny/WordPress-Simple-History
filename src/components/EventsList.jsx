@@ -224,7 +224,6 @@ export function EventsList( props ) {
 				eventsIsLoading={ eventsIsLoading }
 				hasErrors={ eventsLoadingHasErrors }
 				events={ events }
-				hasActiveFilters={ Boolean( onClearFilters ) }
 				onClearFilters={ onClearFilters }
 				isOnlySearch={ ! hasFiltersToClear }
 				isAllDates={ isAllDates }

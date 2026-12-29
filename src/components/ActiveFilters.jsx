@@ -12,7 +12,7 @@ import {
 	sortFilterChips,
 } from '../active-filters';
 import { getFilterKind } from '../filter-options';
-import { makeRoomBelow } from '../functions';
+import { makeRoomBelow, numberFormatI18n } from '../functions';
 import { AddFilterMenu } from './AddFilterMenu';
 import { FilterEditor } from './FilterEditor';
 
@@ -229,7 +229,7 @@ function getChangeText( change, count ) {
 
 	const [ none, some ] = texts[ change ];
 
-	return count === 0 ? none : sprintf( some, count.toLocaleString() );
+	return count === 0 ? none : sprintf( some, numberFormatI18n( count ) );
 }
 
 /**

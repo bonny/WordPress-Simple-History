@@ -3,8 +3,8 @@ import { useInstanceId } from '@wordpress/compose';
 import { getSettings as getDateSettings } from '@wordpress/date';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { getMonthLabel, toDay } from '../active-filters';
-import { getPeriodAsRange } from '../functions';
+import { getMonthLabel } from '../active-filters';
+import { getPeriodAsRange, toUtcYmd } from '../functions';
 import { Choice, Footer } from './FilterEditor';
 
 // Future dates are invalid.
@@ -33,13 +33,13 @@ function Calendars( { filters, onChange } ) {
 	const handleFromChange = ( date ) =>
 		onChange( {
 			from: date,
-			...( toDay( date ) > toDay( to ) ? { to: date } : {} ),
+			...( toUtcYmd( date ) > toUtcYmd( to ) ? { to: date } : {} ),
 		} );
 
 	const handleToChange = ( date ) =>
 		onChange( {
 			to: date,
-			...( toDay( date ) < toDay( from ) ? { from: date } : {} ),
+			...( toUtcYmd( date ) < toUtcYmd( from ) ? { from: date } : {} ),
 		} );
 
 	const renderCalendar = ( label, date, onDateChange ) => (
@@ -52,7 +52,7 @@ function Calendars( { filters, onChange } ) {
 			<DatePicker
 				startOfWeek={ getDateSettings().l10n.startOfWeek }
 				onChange={ ( value ) => onDateChange( toUtcDate( value ) ) }
-				currentDate={ `${ toDay( date ) }T00:00:00` }
+				currentDate={ `${ toUtcYmd( date ) }T00:00:00` }
 				isInvalidDate={ isInvalidDate }
 			/>
 		</div>
@@ -145,10 +145,7 @@ export function DateEditor( {
 	const groups = dateOptionGroups
 		.map( ( { label, options } ) => ( {
 			label,
-			options: options.filter(
-				( { value } ) =>
-					! [ '', 'allDates', 'customRange' ].includes( value )
-			),
+			options: options.filter( ( { value } ) => value !== 'allDates' ),
 		} ) )
 		.filter( ( { options } ) => options.length > 0 );
 

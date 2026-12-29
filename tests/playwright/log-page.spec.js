@@ -355,6 +355,166 @@ test.describe( 'Simple History log page', () => {
 		).toContainText( 'Search cleared.' );
 	} );
 
+	test( 'clearing only a search on a very large log keeps all dates', async ( {
+		page,
+	} ) => {
+		await page.route( /search-options/, async ( route ) => {
+			const response = await route.fetch();
+			const json = await response.json();
+
+			json.dates.daysToShow = 7;
+			await route.fulfill( { response, json } );
+		} );
+		await page.goto(
+			`${ SIMPLE_HISTORY_PAGE }&date=allDates&q=zzz-no-such-event`
+		);
+		await page.getByRole( 'button', { name: 'Clear search' } ).click();
+		await expect(
+			page.locator( '.SimpleHistory-activeFilters__notice' )
+		).toContainText( 'Search cleared.' );
+		await expect( page ).toHaveURL( /date=allDates/ );
+		await expect(
+			page.locator( '.SimpleHistory-activeFilters__chip' )
+		).toHaveCount( 0 );
+	} );
+
+	test( 'a changed filter goes back to the first page', async ( {
+		page,
+	} ) => {
+		// The number of pages is not important, only which one is asked for.
+		await page.route( /simple-history\/v1\/events\?/, async ( route ) => {
+			const response = await route.fetch();
+
+			await route.fulfill( {
+				response,
+				headers: { ...response.headers(), 'x-wp-totalpages': '5' },
+			} );
+		} );
+		await page.reload();
+		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
+
+		const isFor = ( name, value ) => ( request ) =>
+			/simple-history\/v1\/events\?/.test( request.url() ) &&
+			new URL( request.url() ).searchParams.get( name ) === value;
+
+		const secondPage = page.waitForRequest( isFor( 'page', '2' ) );
+		await page.getByRole( 'button', { name: 'Next page' } ).first().click();
+		await secondPage;
+		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
+
+		const filtered = page.waitForRequest(
+			isFor( 'exclude_search', 'zzz-no-such-event' )
+		);
+		await page.getByRole( 'button', { name: 'Add filter' } ).click();
+		await page
+			.getByRole( 'menuitem', { name: 'Text does not contain' } )
+			.click();
+		await page.keyboard.type( 'zzz-no-such-event' );
+		await page.keyboard.press( 'Enter' );
+
+		expect(
+			new URL( ( await filtered ).url() ).searchParams.get( 'page' )
+		).toBe( '1' );
+	} );
+
+	test( 'a range that ends before it starts shows its first day', async ( {
+		page,
+	} ) => {
+		const request = page.waitForRequest( /simple-history\/v1\/events\?/ );
+
+		await page.goto(
+			`${ SIMPLE_HISTORY_PAGE }&date=customRange&from=2025-12-10&to=2025-12-01`
+		);
+		await expect(
+			page.locator( '.SimpleHistory-activeFilters__chip' )
+		).toHaveText( 'Date: Dec 10, 2025' );
+
+		const params = new URL( ( await request ).url() ).searchParams;
+
+		expect( params.get( 'date_from' ) ).toContain( '2025-12-10T00:00:00' );
+		expect( params.get( 'date_to' ) ).toContain( '2025-12-10T23:59:59' );
+	} );
+
+	test( 'a question keeps what the user has hidden again by hand', async ( {
+		page,
+	} ) => {
+		const noFilters = {
+			q: '',
+			date: '',
+			from: '',
+			to: '',
+			levels: [],
+			messages: [],
+			users: [],
+			initiator: [],
+			roles: [],
+			exclude_current_user: false,
+			exclude_users: [],
+			exclude_messages: [],
+			exclude_levels: [],
+			exclude_initiator: [],
+			exclude_roles: [],
+			exclude_q: '',
+		};
+
+		await page.route( /search-options/, async ( route ) => {
+			const response = await route.fetch();
+			const json = await response.json();
+
+			json.ask_log = { enabled: true };
+			await route.fulfill( { response, json } );
+		} );
+		await page.route( /simple-history\/v1\/ask-log/, ( route ) => {
+			const { question } = route.request().postDataJSON() ?? {};
+
+			return route.fulfill( {
+				json: question
+					? {
+							has_filters: true,
+							user_messages: [],
+							not_applied: [],
+							filters: {
+								...noFilters,
+								q: question.includes( 'not me' ) ? '' : 'a',
+								exclude_current_user:
+									question.includes( 'not me' ),
+							},
+					  }
+					: { available: true, examples: [] },
+			} );
+		} );
+		await page.reload();
+
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+		const ask = async ( question ) => {
+			await page
+				.getByRole( 'textbox', { name: /question/i } )
+				.fill( question );
+			await page
+				.getByRole( 'button', { name: 'Ask', exact: true } )
+				.click();
+		};
+
+		await page
+			.getByRole( 'button', { name: 'Ask in your own words' } )
+			.click();
+		await ask( 'what happened, not me' );
+		await expect( chips ).toHaveText( 'User is not: me' );
+
+		await page.getByRole( 'button', { name: 'Clear filters' } ).click();
+		await expect( chips ).toHaveCount( 0 );
+		await page.getByRole( 'button', { name: 'Add filter' } ).click();
+		await page
+			.getByRole( 'menuitemcheckbox', { name: 'Hide my own events' } )
+			.click();
+		await expect( chips ).toHaveText( 'User is not: me' );
+
+		await page.keyboard.press( 'Escape' );
+		await ask( 'which plugins?' );
+		await expect( page ).toHaveURL( /q=a/ );
+		await expect( chips ).toHaveText( 'User is not: me' );
+	} );
+
 	test( 'the end of the log suggests Premium only when all dates are shown', async ( {
 		page,
 	} ) => {

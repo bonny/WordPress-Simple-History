@@ -176,6 +176,19 @@ export function toLocalIsoWithOffset( date ) {
 }
 
 /**
+ * Today's date in the browser's time zone, as Y-m-d.
+ *
+ * The log shows dates in the visitor's time zone, so this is the "today"
+ * they mean when they ask about it.
+ *
+ * @return {string} Date.
+ */
+export function getBrowserToday() {
+	// The time is local, so its first ten characters are the local day.
+	return toLocalIsoWithOffset( new Date() ).slice( 0, 10 );
+}
+
+/**
  * The date filter as API parameters, in the visitor's time zone.
  *
  * The log shows dates in the browser's time zone, so "Today", "Last 7
@@ -295,8 +308,7 @@ export function getPeriodAsRange( selectedDateOption ) {
 		return {};
 	}
 
-	// The times are local, so their first ten characters are the local day.
-	const today = toLocalIsoWithOffset( new Date() ).slice( 0, 10 );
+	const today = getBrowserToday();
 	const lastDay = end?.slice( 0, 10 ) ?? today;
 
 	return {
@@ -592,6 +604,8 @@ export function generateAPIQueryParams( props ) {
 		( enteredIPAddress && enteredIPAddress.trim().length > 0 ) ||
 		( selectedContextFilters &&
 			selectedContextFilters.trim().length > 0 ) ||
+		( enteredMetadataSearch && enteredMetadataSearch.trim().length > 0 ) ||
+		showAIOnly ||
 		( excludeSearch && excludeSearch.trim().length > 0 ) ||
 		( excludeLogLevels && excludeLogLevels.length > 0 ) ||
 		( excludeLoggers && excludeLoggers.length > 0 ) ||

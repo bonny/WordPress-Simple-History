@@ -314,6 +314,8 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 -   Months in the date filter having the name of the month before when your computer was set to a time zone east of the site's.
 -   Custom date ranges giving an empty log, or not changing, when the end date was before the start date.
 -   The end of the event log suggesting Premium for older events also when a date filter was hiding them.
+-   Some filters, such as user, showing no events when you changed them on a later page of the log.
+-   Sticky events showing in the event log also when they did not match the event metadata or AI agent filter.
 -   When a search fails, the events from before are no longer shown as if they were the answer, and you can try again without reloading the page.
 -   Buttons and links in the event log covering each other or being cut off on phones, and the sidebar making the page too wide on tablets.
 -   The table view in Premium using up PHP's memory and staying empty on sites with very long pages, such as those made with a page builder.

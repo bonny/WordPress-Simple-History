@@ -71,7 +71,7 @@ export function EventsSearchFilters( props ) {
 							className="SimpleHistory-filters__addFilter"
 							ref={ setAddFilterSlot }
 						/>
-						{ isAskLogEnabled && onApplyAskLogFilters && (
+						{ isAskLogEnabled && (
 							<AskLogPanel
 								onApplyFilters={ onApplyAskLogFilters }
 								activeFilters={ activeFilters }

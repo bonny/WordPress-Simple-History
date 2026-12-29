@@ -99,9 +99,14 @@ export function DefaultFilters( props ) {
 		speak( getCountText( matchingEventsCount, hasLoadingError ) );
 	}, [ matchingEventsCount, hasLoadingError ] );
 
-	// Many press Enter to search. It also loads the events again.
+	// Many press Enter to search. It also loads the events again, but only
+	// once when the key is held down.
 	const handleSearchKeyDown = ( event ) => {
-		if ( event.key === 'Enter' && ! event.nativeEvent.isComposing ) {
+		if (
+			event.key === 'Enter' &&
+			! event.repeat &&
+			! event.nativeEvent.isComposing
+		) {
 			onReload();
 		}
 	};

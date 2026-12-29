@@ -28,10 +28,12 @@ import {
 	SEARCH_FILTER_DEFAULT_START_DATE,
 } from '../constants';
 import { getFiltersKey, isFilterSet } from '../active-filters';
+import { getFilterKind } from '../filter-options';
 import {
 	generateAPIQueryParams,
 	isQueryForAllDates,
 	parseApiFetchError,
+	toUtcYmd,
 } from '../functions';
 import { EventsControlBar } from './EventsControlBar';
 import { EventsList } from './EventsList';
@@ -245,12 +247,19 @@ function EventsGUI() {
 	);
 
 	// Custom to date. Default to today.
-	const [ selectedCustomDateTo, setSelectedCustomDateTo ] = useQueryState(
+	const [ customDateToInUrl, setSelectedCustomDateTo ] = useQueryState(
 		'to',
 		parseAsIsoDate
 			.withDefault( SEARCH_FILTER_DEFAULT_END_DATE )
 			.withOptions( useQueryStateOptions )
 	);
+
+	// A link can have a range that ends before it starts. Show its first day
+	// then, not an empty log.
+	const selectedCustomDateTo =
+		toUtcYmd( customDateToInUrl ) < toUtcYmd( selectedCustomDateFrom )
+			? selectedCustomDateFrom
+			: customDateToInUrl;
 
 	// Search text, ie. the text in the search input field.
 	const [ enteredSearchText, setEnteredSearchText ] = useQueryState(
@@ -526,53 +535,6 @@ function EventsGUI() {
 		[ currentUserId, currentUserName ]
 	);
 
-	// Check if any filter or search text is in use.
-	const hasAnyActiveFilters = useMemo( () => {
-		const hasFilters =
-			isFilterSet( 'date', selectedDateOption ) ||
-			selectedLogLevels.length > 0 ||
-			selectedMessageTypes.length > 0 ||
-			selectedUsersWithId.length > 0 ||
-			selectedUserRoles.length > 0 ||
-			selectedInitiator.length > 0 ||
-			enteredIPAddress.trim().length > 0 ||
-			selectedContextFilters.trim().length > 0 ||
-			enteredMetadataSearch.trim().length > 0 ||
-			showAIOnly ||
-			excludeUsers.length > 0 ||
-			excludeMessages.length > 0 ||
-			excludeUserRoles.length > 0 ||
-			excludeSearch.trim().length > 0 ||
-			excludeLogLevels.length > 0 ||
-			excludeLoggers.length > 0 ||
-			excludeInitiator.length > 0 ||
-			excludeContextFilters.trim().length > 0;
-
-		const hasSearchText = enteredSearchText.trim().length > 0;
-
-		return hasFilters || hasSearchText;
-	}, [
-		selectedDateOption,
-		selectedLogLevels,
-		selectedMessageTypes,
-		selectedUsersWithId,
-		selectedUserRoles,
-		selectedInitiator,
-		enteredIPAddress,
-		selectedContextFilters,
-		enteredMetadataSearch,
-		showAIOnly,
-		excludeUsers,
-		excludeMessages,
-		excludeUserRoles,
-		excludeSearch,
-		excludeLogLevels,
-		excludeLoggers,
-		excludeInitiator,
-		excludeContextFilters,
-		enteredSearchText,
-	] );
-
 	// Every filter in one object, for the row of active filters and for
 	// "Ask in your own words". The helpers in active-filters.js read it.
 	const activeFilters = useMemo(
@@ -624,7 +586,13 @@ function EventsGUI() {
 		]
 	);
 
-	const startsWithDateFilter = searchOptions?.dates.daysToShow > 0;
+	// Days in the date filter that a very large log starts with to stay fast.
+	const daysToShow = searchOptions?.dates.daysToShow;
+	const startsWithDateFilter = daysToShow > 0;
+
+	// What the last "Ask in your own words" answer hides, as keys by filter
+	// name. See applyAskLogFilters.
+	const askLogExclusionsRef = useRef( {} );
 
 	// Change some of the filters in activeFilters, by the same names.
 	const updateFilters = useCallback(
@@ -660,6 +628,26 @@ function EventsGUI() {
 					name === 'date' && ! value && startsWithDateFilter;
 
 				setters[ name ]( isDateRemoved ? 'allDates' : value );
+
+				// What is no longer hidden is not the answer's any more. If it
+				// is hidden again, that is the user's own choice.
+				const answerKeys = askLogExclusionsRef.current[ name ];
+
+				if ( Array.isArray( answerKeys ) ) {
+					const keys = value.map( getFilterKind( name ).getKey );
+
+					askLogExclusionsRef.current = {
+						...askLogExclusionsRef.current,
+						[ name ]: answerKeys.filter( ( key ) =>
+							keys.includes( key )
+						),
+					};
+				} else if ( answerKeys && answerKeys !== value ) {
+					askLogExclusionsRef.current = {
+						...askLogExclusionsRef.current,
+						[ name ]: '',
+					};
+				}
 			} );
 		},
 		[
@@ -698,11 +686,10 @@ function EventsGUI() {
 	const [ clearedFilters, setClearedFilters ] = useState( null );
 
 	// What the log is filtered by when it is opened: nothing, or the date filter
-	// that a very large log starts with to stay fast.
-	const daysToShow = searchOptions?.dates.daysToShow;
+	// that a very large log starts with.
 	const startFilters = useMemo(
 		() => ( {
-			date: daysToShow > 0 ? `lastdays:${ daysToShow }` : '',
+			date: startsWithDateFilter ? `lastdays:${ daysToShow }` : '',
 			from: SEARCH_FILTER_DEFAULT_START_DATE,
 			to: SEARCH_FILTER_DEFAULT_END_DATE,
 			q: '',
@@ -724,23 +711,27 @@ function EventsGUI() {
 			excludeSearch: '',
 			excludeContext: '',
 		} ),
-		[ daysToShow ]
+		[ daysToShow, startsWithDateFilter ]
 	);
 
 	// The date filter the log starts with is nothing to clear, and neither is
 	// having removed it.
-	const hasSearchToClear = activeFilters.q.trim() !== '';
+	const hasSearchToClear = isFilterSet( 'q', activeFilters.q );
+	const hasAnyActiveFilters = hasFilterRow || hasSearchToClear;
 	const hasFiltersToClear =
 		hasFilterRow &&
 		getFiltersKey( { ...activeFilters, q: '' } ) !==
 			getFiltersKey( startFilters );
 
 	// Go back to how the log is when it is opened, also without the search text.
+	// When there is only a search text, the dates stay as they are.
 	const handleClearFilters = useCallback( () => {
-		updateFilters( startFilters );
+		const changes = hasFiltersToClear ? startFilters : { q: '' };
+
+		updateFilters( changes );
 		setClearedFilters( {
 			before: activeFilters,
-			filtersKey: getFiltersKey( startFilters ),
+			filtersKey: getFiltersKey( { ...activeFilters, ...changes } ),
 			hasClearedSearch: hasSearchToClear,
 			hasClearedFilters: hasFiltersToClear,
 		} );
@@ -761,8 +752,6 @@ function EventsGUI() {
 	// Returns what the box needs to describe the answer: a function that puts
 	// the previous filters back, the key of the filters it set (see
 	// getFiltersKey), and what was hidden before but is shown now.
-	const askLogExclusionsRef = useRef( {} );
-
 	const applyAskLogFilters = useCallback(
 		( filters ) => {
 			const previousExclusions = askLogExclusionsRef.current;
@@ -785,7 +774,8 @@ function EventsGUI() {
 			// asks about is shown even if it was hidden, for example "What
 			// did I change today?" with "Hide my own events" on. The box
 			// says so.
-			const mergeExclusion = ( key, added, asked, getKey ) => {
+			const mergeExclusion = ( key, added, asked ) => {
+				const { getKey } = getFilterKind( key );
 				const previousKeys = previousExclusions[ key ] || [];
 				const askedKeys = asked.map( getKey );
 				const own = activeFilters[ key ].filter(
@@ -814,8 +804,7 @@ function EventsGUI() {
 			mergeExclusion(
 				'excludeUsers',
 				usersToHide,
-				filters.users,
-				( user ) => String( user.id )
+				filters.users
 			).forEach( ( user ) => {
 				if ( isCurrentUser( user ) ) {
 					shownOwnEvents = true;
@@ -827,8 +816,7 @@ function EventsGUI() {
 			mergeExclusion(
 				'excludeMessages',
 				filters.exclude_messages,
-				filters.messages,
-				( messageType ) => messageType.search_options.join( ',' )
+				filters.messages
 			).forEach( ( messageType ) =>
 				shownAgain.push( messageType.value )
 			);
@@ -836,8 +824,7 @@ function EventsGUI() {
 			mergeExclusion(
 				'excludeLevels',
 				filters.exclude_levels,
-				filters.levels,
-				( level ) => levelOption( level )?.value ?? level
+				filters.levels
 			).forEach( ( level ) =>
 				shownAgain.push( levelOption( level )?.label ?? level )
 			);
@@ -845,8 +832,7 @@ function EventsGUI() {
 			mergeExclusion(
 				'excludeRoles',
 				filters.exclude_roles,
-				filters.roles,
-				String
+				filters.roles
 			).forEach( ( role ) =>
 				shownAgain.push(
 					searchOptions?.user_roles?.find(
@@ -858,8 +844,7 @@ function EventsGUI() {
 			mergeExclusion(
 				'excludeInitiator',
 				filters.exclude_initiator,
-				filters.initiator,
-				( initiator ) => initiator.initiator_key || initiator.value
+				filters.initiator
 			).forEach( ( initiator ) => shownAgain.push( initiator.value ) );
 
 			// Only one text can be hidden at a time, so a new one replaces
@@ -1048,22 +1033,7 @@ function EventsGUI() {
 	// Reset page to 1 when filters are modified.
 	useEffect( () => {
 		setPage( 1 );
-	}, [
-		selectedDateOption,
-		enteredSearchText,
-		selectedLogLevels,
-		selectedMessageTypes,
-		selectedUserRoles,
-		selectedInitiator,
-		enteredIPAddress,
-		selectedContextFilters,
-		enteredMetadataSearch,
-		showAIOnly,
-		selectedCustomDateFrom,
-		selectedCustomDateTo,
-		excludeUsers,
-		excludeUserRoles,
-	] );
+	}, [ activeFilters ] );
 
 	/**
 	 * Load events from the REST API.

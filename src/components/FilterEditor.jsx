@@ -21,7 +21,7 @@ import {
 	getUserLabel,
 	searchUsers,
 } from '../filter-options';
-import { getTrackingUrl } from '../functions';
+import { getTrackingUrl, numberFormatI18n } from '../functions';
 import { DateEditor } from './DateEditor';
 
 // Longer lists get a search field.
@@ -215,7 +215,7 @@ export function getCountText( count, hasLoadingError ) {
 					count,
 					'simple-history'
 				),
-				count.toLocaleString()
+				numberFormatI18n( count )
 		  );
 }
 

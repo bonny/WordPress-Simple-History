@@ -7,25 +7,10 @@ import {
 	getFiltersSummary,
 	isFilterSet,
 } from '../active-filters';
+import { getBrowserToday } from '../functions';
 import { AskLogConnectHint } from './AskLogConnectHint';
 import { ExperimentalTag } from './ExperimentalTag';
-
-/**
- * Today's date in the browser's time zone, as Y-m-d.
- *
- * The log shows dates in the visitor's time zone, so this is the "today"
- * they mean when they ask about it.
- *
- * @return {string} Date.
- */
-function getBrowserToday() {
-	const now = new Date();
-	const pad = ( number ) => String( number ).padStart( 2, '0' );
-
-	return `${ now.getFullYear() }-${ pad( now.getMonth() + 1 ) }-${ pad(
-		now.getDate()
-	) }`;
-}
+import { getCountText } from './FilterEditor';
 
 /**
  * The parts of a question that no filter covers, as text for screen readers.
@@ -331,19 +316,7 @@ export function AskLogPanel( {
 	let countText = '';
 
 	if ( isAppliedNow && matchingEventsCount !== null ) {
-		countText =
-			matchingEventsCount > 0
-				? sprintf(
-						/* translators: %s: number of events. */
-						_n(
-							'%s matching event.',
-							'%s matching events.',
-							matchingEventsCount,
-							'simple-history'
-						),
-						matchingEventsCount.toLocaleString()
-				  )
-				: __( 'No matching events.', 'simple-history' );
+		countText = `${ getCountText( matchingEventsCount ) }.`;
 
 		if (
 			matchingEventsCount === 0 &&
