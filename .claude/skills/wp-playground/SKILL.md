@@ -62,6 +62,8 @@ scripts/parallel-dev.sh status
 scripts/parallel-dev.sh down <slug> [--remove]
 ```
 
+A Playground started by hand listens on all network interfaces, so other devices on the network can open it. `parallel-dev.sh` keeps its sites on 127.0.0.1. For a manual start, put `NODE_OPTIONS="--require $PWD/scripts/playground-local-only.cjs"` in front of the command.
+
 Manual approach: each instance needs a unique port. Find the next available one:
 
 ```bash

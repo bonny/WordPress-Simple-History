@@ -17,6 +17,9 @@
 #   scripts/parallel-dev.sh down <slug> [--remove]
 #   scripts/parallel-dev.sh logs <slug> [lines]
 #
+# Sites listen on 127.0.0.1 only, so other devices on the network can't open
+# them. From another computer, use an SSH tunnel to the port.
+#
 # State files (gitignored) live inside each worktree:
 #   .playground.json            port/pid/mounts for the running instance
 #   .playground.log             Playground server output
@@ -49,6 +52,7 @@ APP_PASSWORD_USER="admin"
 APP_PASSWORD="paralleldevpassword"
 PROVISION_PHP_FILE="$SCRIPT_DIR/playground-provision-app-password.php"
 MULTISITE_HOST_PHP_FILE="$SCRIPT_DIR/playground-multisite-host.php"
+LOCAL_ONLY_FILE="$SCRIPT_DIR/playground-local-only.cjs"
 
 usage() {
 	cat <<'EOF'
@@ -70,6 +74,9 @@ Usage:
   scripts/parallel-dev.sh helper start|stop|status
       Localhost daemon (port 9399) behind the admin bar "open in
       Fork/VS Code/iTerm" shortcuts. Started automatically by `up`.
+
+Sites listen on 127.0.0.1 only, so other devices on the network can't open
+them. From another computer, use an SSH tunnel to the port.
 
 State files (gitignored) live inside each worktree:
   .playground.json            port/pid/mounts for the running instance
@@ -110,6 +117,17 @@ find_free_port() {
 	done
 
 	echo "$port"
+}
+
+# Addresses something listens on for a port, one per line: 127.0.0.1:9400 for
+# a local-only site, *:9400 for one that is open to the network.
+listen_addresses() {
+	lsof -nP -iTCP:"$1" -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p' || true
+}
+
+# Whether a port can be reached from other devices.
+port_is_open_to_network() {
+	[ -n "$(listen_addresses "$1" | sed '/^127\.0\.0\.1:/d')" ]
 }
 
 # Read a field from a worktree's .playground.json (empty string if missing).
@@ -400,6 +418,11 @@ cmd_up() {
 	if pid_alive "$existing_pid" && [ -n "$existing_port" ] \
 		&& lsof -ti tcp:"$existing_port" -sTCP:LISTEN >/dev/null 2>&1; then
 		echo "Already running: $(state_get "$dir" url) ($slug)"
+
+		if port_is_open_to_network "$existing_port"; then
+			echo "Warning: this site can be reached from other devices on the network. Run down and then up to make it local only."
+		fi
+
 		return 0
 	fi
 
@@ -578,37 +601,26 @@ cmd_up() {
 
 	mounts+=("--mount=$MU_PLUGINS_DIR:/wordpress/wp-content/mu-plugins")
 
-	# Playground's internal blueprint requests (activatePlugin, login) use
-	# its own absoluteUrl, which defaults to 127.0.0.1:<port>. After the
-	# host patch pins HTTP_HOST to our named host, those internal requests
-	# no longer match the site WordPress thinks it is serving and the
-	# blueprint dies at activatePlugin. --site-url makes Playground use
-	# the host we pinned. Empirically required; A/B verified.
-	# Branched rather than built into an optional array element: this
-	# script's bash (3.2 on macOS) treats "${arr[@]}" on an empty array as
-	# an unbound variable under `set -u`.
-	if [ "$multisite" = 1 ]; then
-		(
-			cd "$dir"
-			nohup npx @wp-playground/cli@latest server \
-				--port="$port" \
-				"${mounts[@]}" \
-				--site-url="$site_url" \
-				--blueprint="$blueprint" \
-				> .playground.log 2>&1 &
-			echo $! > .playground.pid
-		)
-	else
-		(
-			cd "$dir"
-			nohup npx @wp-playground/cli@latest server \
-				--port="$port" \
-				"${mounts[@]}" \
-				--blueprint="$blueprint" \
-				> .playground.log 2>&1 &
-			echo $! > .playground.pid
-		)
-	fi
+	# --site-url does two things:
+	# - Playground answers 403 "unexpected Host header" for any hostname it
+	#   was not told about, which includes our .test names.
+	# - Its internal blueprint requests (activatePlugin, login) use this URL
+	#   instead of 127.0.0.1:<port>. On multisite the host is pinned to our
+	#   named host, so without it the blueprint dies at activatePlugin.
+	#
+	# NODE_OPTIONS loads the file that keeps the site off the network. The path
+	# is quoted because Node splits the value on spaces.
+	(
+		cd "$dir"
+		export NODE_OPTIONS="${NODE_OPTIONS:-} --require \"$LOCAL_ONLY_FILE\""
+		nohup npx @wp-playground/cli@latest server \
+			--port="$port" \
+			"${mounts[@]}" \
+			--site-url="$site_url" \
+			--blueprint="$blueprint" \
+			> .playground.log 2>&1 &
+		echo $! > .playground.pid
+	)
 
 	local pid
 	pid="$(cat "$dir/.playground.pid")"
@@ -635,6 +647,12 @@ cmd_up() {
 	local waited=0 http_code="" ready=0
 
 	while [ $waited -lt 180 ]; do
+		# Checked before anything else, so an open site is stopped right away.
+		if port_is_open_to_network "$port"; then
+			cmd_down "$slug"
+			err "stopped the site because it could be reached from other devices on the network. $LOCAL_ONLY_FILE should keep it on 127.0.0.1, but no longer works with this version of Playground."
+		fi
+
 		http_code="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$port" 2>/dev/null || true)"
 
 		case "$http_code" in
@@ -650,6 +668,12 @@ cmd_up() {
 	done
 
 	[ "$ready" = 1 ] || err "Playground did not respond within ${waited}s — see $dir/.playground.log (instance is recorded; stop it with: scripts/parallel-dev.sh down $slug)"
+
+	# No address at all means lsof could not tell, so don't claim it is local.
+	if [ -z "$(listen_addresses "$port")" ] || port_is_open_to_network "$port"; then
+		cmd_down "$slug"
+		err "stopped the site because it could not be confirmed that it listens on 127.0.0.1 only."
+	fi
 
 	echo ""
 	echo "Ready: $site_url"
