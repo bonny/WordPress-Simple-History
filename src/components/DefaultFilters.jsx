@@ -1,17 +1,17 @@
 import {
-	BaseControl,
 	Button,
-	DatePicker,
-	Flex,
-	FlexItem,
 	SelectControl,
 	__experimentalInputControl as InputControl,
 	__experimentalInputControlPrefixWrapper as InputControlPrefixWrapper,
 } from '@wordpress/components';
-import { getSettings as getDateSettings } from '@wordpress/date';
-import { Fragment, useEffect, useRef } from '@wordpress/element';
+import { Fragment, useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { Icon, search } from '@wordpress/icons';
+import { makeRoomBelow } from '../functions';
+import { DateRangePopover } from './DateRangePopover';
+
+// Choice in the date menu that opens the window with the dates.
+const CHANGE_RANGE = 'changeCustomRange';
 
 export function DefaultFilters( props ) {
 	const {
@@ -25,6 +25,9 @@ export function DefaultFilters( props ) {
 		selectedCustomDateTo,
 		setSelectedCustomDateTo,
 		onReload,
+		dateText,
+		matchingEventsCount,
+		hasLoadingError,
 		children,
 	} = props;
 
@@ -89,15 +92,6 @@ export function DefaultFilters( props ) {
 		};
 	}, [] );
 
-	// Future dates are invalid.
-	const isInvalidDate = ( date ) => {
-		if ( date > new Date() ) {
-			return true;
-		}
-
-		return false;
-	};
-
 	/**
 	 * When dates are changed, make sure that to date is not before from date.
 	 */
@@ -113,64 +107,42 @@ export function DefaultFilters( props ) {
 		setSelectedCustomDateTo,
 	] );
 
-	function CustomDateRange() {
-		const firstDayOfWeek = getDateSettings().l10n.startOfWeek;
+	const dateSelectRef = useRef( null );
+	const [ isRangeOpen, setIsRangeOpen ] = useState( false );
+	const isCustomRange = selectedDateOption === 'customRange';
 
-		return (
-			<Flex justify="start" gap="15">
-				<FlexItem style={ { width: '95px' } }>
-					{ /* Empty for space */ }
-				</FlexItem>
+	const handleDateChange = ( value ) => {
+		if ( value !== CHANGE_RANGE && value !== 'customRange' ) {
+			setSelectedDateOption( value );
+			setIsRangeOpen( false );
+			return;
+		}
 
-				<FlexItem>
-					{ /* eslint-disable-next-line @wordpress/no-base-control-with-label-without-id */ }
-					<BaseControl label={ __( 'From date', 'simple-history' ) }>
-						<DatePicker
-							id="simple-history-datepicker-from"
-							startOfWeek={ firstDayOfWeek }
-							onChange={ ( nextDate ) => {
-								// Create date at UTC midnight for the selected date
-								const date = new Date( nextDate );
-								const utcDate = new Date(
-									Date.UTC(
-										date.getFullYear(),
-										date.getMonth(),
-										date.getDate()
-									)
-								);
-								setSelectedCustomDateFrom( utcDate );
-							} }
-							currentDate={ selectedCustomDateFrom }
-							isInvalidDate={ isInvalidDate }
-						/>
-					</BaseControl>
-				</FlexItem>
+		setSelectedDateOption( 'customRange' );
+		makeRoomBelow( dateSelectRef.current );
+		setIsRangeOpen( true );
+	};
 
-				<FlexItem>
-					{ /* eslint-disable-next-line @wordpress/no-base-control-with-label-without-id */ }
-					<BaseControl label={ __( 'To date', 'simple-history' ) }>
-						<DatePicker
-							startOfWeek={ firstDayOfWeek }
-							onChange={ ( nextDate ) => {
-								// Create date at UTC midnight for the selected date
-								const date = new Date( nextDate );
-								const utcDate = new Date(
-									Date.UTC(
-										date.getFullYear(),
-										date.getMonth(),
-										date.getDate()
-									)
-								);
-								setSelectedCustomDateTo( utcDate );
-							} }
-							currentDate={ selectedCustomDateTo }
-							isInvalidDate={ isInvalidDate }
-						/>
-					</BaseControl>
-				</FlexItem>
-			</Flex>
+	const handleRangeClose = () => {
+		setIsRangeOpen( false );
+		dateSelectRef.current?.focus();
+	};
+
+	// Choosing the same thing again in a menu does nothing, so a range in use
+	// is shown with its dates, and has a choice of its own to change them.
+	const renderOption = ( { value, label } ) =>
+		value === 'customRange' && isCustomRange ? (
+			<Fragment key={ value }>
+				<option value={ value }>{ dateText }</option>
+				<option value={ CHANGE_RANGE }>
+					{ __( 'Change dates…', 'simple-history' ) }
+				</option>
+			</Fragment>
+		) : (
+			<option key={ value } value={ value }>
+				{ label }
+			</option>
 		);
-	}
 
 	return (
 		<>
@@ -211,17 +183,15 @@ export function DefaultFilters( props ) {
 					__nextHasNoMarginBottom
 					__next40pxDefaultSize
 					value={ selectedDateOption }
-					onChange={ ( value ) => setSelectedDateOption( value ) }
+					onChange={ handleDateChange }
+					ref={ dateSelectRef }
+					aria-label={ __( 'Dates', 'simple-history' ) }
 					className="SimpleHistory-filters__dateSelect"
 				>
 					{ dateOptionGroups.map( ( group, groupIndex ) => {
 						const groupKey =
 							group.label || `__ungrouped_${ groupIndex }`;
-						const options = group.options.map( ( option ) => (
-							<option key={ option.value } value={ option.value }>
-								{ option.label }
-							</option>
-						) );
+						const options = group.options.map( renderOption );
 
 						if ( ! group.label ) {
 							return (
@@ -250,9 +220,19 @@ export function DefaultFilters( props ) {
 				{ children }
 			</div>
 
-			{ selectedDateOption === 'customRange' ? (
-				<CustomDateRange />
-			) : null }
+			{ isRangeOpen && isCustomRange && (
+				<DateRangePopover
+					anchor={ dateSelectRef.current }
+					from={ selectedCustomDateFrom }
+					to={ selectedCustomDateTo }
+					onChangeFrom={ setSelectedCustomDateFrom }
+					onChangeTo={ setSelectedCustomDateTo }
+					eventsCount={ matchingEventsCount }
+					hasLoadingError={ hasLoadingError }
+					onClose={ handleRangeClose }
+					onFocusOutside={ () => setIsRangeOpen( false ) }
+				/>
+			) }
 		</>
 	);
 }

@@ -582,55 +582,6 @@ function EventsGUI() {
 		return hasNonDateActiveFilters || hasNonDefaultDate;
 	}, [ hasNonDateActiveFilters, selectedDateOption ] );
 
-	// Reset all filter values to defaults.
-	const handleClearFilters = useCallback( () => {
-		setSelectedDateOption( defaultDateOptionRef.current );
-		setEnteredSearchText( '' );
-		setSelectedCustomDateFrom( SEARCH_FILTER_DEFAULT_START_DATE );
-		setSelectedCustomDateTo( SEARCH_FILTER_DEFAULT_END_DATE );
-		setSelectedLogLevels( [] );
-		setSelectedMessageTypes( [] );
-		setSelectedUsersWithId( [] );
-		setSelectedUserRoles( [] );
-		setSelectedInitiator( [] );
-		setEnteredIPAddress( '' );
-		setSelectedContextFilters( '' );
-		setEnteredMetadataSearch( '' );
-		setShowAIOnly( false );
-		// Every exclusion, not only the ones with a control (issue 392).
-		// Clearing excludeUsers also turns off "Hide my own events".
-		setExcludeUsers( [] );
-		setExcludeMessages( [] );
-		setExcludeUserRoles( [] );
-		setExcludeSearch( '' );
-		setExcludeLogLevels( [] );
-		setExcludeLoggers( [] );
-		setExcludeInitiator( [] );
-		setExcludeContextFilters( '' );
-	}, [
-		setSelectedDateOption,
-		setEnteredSearchText,
-		setSelectedCustomDateFrom,
-		setSelectedCustomDateTo,
-		setSelectedLogLevels,
-		setSelectedMessageTypes,
-		setSelectedUsersWithId,
-		setSelectedUserRoles,
-		setSelectedInitiator,
-		setEnteredIPAddress,
-		setSelectedContextFilters,
-		setEnteredMetadataSearch,
-		setShowAIOnly,
-		setExcludeUsers,
-		setExcludeMessages,
-		setExcludeUserRoles,
-		setExcludeSearch,
-		setExcludeLogLevels,
-		setExcludeLoggers,
-		setExcludeInitiator,
-		setExcludeContextFilters,
-	] );
-
 	// Every filter in one object, for the row of active filters and for
 	// "Ask in your own words". The helpers in active-filters.js read it.
 	const activeFilters = useMemo(
@@ -737,6 +688,44 @@ function EventsGUI() {
 			setExcludeContextFilters,
 		]
 	);
+
+	// What "Clear filters" cleared last, for the Undo in the row of active filters.
+	const [ clearedFilters, setClearedFilters ] = useState( null );
+
+	// Set every filter to its default, also the dates and the search text.
+	const handleClearFilters = useCallback( () => {
+		const defaults = {
+			date: defaultDateOptionRef.current,
+			from: SEARCH_FILTER_DEFAULT_START_DATE,
+			to: SEARCH_FILTER_DEFAULT_END_DATE,
+			q: '',
+			levels: [],
+			messages: [],
+			users: [],
+			initiator: [],
+			roles: [],
+			ip: '',
+			context: '',
+			metadata: '',
+			aiOnly: false,
+			excludeUsers: [],
+			excludeMessages: [],
+			excludeLevels: [],
+			excludeLoggers: [],
+			excludeRoles: [],
+			excludeInitiator: [],
+			excludeSearch: '',
+			excludeContext: '',
+		};
+
+		updateFilters( defaults );
+		setClearedFilters( {
+			before: activeFilters,
+			filtersKey: getFiltersKey( defaults ),
+			isMoreThanFilters:
+				activeFilters.q !== '' || activeFilters.date !== defaults.date,
+		} );
+	}, [ activeFilters, updateFilters ] );
 
 	// Apply the filters an "Ask in your own words" answer came back with
 	// (see AskLogPanel and Ask_Log_Service), replacing the filters the
@@ -1449,6 +1438,7 @@ function EventsGUI() {
 						eventsLoadingHasErrors && ! eventsIsLoading
 					}
 					handleClearFilters={ handleClearFilters }
+					clearedFilters={ clearedFilters }
 					hasAnyActiveFilters={ hasAnyActiveFilters }
 					onApplyAskLogFilters={ applyAskLogFilters }
 				/>

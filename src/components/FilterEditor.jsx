@@ -8,6 +8,7 @@ import {
 import { useInstanceId } from '@wordpress/compose';
 import {
 	createInterpolateElement,
+	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
@@ -156,7 +157,7 @@ function getHelp( filterId ) {
 			);
 		case 'excludeLoggers':
 			return __(
-				'A logger is the part of Simple History that records events in one area, such as plugins or users.',
+				'Hides events from the loggers you choose. A logger records events in one area, such as plugins or users.',
 				'simple-history'
 			);
 		case 'ip':
@@ -166,7 +167,7 @@ function getHelp( filterId ) {
 			);
 		case 'metadata':
 			return __(
-				'Searches IP addresses, emails and other details stored with the event. May be slow on large sites.',
+				'Searches details stored with the event, such as emails and usernames. Events must contain all the words. May be slow on large sites.',
 				'simple-history'
 			);
 		case 'excludeSearch':
@@ -176,12 +177,12 @@ function getHelp( filterId ) {
 			);
 		case 'context':
 			return __(
-				'One key:value pair per line, for example _user_id:1. Events must match every line.',
+				'Advanced. Matches exact details stored with the event. Write one key:value per line, for example _user_id:1. Events must match every line.',
 				'simple-history'
 			);
 		case 'excludeContext':
 			return __(
-				'One key:value pair per line, for example _user_id:1. Events that match any line are hidden.',
+				'Advanced. Matches exact details stored with the event. Write one key:value per line, for example _user_id:1. Events that match any line are hidden.',
 				'simple-history'
 			);
 	}
@@ -194,7 +195,7 @@ function getHelp( filterId ) {
  * @param {boolean}     hasLoadingError Whether they could not be loaded.
  * @return {string} Text.
  */
-function getCountText( count, hasLoadingError ) {
+export function getCountText( count, hasLoadingError ) {
 	if ( count === null ) {
 		return hasLoadingError
 			? __( 'Could not load events.', 'simple-history' )
@@ -289,6 +290,7 @@ function ListEditor( {
 	const isExcluded = filterId === exclude;
 	const isUsers = isUserFilter( kind );
 	const [ searchText, setSearchText ] = useState( '' );
+	const searchRef = useRef( null );
 	const { users, status } = useUserSearch( searchText, isUsers );
 	// What the other of "is" and "is not" already held when this filter was
 	// added to it, to tell them apart when switching back.
@@ -363,6 +365,35 @@ function ListEditor( {
 			: [ ...selected, option ];
 
 		onChange( { [ filterId ]: toItems( next, isExcluded ) }, filterId );
+	};
+
+	// Ready for the next name.
+	const selectSearchText = () => {
+		searchRef.current?.focus();
+		searchRef.current?.select();
+	};
+
+	// Enter chooses the only match.
+	const handleSearchKeyDown = ( event ) => {
+		if ( event.key !== 'Enter' || event.nativeEvent.isComposing ) {
+			return;
+		}
+
+		event.preventDefault();
+
+		const matches = found.filter(
+			( { label } ) => isUsers || label.toLowerCase().includes( search )
+		);
+		const isReady = search && ( ! isUsers || status === 'done' );
+
+		if (
+			isReady &&
+			matches.length === 1 &&
+			! selectedKeys.includes( matches[ 0 ].key )
+		) {
+			handleToggle( matches[ 0 ] );
+			selectSearchText();
+		}
 	};
 
 	const joinedText = sprintf(
@@ -464,6 +495,8 @@ function ListEditor( {
 					}
 					value={ searchText }
 					onChange={ handleSearch }
+					onKeyDown={ handleSearchKeyDown }
+					ref={ searchRef }
 					autoComplete="off"
 				/>
 			) }
@@ -487,7 +520,19 @@ function ListEditor( {
 								.filter( Boolean )
 								.join( ' ' ) }
 							checked={ selectedKeys.includes( option.key ) }
-							onChange={ () => handleToggle( option ) }
+							onChange={ ( event ) => {
+								handleToggle( option );
+
+								// Not with the keyboard, where the next
+								// checkbox is one Tab away.
+								if (
+									isUsers &&
+									search &&
+									! event.target.matches( ':focus-visible' )
+								) {
+									selectSearchText();
+								}
+							} }
 						/>
 					);
 				} ) }
@@ -529,6 +574,8 @@ function ListEditor( {
  * @param {string}   props.title             Name of the filter.
  * @param {Object}   props.filters           Filters in use.
  * @param {Object}   props.getTextChangesRef Set to a function that says what the text changes.
+ * @param {Object}   props.draft             A text to go on with, that could not be used before.
+ * @param {Function} props.onSideChange      Called with the name of the filter when "is" or "is not" is chosen.
  * @param {Function} props.onDone            Called when the text is to be used.
  * @param {Function} props.onCancel          Called when it is not.
  */
@@ -538,17 +585,26 @@ function TextEditor( {
 	title,
 	filters,
 	getTextChangesRef,
+	draft,
+	onSideChange,
 	onDone,
 	onCancel,
 } ) {
 	const { include, exclude, isMultiline } = kind;
-	const [ text, setText ] = useState( filters[ filterId ] );
-	const [ isExcluded, setIsExcluded ] = useState( filterId === exclude );
-	const [ error, setError ] = useState( '' );
+	const [ text, setText ] = useState( draft?.text ?? filters[ filterId ] );
+	const [ isExcluded, setIsExcluded ] = useState(
+		( draft?.id ?? filterId ) === exclude
+	);
+	const [ error, setError ] = useState( draft?.error ?? '' );
 	const fieldRef = useRef( null );
 	const Control = isMultiline ? TextareaControl : TextControl;
 
 	const nextId = isExcluded ? exclude : include;
+
+	const withDraft = ( nextError ) => ( {
+		error: nextError,
+		draft: { text, id: nextId, error: nextError },
+	} );
 
 	// The filters to change and the name of the edited one, or an error.
 	const getTextChanges = () => {
@@ -559,7 +615,7 @@ function TextEditor( {
 		const ownError = kind.getError?.( text.trim() );
 
 		if ( ownError ) {
-			return { error: ownError };
+			return withDraft( ownError );
 		}
 
 		const others = nextId === filterId ? '' : filters[ nextId ];
@@ -578,7 +634,7 @@ function TextEditor( {
 		}
 
 		if ( others && kind.getError?.( nextText ) ) {
-			return { error: kind.getCombinedError() };
+			return withDraft( kind.getCombinedError() );
 		}
 
 		return {
@@ -615,7 +671,10 @@ function TextEditor( {
 				kind={ kind }
 				title={ title }
 				isExcluded={ isExcluded }
-				onChange={ setIsExcluded }
+				onChange={ ( value ) => {
+					setIsExcluded( value );
+					onSideChange( value ? exclude : include );
+				} }
 			/>
 			<Control
 				ref={ fieldRef }
@@ -656,6 +715,8 @@ function TextEditor( {
  * @param {number|null} props.eventsCount       Number of matching events, or null while they load.
  * @param {boolean}     props.hasLoadingError   Whether the events could not be loaded.
  * @param {Object}      props.getTextChangesRef Set to a function that says what leaving a text changes.
+ * @param {Object}      props.draft             A text to go on with, that could not be used before.
+ * @param {Function}    props.onSideChange      Called with the name of the filter when "is" or "is not" is chosen for a text.
  * @param {Function}    props.onChange          Called with the filters to change and the filter to go on editing.
  * @param {Function}    props.onDone            Called when done from inside.
  * @param {Function}    props.onCancel          Called when closed without using the text.
@@ -671,11 +732,23 @@ export function FilterEditor( {
 	eventsCount,
 	hasLoadingError,
 	getTextChangesRef,
+	draft,
+	onSideChange,
 	onChange,
 	onDone,
 	onCancel,
 	onFocusOutside,
 } ) {
+	// Start with what the window is for: the search field, the text or the
+	// first choice, not "is". Popover leaves focus that is already inside.
+	const focusFirstField = useCallback( ( content ) => {
+		content
+			?.querySelector(
+				'input[type="text"], textarea, input[type="checkbox"]'
+			)
+			?.focus( { preventScroll: true } );
+	}, [] );
+
 	const kind = getFilterKind( filterId );
 	// A filter with only one side has no "is" or "is not" to say which.
 	const title = kind.include && kind.exclude ? kind.getName() : label;
@@ -685,15 +758,19 @@ export function FilterEditor( {
 			anchor={ anchor }
 			placement="bottom-start"
 			offset={ 4 }
+			flip={ false }
 			shift
 			animate={ false }
 			role="dialog"
 			aria-label={ title }
-			className="SimpleHistory-filterEditor"
+			className="SimpleHistory-filterEditor SimpleHistory-filterPopover"
 			onClose={ onCancel }
 			onFocusOutside={ onFocusOutside }
 		>
-			<div className="SimpleHistory-filterEditor__content">
+			<div
+				className="SimpleHistory-filterEditor__content"
+				ref={ focusFirstField }
+			>
 				{ kind.getKey ? (
 					<ListEditor
 						filterId={ filterId }
@@ -714,6 +791,8 @@ export function FilterEditor( {
 						title={ title }
 						filters={ filters }
 						getTextChangesRef={ getTextChangesRef }
+						draft={ draft }
+						onSideChange={ onSideChange }
 						onDone={ onDone }
 						onCancel={ onCancel }
 					/>

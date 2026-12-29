@@ -4298,11 +4298,48 @@ a.sh-SettingsTabs-link:hover {
 }
 
 .SimpleHistory-addFilter__menu {
-	min-width: 264px;
+	box-sizing: border-box;
+	width: 280px;
 }
 
-.SimpleHistory-addFilter__menu .components-menu-item__button {
-	min-height: 32px;
+/* Fades at the bottom while there is more to scroll to, as not every
+   browser shows scrollbars. The first layer scrolls with the content and
+   covers the second at the end. */
+.SimpleHistory-filterPopover .components-popover__content {
+	background:
+		linear-gradient(transparent, #fff 24px) bottom / 100% 48px no-repeat
+			local,
+		linear-gradient(transparent, #c3c4c7) bottom / 100% 16px no-repeat
+			scroll,
+		#fff;
+}
+
+.SimpleHistory-dateRange {
+	padding: 12px;
+}
+
+.SimpleHistory-dateRange__calendars {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px 24px;
+	margin-bottom: 12px;
+}
+
+.SimpleHistory-dateRange__calendar {
+	flex: none;
+	width: 256px;
+}
+
+@media (min-width: 783px) {
+	.SimpleHistory-dateRange {
+		width: 560px;
+	}
+}
+
+.SimpleHistory-dateRange .components-base-control__label {
+	font-size: 13px;
+	font-weight: 600;
+	text-transform: none;
 }
 
 .SimpleHistory-addFilter__used {
@@ -4311,9 +4348,15 @@ a.sh-SettingsTabs-link:hover {
 	font-size: 12px;
 }
 
+/* "Clear filters" goes with "Add filter" to the next line. */
+.SimpleHistory-activeFilters__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 12px;
+}
+
 .SimpleHistory-activeFilters__clear.components-button {
 	height: 28px;
-	padding: 0 8px;
 }
 
 .SimpleHistory-activeFilters__chip {
@@ -4346,7 +4389,7 @@ a.sh-SettingsTabs-link:hover {
 .SimpleHistory-activeFilters__edit {
 	min-width: 0;
 	max-width: 420px;
-	padding: 0 4px 0 11px;
+	padding: 0 6px 0 11px;
 	border: 0;
 	border-radius: 14px;
 	background: none;
@@ -4412,10 +4455,17 @@ button.SimpleHistory-activeFilters__edit {
 	.SimpleHistory-addFilter__toggle.components-button,
 	.SimpleHistory-activeFilters__clear.components-button {
 		height: 32px;
+	}
+
+	.SimpleHistory-activeFilters
+	.SimpleHistory-addFilter
+	.SimpleHistory-addFilter__toggle.components-button {
 		border-radius: 16px;
 	}
 
-	.SimpleHistory-addFilter__menu .components-menu-item__button {
+	/* The menu's class twice, to win over WordPress. */
+	.SimpleHistory-addFilter__menu.SimpleHistory-addFilter__menu
+	.components-menu-item__button.components-button {
 		min-height: 40px;
 	}
 

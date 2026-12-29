@@ -31,10 +31,11 @@ function getBrowserToday() {
  */
 function getNotUsedText( phrases = [] ) {
 	return phrases.length > 0
-		? `${ __(
-				'Not used from your question:',
-				'simple-history'
-		  ) } ${ phrases.join( ', ' ) }.`
+		? sprintf(
+				/* translators: %s: parts of a question, separated by commas. */
+				__( 'Not used from your question: %s.', 'simple-history' ),
+				phrases.join( ', ' )
+		  )
 		: '';
 }
 
@@ -370,7 +371,7 @@ export function AskLogPanel( {
 					__( 'Events by all users are shown.', 'simple-history' ),
 				applied.shownOwnEvents &&
 					__(
-						'“Hide my own events” was turned off, because you asked about yourself.',
+						'You were removed from the filter “User is not”, because you asked about yourself.',
 						'simple-history'
 					),
 				applied.shownAgain.length > 0 &&

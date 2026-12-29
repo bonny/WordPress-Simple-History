@@ -232,7 +232,9 @@ const FILTER_KINDS = [
 	},
 	{
 		exclude: 'excludeLoggers',
-		getName: () => __( 'Logger', 'simple-history' ),
+		getName: () =>
+			/* translators: a filter that hides events. What it hides follows after a colon. */
+			__( 'Logger is not', 'simple-history' ),
 		getSearchLabel: () => __( 'Search loggers', 'simple-history' ),
 		getNothingFoundText: () => __( 'No loggers found.', 'simple-history' ),
 		getKey: String,

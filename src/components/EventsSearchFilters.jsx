@@ -3,7 +3,7 @@ import { useMemo, Fragment } from '@wordpress/element';
 import { DefaultFilters } from './DefaultFilters';
 import { ActiveFilters } from './ActiveFilters';
 import { AskLogPanel } from './AskLogPanel';
-import { getFilterChips, getFiltersKey } from '../active-filters';
+import { getDateText, getFilterChips, getFiltersKey } from '../active-filters';
 
 /**
  * Search text and dates, and under them the other filters: the ones in use
@@ -36,6 +36,7 @@ export function EventsSearchFilters( props ) {
 		matchingEventsCount,
 		eventsLoadingHasErrors,
 		handleClearFilters,
+		clearedFilters,
 		hasAnyActiveFilters,
 		onApplyAskLogFilters,
 	} = props;
@@ -67,6 +68,12 @@ export function EventsSearchFilters( props ) {
 						selectedCustomDateTo={ selectedCustomDateTo }
 						setSelectedCustomDateTo={ setSelectedCustomDateTo }
 						onReload={ onReload }
+						dateText={ getDateText(
+							activeFilters,
+							dateOptionGroups
+						) }
+						matchingEventsCount={ matchingEventsCount }
+						hasLoadingError={ eventsLoadingHasErrors }
 					>
 						{ isAskLogEnabled && onApplyAskLogFilters && (
 							<AskLogPanel
@@ -88,6 +95,7 @@ export function EventsSearchFilters( props ) {
 					onClearFilters={
 						hasAnyActiveFilters ? handleClearFilters : null
 					}
+					clearedFilters={ clearedFilters }
 					matchingEventsCount={ matchingEventsCount }
 					hasLoadingError={ eventsLoadingHasErrors }
 				/>

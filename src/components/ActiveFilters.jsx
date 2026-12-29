@@ -11,6 +11,7 @@ import {
 	sortFilterChips,
 } from '../active-filters';
 import { getFilterKind } from '../filter-options';
+import { makeRoomBelow } from '../functions';
 import { AddFilterMenu } from './AddFilterMenu';
 import { FilterEditor } from './FilterEditor';
 
@@ -36,10 +37,11 @@ function ChipText( { chip } ) {
 	let text = placeholder;
 
 	if ( isEmpty ) {
-		text = getFilterKind( chip.id ).getKey
-			? /* translators: a filter with no value chosen, as in "Log level: any". */
-			  _x( 'any', 'filter value', 'simple-history' )
-			: '…';
+		text =
+			getFilterKind( chip.id ).getKey && ! chip.isExcluded
+				? /* translators: a filter with no value chosen, as in "Log level: any". */
+				  _x( 'any', 'filter value', 'simple-history' )
+				: '…';
 	} else if ( isShortened ) {
 		text = sprintf(
 			/* translators: 1: the first values of a filter. 2: number of values that are not shown. As in "Anna, Ben +3 more". */
@@ -85,13 +87,26 @@ function ChipText( { chip } ) {
  * The text after the chips that tells what just happened.
  *
  * @param {Object}  notice           See `notice` in ActiveFilters.
- * @param {string}  notice.type      "removed", "combined" or "unchanged".
- * @param {boolean} notice.isSeveral Whether more than one filter was removed.
+ * @param {string}  notice.type      "removed", "combined", "cleared" or "unused".
+ * @param {boolean} notice.isSeveral Whether more than filters were cleared, or more than one filter was removed.
+ * @param {boolean} notice.isNew     Whether the text that could not be used was for a new filter.
+ * @param {string}  notice.error     What is wrong with that text.
  * @return {string} Text.
  */
-function getNoticeText( { type, isSeveral } ) {
-	if ( type === 'unchanged' ) {
-		return __( 'Filter not changed.', 'simple-history' );
+function getNoticeText( { type, isSeveral, isNew, error } ) {
+	if ( type === 'unused' ) {
+		return [
+			isNew
+				? __( 'Filter not added.', 'simple-history' )
+				: __( 'Filter not changed.', 'simple-history' ),
+			error,
+		].join( ' ' );
+	}
+
+	if ( type === 'cleared' ) {
+		return isSeveral
+			? __( 'Filters, search and dates cleared.', 'simple-history' )
+			: __( 'Filters cleared.', 'simple-history' );
 	}
 
 	if ( type === 'combined' ) {
@@ -106,7 +121,7 @@ function getNoticeText( { type, isSeveral } ) {
 /**
  * The text said to screen readers when a change has reached the list.
  *
- * @param {string} change "added", "removed", "changed" or "restored".
+ * @param {string} change "added", "removed", "changed", "restored", "cleared" or "allRestored".
  * @param {number} count  Number of matching events.
  * @return {string} Text.
  */
@@ -153,6 +168,27 @@ function getChangeText( change, count ) {
 			),
 		],
 	};
+	texts.cleared = [
+		__( 'Filters cleared. No events.', 'simple-history' ),
+		/* translators: %s: number of events. */
+		_n(
+			'Filters cleared. %s event.',
+			'Filters cleared. %s events.',
+			count,
+			'simple-history'
+		),
+	];
+	texts.allRestored = [
+		__( 'Filters restored. No matching events.', 'simple-history' ),
+		/* translators: %s: number of events. */
+		_n(
+			'Filters restored. %s matching event.',
+			'Filters restored. %s matching events.',
+			count,
+			'simple-history'
+		),
+	];
+
 	const [ none, some ] = texts[ change ];
 
 	return count === 0 ? none : sprintf( some, count.toLocaleString() );
@@ -174,6 +210,7 @@ function getChangeText( change, count ) {
  * @param {Object|null}   props.searchOptions       Response from /search-options.
  * @param {Function}      props.onUpdateFilters     Changes the filters given to it.
  * @param {Function|null} props.onClearFilters      Clears all filters, null when there are none.
+ * @param {Object|null}   props.clearedFilters      What was cleared last, see handleClearFilters in EventsGui.
  * @param {number|null}   props.matchingEventsCount Number of events, or null while they load.
  * @param {boolean}       props.hasLoadingError     Whether the events could not be loaded.
  */
@@ -183,6 +220,7 @@ export function ActiveFilters( {
 	searchOptions,
 	onUpdateFilters,
 	onClearFilters,
+	clearedFilters,
 	matchingEventsCount,
 	hasLoadingError,
 } ) {
@@ -199,11 +237,13 @@ export function ActiveFilters( {
 
 	// The chip whose editor is open: its filter now (`id`) and when it was
 	// opened (`key`), its label, and what the filters were set to (`before`).
+	// `shownId` is the side chosen in the window when it is not used yet, and
+	// `draft` a text that could not be used and is edited again.
 	const [ editing, setEditing ] = useState( null );
 	const [ anchor, setAnchor ] = useState( null );
 
-	// What happened last, "removed", "combined" or "unchanged", and how to
-	// undo it (`changes`). Gone as soon as the filters change again.
+	// What happened last, "removed", "combined", "cleared" or "unused", and how
+	// to undo it (`changes`) or go on with it (`draft`). Gone as soon as the filters change again.
 	const [ notice, setNotice ] = useState( null );
 	const isNoticeShown =
 		! editing &&
@@ -219,8 +259,10 @@ export function ActiveFilters( {
 				...chips,
 				{
 					id: editing.id,
-					isExcluded: false,
-					label: getFilterKind( editing.id ).getName(),
+					isExcluded: ( editing.shownId ?? editing.id ).startsWith(
+						'exclude'
+					),
+					label: getFilterLabel( editing.shownId ?? editing.id ),
 					values: [],
 					fullValues: [],
 					without: {},
@@ -237,7 +279,8 @@ export function ActiveFilters( {
 	useEffect( () => {
 		const target = focusRef.current;
 
-		if ( ! target || editing ) {
+		// The notice can come a moment after the chips are gone.
+		if ( ! target || editing || ( target.isUndo && ! isNoticeShown ) ) {
 			return;
 		}
 
@@ -249,20 +292,42 @@ export function ActiveFilters( {
 				`.SimpleHistory-activeFilters__${ name }`
 			) || [];
 
-		if ( target.isAddButton ) {
+		const undoButton = find( 'undo' )[ 0 ];
+
+		if ( target.isAddButton || ( chips.length === 0 && ! undoButton ) ) {
 			rowRef.current
 				?.querySelector( '.SimpleHistory-addFilter__toggle' )
 				?.focus();
 		} else if ( index !== -1 ) {
 			find( 'edit' )[ index ]?.focus();
-		} else if ( chips.length > 0 ) {
+		} else if ( chips.length > 0 && ! target.isUndo ) {
 			find( 'remove' )[
 				Math.min( target.index, chips.length - 1 )
 			]?.focus();
 		} else {
-			find( 'undo' )[ 0 ]?.focus();
+			undoButton?.focus();
 		}
-	}, [ chips, editing, notice ] );
+	}, [ chips, editing, notice, isNoticeShown ] );
+
+	// Cleared here or from the text shown when no events match.
+	const seenClearedRef = useRef( clearedFilters );
+
+	useEffect( () => {
+		if ( seenClearedRef.current === clearedFilters ) {
+			return;
+		}
+
+		seenClearedRef.current = clearedFilters;
+		focusRef.current = { isUndo: true };
+		changeRef.current = 'cleared';
+		setEditing( null );
+		setNotice( {
+			type: 'cleared',
+			isSeveral: clearedFilters.isMoreThanFilters,
+			changes: clearedFilters.before,
+			filtersKey: clearedFilters.filtersKey,
+		} );
+	}, [ clearedFilters ] );
 
 	// Tell screen readers what the change did to the list.
 	useEffect( () => {
@@ -289,6 +354,12 @@ export function ActiveFilters( {
 				.map( ( name ) => [ name, from[ name ] ] )
 		);
 	};
+
+	const isUnset = ( before ) =>
+		Object.values( before ).every( ( values ) => values.length === 0 );
+
+	const getAddedOrChanged = ( id ) =>
+		isUnset( getBefore( id, filters ) ) ? 'added' : 'changed';
 
 	// Filters removed one after the other come back together.
 	const getRemovedNotice = ( id, before, nextFilters, previous ) => {
@@ -323,15 +394,13 @@ export function ActiveFilters( {
 			changes,
 			nextId = editing.id,
 			error,
+			draft,
 		} = ( ! isCancelled && getTextChangesRef.current?.() ) || {};
 		const nextFilters = { ...filters, ...changes };
 		const isRemoved = nextFilters[ nextId ].length === 0;
+		const isNew = isUnset( editing.before );
 		// Added from the menu, and closed with nothing chosen.
-		const isUnused =
-			isRemoved &&
-			Object.values( editing.before ).every(
-				( values ) => values.length === 0
-			);
+		const isUnused = isRemoved && isNew;
 		const isCombined = Object.keys( editing.before ).some(
 			( name ) =>
 				name !== editing.key &&
@@ -344,7 +413,11 @@ export function ActiveFilters( {
 
 		if ( error ) {
 			nextNotice = {
-				type: 'unchanged',
+				type: 'unused',
+				isNew,
+				error,
+				id: editing.id,
+				draft,
 				filtersKey: getFiltersKey( nextFilters ),
 			};
 			speak( getNoticeText( nextNotice ) );
@@ -365,7 +438,9 @@ export function ActiveFilters( {
 		}
 
 		if ( changes ) {
-			changeRef.current = isRemoved ? 'removed' : 'changed';
+			changeRef.current = isRemoved
+				? 'removed'
+				: getAddedOrChanged( editing.id );
 			onUpdateFilters( changes );
 		} else if ( isUnused ) {
 			changeRef.current = null;
@@ -423,14 +498,18 @@ export function ActiveFilters( {
 		}
 	};
 
-	const openEditor = ( id ) => {
+	const openEditor = ( id, draft ) => {
 		const { filters: nextFilters } = leaveEditor();
+
+		makeRoomBelow( rowRef.current );
 
 		setEditing( {
 			id,
 			key: id,
 			label: getFilterLabel( id ),
 			before: getBefore( id, nextFilters ),
+			shownId: draft?.id,
+			draft,
 		} );
 	};
 
@@ -449,18 +528,29 @@ export function ActiveFilters( {
 	const handleAddPress = () => {
 		isClickedRef.current = true;
 		leaveEditor();
+		makeRoomBelow( rowRef.current );
 	};
 
-	const handleAdd = ( changes ) => {
-		changeRef.current = 'added';
+	const handleSwitch = ( id, changes, isOn ) => {
+		if ( isOn ) {
+			changeRef.current = 'added';
+		} else {
+			changeRef.current = 'removed';
+			setNotice(
+				getRemovedNotice(
+					id,
+					getBefore( id, filters ),
+					{ ...filters, ...changes },
+					notice
+				)
+			);
+		}
+
 		onUpdateFilters( changes );
 	};
 
 	const handleClear = () => {
 		isClickedRef.current = true;
-		focusRef.current = { isAddButton: true };
-		setNotice( null );
-		setEditing( null );
 		onClearFilters();
 	};
 
@@ -493,13 +583,16 @@ export function ActiveFilters( {
 
 	const handleUndo = () => {
 		focusRef.current = { id: notice.id, index: 0 };
-		changeRef.current = 'restored';
+		changeRef.current =
+			notice.isSeveral || notice.type === 'cleared'
+				? 'allRestored'
+				: 'restored';
 		setNotice( null );
 		onUpdateFilters( notice.changes );
 	};
 
 	const handleChange = ( changes, nextId ) => {
-		changeRef.current = 'changed';
+		changeRef.current = getAddedOrChanged( editing.id );
 		setEditing( { ...editing, id: nextId } );
 		onUpdateFilters( changes );
 	};
@@ -575,22 +668,24 @@ export function ActiveFilters( {
 						</span>
 					);
 				} ) }
-				<AddFilterMenu
-					filters={ filters }
-					searchOptions={ searchOptions }
-					onPress={ handleAddPress }
-					onPick={ openEditor }
-					onAdd={ handleAdd }
-				/>
-				{ onClearFilters && (
-					<Button
-						variant="tertiary"
-						className="SimpleHistory-activeFilters__clear"
-						onClick={ handleClear }
-					>
-						{ __( 'Clear filters', 'simple-history' ) }
-					</Button>
-				) }
+				<span className="SimpleHistory-activeFilters__actions">
+					<AddFilterMenu
+						filters={ filters }
+						searchOptions={ searchOptions }
+						onPress={ handleAddPress }
+						onPick={ ( id ) => openEditor( id ) }
+						onSwitch={ handleSwitch }
+					/>
+					{ onClearFilters && (
+						<Button
+							variant="link"
+							className="SimpleHistory-activeFilters__clear"
+							onClick={ handleClear }
+						>
+							{ __( 'Clear filters', 'simple-history' ) }
+						</Button>
+					) }
+				</span>
 				{ isNoticeShown && (
 					<span className="SimpleHistory-activeFilters__notice">
 						{ getNoticeText( notice ) }{ ' ' }
@@ -601,6 +696,17 @@ export function ActiveFilters( {
 								onClick={ handleUndo }
 							>
 								{ __( 'Undo', 'simple-history' ) }
+							</Button>
+						) }
+						{ notice.draft && (
+							<Button
+								variant="link"
+								className="SimpleHistory-activeFilters__undo"
+								onClick={ () =>
+									openEditor( notice.id, notice.draft )
+								}
+							>
+								{ __( 'Edit again', 'simple-history' ) }
 							</Button>
 						) }
 					</span>
@@ -619,6 +725,10 @@ export function ActiveFilters( {
 					onChange={ handleChange }
 					hasLoadingError={ hasLoadingError }
 					getTextChangesRef={ getTextChangesRef }
+					draft={ editing.draft }
+					onSideChange={ ( shownId ) =>
+						setEditing( { ...editing, shownId } )
+					}
 					onDone={ () => leaveEditor( { moveFocus: true } ) }
 					onCancel={ () =>
 						leaveEditor( { moveFocus: true, isCancelled: true } )

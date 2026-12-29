@@ -899,3 +899,32 @@ function getAdminLocale() {
 		return 'en-US';
 	}
 }
+
+/**
+ * Scroll the page when there is little room for a window under an element.
+ *
+ * Without it, a menu in a low or zoomed window shows only its first rows.
+ *
+ * @param {Element|null} element Element the window opens under.
+ */
+export function makeRoomBelow( element ) {
+	const neededHeight = 440;
+	// Below the toolbar at the top of WordPress admin.
+	const topMargin = 60;
+
+	if ( ! element ) {
+		return;
+	}
+
+	const { top, bottom } = element.getBoundingClientRect();
+
+	if ( window.innerHeight - bottom < neededHeight && top > topMargin ) {
+		window.scrollBy( {
+			top: Math.min(
+				top - topMargin,
+				neededHeight - ( window.innerHeight - bottom )
+			),
+			behavior: 'instant',
+		} );
+	}
+}

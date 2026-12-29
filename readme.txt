@@ -291,14 +291,15 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Added**
 
 -   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?" or "everything except logins", and the filters are set for you. For administrators on WordPress 7.0 and later with a connected AI provider. The question, today's date and the log's filter options are sent to the provider, but no events.
--   A new way to filter the log. "Add filter" shows everything you can filter by, and each filter becomes a pill above the events. Click a pill to change it, or its X to remove it. A removed filter can be undone. The same pills show filters from a shared link.
--   Filters can hide events too: switch from "is" to "is not" for users, roles, message types, log levels, initiators and context. You can also filter by IP address and leave out events with certain words or from certain loggers.
+-   A new way to filter the log. Click "Add filter" and choose what to filter by, such as user, role or log level. Each filter becomes a pill above the events. Click it to change it, or its X to remove it, with an Undo link if you change your mind. "Clear filters" can be undone too. Filters from a shared link are shown the same way.
+-   Filters can hide events too: switch from "is" to "is not" for users, roles, message types, log levels, initiators and context. There are also filters for IP address, and for leaving out events with certain words or from certain loggers.
 -   Developers: `exclude_context_filters` in `Log_Query` and the REST API leaves out events that match any of the given context values.
 -   Experimental: when failed login throttling kicks in and the attack then stops, the log gets one event saying how many attempts were not recorded. The size of an attack stays on record after the throttling banner is gone. Not yet with Premium.
 
 **Changed**
 
--   The "Filters" button and its panel are gone, replaced by "Add filter". Old links still work.
+-   "Add filter" replaces the "Filters" button and its panel. Saved and shared links to a filtered log still work.
+-   "Custom range…" opens the calendars in a small window instead of pushing the events down, and the date menu shows the chosen dates. On phones the two calendars no longer overlap.
 -   Experimental features are marked with a small "Experimental" tag where they appear, and the list under Settings → General shows them all.
 -   Experimental: if you use Simple History as your start page, the site name in the toolbar on your site now takes you to the event log too, not only the login. The option on your profile is now called "Use Simple History as my start page". The Dashboard is still in the menu. Changed after feedback from users.
 -   The boxes in the event log sidebar share one look: the same title size, spacing and edges, at most one button each, and a plain "Dismiss" link at the bottom. Boxes that need your attention, like failed emails or a missing license key, have a yellow edge. The sidebar is marked up as a landmark with proper headings for screen readers. The "Review this plugin" and "Need help?" boxes are now one box. The event log, its sidebar and the History Insights page now use the same box edges: rounder corners, a light border and a faint shadow.

@@ -59,7 +59,7 @@ test.describe( 'Simple History log page', () => {
 
 		await add.click();
 		await page
-			.getByRole( 'menuitem', { name: 'Hide my own events' } )
+			.getByRole( 'menuitemcheckbox', { name: 'Hide my own events' } )
 			.click();
 		await expect( chips ).toHaveText( [
 			'User is not: me',
@@ -68,7 +68,56 @@ test.describe( 'Simple History log page', () => {
 
 		await page.getByRole( 'button', { name: 'Clear filters' } ).click();
 		await expect( chips ).toHaveCount( 0 );
-		await expect( add ).toBeFocused();
+		const undo = page.getByRole( 'button', { name: 'Undo' } );
+		await expect( undo ).toBeFocused();
+		await undo.click();
+		await expect( chips ).toHaveCount( 2 );
+
+		// Chosen again, it is turned off.
+		await add.click();
+		await page
+			.getByRole( 'menuitemcheckbox', { name: 'Hide my own events' } )
+			.click();
+		await expect( chips ).toHaveText( [ 'Log level: Info' ] );
+	} );
+
+	test( 'a text that can not be used can be edited again', async ( {
+		page,
+	} ) => {
+		await page.getByRole( 'button', { name: 'Add filter' } ).click();
+		await page.getByRole( 'menuitem', { name: 'Context' } ).click();
+
+		const field = page
+			.getByRole( 'dialog', { name: 'Context' } )
+			.getByRole( 'textbox' );
+		await expect( field ).toBeFocused();
+		await field.fill( 'no colon' );
+		await page.getByRole( 'searchbox', { name: 'Search events' } ).click();
+		await expect(
+			page.locator( '.SimpleHistory-activeFilters' )
+		).toContainText( 'Filter not added.' );
+		await page.getByRole( 'button', { name: 'Edit again' } ).click();
+		await expect( field ).toHaveValue( 'no colon' );
+	} );
+
+	test( 'custom dates are chosen in a window and shown in the menu', async ( {
+		page,
+	} ) => {
+		const dates = page.getByRole( 'combobox', { name: 'Dates' } );
+		const dialog = page.getByRole( 'dialog', {
+			name: 'Custom date range',
+		} );
+
+		await dates.selectOption( 'customRange' );
+		await expect( dialog ).toBeVisible();
+		await dialog.getByRole( 'button', { name: 'Done' } ).click();
+		await expect( dialog ).toHaveCount( 0 );
+		await expect( dates ).toBeFocused();
+		await expect( dates.locator( 'option:checked' ) ).toHaveText(
+			/^\S+ \d+/
+		);
+		await dates.selectOption( { label: 'Change dates…' } );
+		await expect( dialog ).toBeVisible();
 	} );
 
 	test( 'shows History Insights sidebar box', async ( { page } ) => {

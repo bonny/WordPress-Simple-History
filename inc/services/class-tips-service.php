@@ -102,7 +102,7 @@ class Tips_Service extends Service {
 				'contexts' => [ 'sidebar', 'email' ],
 			],
 			[
-				'text'     => __( 'Use "Hide my own events" in search filters to focus on what others did.', 'simple-history' ),
+				'text'     => __( 'Choose "Add filter" and then "Hide my own events" in the event log to focus on what others did.', 'simple-history' ),
 				'contexts' => [ 'sidebar', 'email' ],
 			],
 			[

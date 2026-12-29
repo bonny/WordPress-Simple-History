@@ -92,9 +92,6 @@ export function getFilterLabel( filterId ) {
 		case 'excludeLevels':
 			/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Log level is not: Debug". */
 			return __( 'Log level is not', 'simple-history' );
-		case 'excludeLoggers':
-			/* translators: a filter that hides events. What it hides follows after a colon. */
-			return __( 'Logger is not', 'simple-history' );
 		case 'excludeInitiator':
 			/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Initiator is not: WP-CLI". */
 			return __( 'Initiator is not', 'simple-history' );
@@ -260,7 +257,7 @@ export function getChipText( { label, values } ) {
  * @param {Array}  dateOptionGroups Groups of the date dropdown.
  * @return {string} Text.
  */
-function getDateText( filters, dateOptionGroups ) {
+export function getDateText( filters, dateOptionGroups ) {
 	if ( filters.date !== 'customRange' ) {
 		return (
 			dateOptionGroups
@@ -271,9 +268,14 @@ function getDateText( filters, dateOptionGroups ) {
 	}
 
 	// Read and shown in UTC, so the day stays the same in every time zone.
-	const format = ( day ) => dateI18n( 'M j, Y', `${ day }T12:00:00Z`, true );
 	const from = toDay( filters.from );
 	const to = toDay( filters.to );
+	const thisYear = String( new Date().getFullYear() );
+	const isThisYear = [ from, to ].every( ( day ) =>
+		day.startsWith( thisYear )
+	);
+	const format = ( day ) =>
+		dateI18n( isThisYear ? 'M j' : 'M j, Y', `${ day }T12:00:00Z`, true );
 
 	return from === to
 		? format( from )
