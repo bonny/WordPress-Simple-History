@@ -5204,14 +5204,35 @@ a.sh-EventsStatsBar--link:hover {
 
 	.sh-EventsControlBar-buttons {
 		order: 2;
-		flex-basis: 100%;
-		/* The first icon lines up with the number of events. */
-		margin-inline-start: -10px;
+		/* The padding of the outer buttons goes outside the row, so that their
+		   text lines up with the rest. */
+		flex-basis: calc(100% + 8px);
+		margin-inline: -4px;
 	}
 
 	.sh-EventsControlBar-buttons .sh-ControlBarButtons {
 		flex-wrap: wrap;
 		justify-content: flex-start;
+		gap: 0 var(--sh-spacing-xsmall);
+	}
+
+	.sh-EventsControlBar-buttons .components-button.sh-ControlBarButton {
+		padding-inline: 4px;
+	}
+}
+
+/* A phone: without icons the buttons fit on one line. */
+@container sh-controlbar (max-width: 450px) {
+	.sh-EventsControlBar-buttons .sh-ControlBarButtons {
+		gap: 0;
+	}
+
+	.sh-EventsControlBar-buttons .components-button.sh-ControlBarButton {
+		gap: 0;
+	}
+
+	.sh-EventsControlBar-buttons .sh-ControlBarButton > svg {
+		display: none;
 	}
 }
 
