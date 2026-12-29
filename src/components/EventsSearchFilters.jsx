@@ -111,6 +111,9 @@ export function EventsSearchFilters( props ) {
 	const handleClearFiltersWithUI = () => {
 		handleClearFilters();
 		setIsExpanded( false );
+
+		// The "Clear filters" button is gone when nothing is left to clear.
+		focusFiltersButton();
 	};
 
 	const filtersButtonLabel =
@@ -189,6 +192,7 @@ export function EventsSearchFilters( props ) {
 					chips={ chips }
 					onUpdateFilters={ onUpdateFilters }
 					onEmptied={ focusFiltersButton }
+					matchingEventsCount={ matchingEventsCount }
 				/>
 				{ isExpanded ? (
 					<div

@@ -232,18 +232,20 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 /**
  * A chip as text: "Users: Anna", or only the value when it needs no label.
  *
- * @param {Object} chip Chip from getFilterChips().
+ * @param {Object} chip       Chip from getFilterChips().
+ * @param {string} chip.label Name of the filter, may be empty.
+ * @param {string} chip.value What it is set to.
  * @return {string} Text.
  */
-export function getChipText( chip ) {
-	return chip.label
+export function getChipText( { label, value } ) {
+	return label
 		? sprintf(
 				/* translators: 1: name of a filter, e.g. "Users". 2: what it is set to. */
 				__( '%1$s: %2$s', 'simple-history' ),
-				chip.label,
-				chip.value
+				label,
+				value
 		  )
-		: chip.value;
+		: value;
 }
 
 /**
@@ -279,7 +281,36 @@ function getDateText( filters, dateOptionGroups ) {
 }
 
 /**
- * What the log is filtered by, as one line of text.
+ * The chosen dates with their label: "Date: Last 30 days (not changed)".
+ *
+ * @param {Object}  filters          Filters in use.
+ * @param {Array}   dateOptionGroups Groups of the date dropdown.
+ * @param {boolean} isDateKept       Whether a question left the dates as they were.
+ * @return {string} Text, empty when there is no date to name.
+ */
+export function getDateSummary( filters, dateOptionGroups, isDateKept ) {
+	const dateText = getDateText( filters, dateOptionGroups );
+
+	if ( ! dateText ) {
+		return '';
+	}
+
+	return getChipText( {
+		label: __( 'Date', 'simple-history' ),
+		value: isDateKept
+			? sprintf(
+					/* translators: %s: dates, e.g. "Last 30 days". */
+					__( '%s (not changed)', 'simple-history' ),
+					dateText
+			  )
+			: dateText,
+	} );
+}
+
+/**
+ * What the log is filtered by, as text for screen readers.
+ *
+ * On screen the same is said by the row of chips and the search fields.
  *
  * @param {Object}  filters          Filters in use.
  * @param {Array}   chips            Chips from getFilterChips().
@@ -326,22 +357,10 @@ export function getFiltersSummary(
 		);
 	}
 
-	const dateText = getDateText( filters, dateOptionGroups );
+	parts.push( getDateSummary( filters, dateOptionGroups, isDateKept ) );
 
-	if ( dateText ) {
-		parts.push(
-			pair(
-				__( 'Date', 'simple-history' ),
-				isDateKept
-					? sprintf(
-							/* translators: %s: dates, e.g. "Last 30 days". */
-							__( '%s (not changed)', 'simple-history' ),
-							dateText
-					  )
-					: dateText
-			)
-		);
-	}
-
-	return parts.join( ' · ' );
+	return parts
+		.filter( Boolean )
+		.map( ( part ) => `${ part }.` )
+		.join( ' ' );
 }

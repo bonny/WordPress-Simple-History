@@ -4129,14 +4129,29 @@ a.sh-SettingsTabs-link:hover {
 /* Experimental "Ask in your own words" (AskLogPanel). Sits under the
    search row with the same background, so it reads as part of the filters. */
 .SimpleHistory-askLog {
-	padding: 4px 12px 8px;
+	padding: 8px 12px;
 	border-bottom: 1px solid var(--sh-color-separator);
 	background-color: #f9f9f9;
 }
 
+.SimpleHistory-askLog__toggle.components-button {
+	margin-right: 4px;
+	vertical-align: middle;
+}
+
+.SimpleHistory-askLog .sh-ExperimentalTag {
+	vertical-align: middle;
+}
+
 .SimpleHistory-askLog__panel {
-	max-width: 720px;
-	padding-top: 8px;
+	padding-top: 12px;
+}
+
+/* Undo the small capitals WordPress gives field labels. */
+.SimpleHistory-askLog__field .components-base-control__label {
+	font-size: 13px;
+	font-weight: 400;
+	text-transform: none;
 }
 
 .SimpleHistory-askLog__form {
@@ -4149,67 +4164,76 @@ a.sh-SettingsTabs-link:hover {
 	flex: 1;
 }
 
-.SimpleHistory-askLog__examples {
+.SimpleHistory-askLog__examples,
+.SimpleHistory-askLog__resultActions {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px;
-	margin-top: 6px;
+	gap: 4px 12px;
+}
+
+.SimpleHistory-askLog__examples {
+	margin-top: 8px;
 	color: #50575e;
 }
 
+/* One style for the small text actions in the box and in the chips row. */
+.SimpleHistory-askLog__examples .components-button.is-link,
+.SimpleHistory-askLog__resultActions .components-button.is-link,
+.SimpleHistory-activeFilters .components-button.is-link {
+	min-height: 24px;
+	font-size: 13px;
+	font-weight: 400;
+	text-align: left;
+}
+
 .SimpleHistory-askLog__note {
-	margin: 8px 0 0;
+	margin: 12px 0 0;
 	color: #50575e;
 	font-size: 12px;
 }
 
 .SimpleHistory-askLog__hintText {
-	margin: 0 0 4px;
+	margin: 0 0 8px;
 }
 
 .SimpleHistory-askLog__hintActions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
-	margin-top: 10px;
+	margin-top: 12px;
 }
 
 .SimpleHistory-askLog__error {
-	margin: 8px 0 0;
+	margin: 12px 0 0;
 	color: #b32d2e;
 }
 
-.SimpleHistory-askLog__error p,
+.SimpleHistory-askLog__result {
+	margin-top: 12px;
+}
+
+.SimpleHistory-askLog__result.is-error {
+	color: #b32d2e;
+}
+
 .SimpleHistory-askLog__result p {
 	margin: 0;
 }
 
 .SimpleHistory-askLog__result > * + * {
-	margin-top: 6px;
+	margin-top: 8px;
 }
 
-.SimpleHistory-askLog__resultActions {
+.SimpleHistory-askLog__notUsed {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
+	gap: 0 6px;
 }
 
-.SimpleHistory-askLog__result {
-	margin-top: 8px;
-	padding: 8px 12px;
-	border-left: 4px solid var(--wp-admin-theme-color, #2271b1);
-	background-color: #fff;
-}
-
-.SimpleHistory-askLog__result .SimpleHistory-askLog__explanation {
-	font-weight: 600;
-}
-
-.SimpleHistory-askLog__notApplied ul {
-	margin: 0 0 0 1.5em;
-	list-style: disc;
+.SimpleHistory-askLog__notUsed ul,
+.SimpleHistory-askLog__notUsed li {
+	margin: 0;
 }
 
 /* Stands in for the search row in the table view, which renders its own
@@ -4228,10 +4252,11 @@ a.sh-SettingsTabs-link:hover {
 	height: 65px;
 }
 
-/* The filters in use, as removable chips. */
+/* The filters in use, as removable chips. Headings in one column and chips
+   in the other, so the chips of both groups line up. */
 .SimpleHistory-activeFilters {
-	display: flex;
-	flex-direction: column;
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
 	gap: 6px;
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--sh-color-separator);
@@ -4239,11 +4264,27 @@ a.sh-SettingsTabs-link:hover {
 	font-size: 13px;
 }
 
+/* No line between the question box and the filters it sets. */
+.SimpleHistory-askLog + .SimpleHistory-activeFilters {
+	position: relative;
+	margin-top: -1px;
+	padding-top: 4px;
+}
+
 .SimpleHistory-activeFilters__group {
+	display: contents;
+}
+
+.SimpleHistory-activeFilters__heading {
+	line-height: 30px;
+}
+
+.SimpleHistory-activeFilters__chips {
 	display: flex;
-	align-items: center;
 	flex-wrap: wrap;
+	align-items: center;
 	gap: 6px;
+	min-width: 0;
 }
 
 .SimpleHistory-activeFilters__chip {
@@ -4256,6 +4297,7 @@ a.sh-SettingsTabs-link:hover {
 	border: 1px solid #c3c4c7;
 	border-radius: 2px;
 	background: #fff;
+	color: #1e1e1e;
 	line-height: 1.6;
 }
 
@@ -4266,8 +4308,36 @@ a.sh-SettingsTabs-link:hover {
 	white-space: nowrap;
 }
 
+.SimpleHistory-activeFilters__chipLabel,
+.SimpleHistory-activeFilters__remove.components-button {
+	color: #50575e;
+}
+
+/* No room for a column of headings on small screens. */
+@media (max-width: 782px) {
+	.SimpleHistory-activeFilters {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.SimpleHistory-activeFilters__group {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.SimpleHistory-activeFilters__chips {
+		display: contents;
+	}
+}
+
+/* Wraps when "Clear filters" and a filter count don't fit, rather than
+   squeezing the search field to nothing. */
 .SimpleHistory-filters__defaultRow {
 	display: flex;
+	flex: 1 1 100%;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px;
 	min-width: 0;
@@ -4283,8 +4353,9 @@ a.sh-SettingsTabs-link:hover {
 
 /* Search InputControl. */
 .SimpleHistory-filters__searchControl {
-	width: 400px;
-	max-width: 100%;
+	flex: 1 1 140px;
+	min-width: 140px;
+	max-width: 400px;
 	line-height: 1;
 }
 
@@ -4367,16 +4438,13 @@ a.sh-SettingsTabs-link:hover {
 		flex-wrap: wrap;
 	}
 
-	.SimpleHistory-filters__defaultRow {
-		flex-wrap: wrap;
-	}
-
 	.SimpleHistory-filters__dateSelect {
 		min-width: 100%;
 	}
 
 	.SimpleHistory-filters__searchControl {
 		min-width: 100%;
+		max-width: 100%;
 	}
 }
 
@@ -4437,8 +4505,8 @@ a.sh-SettingsTabs-link:hover {
 
 .SimpleHistory-filters__filtersToggle.has-active-filters {
 	background: #f0f6fc;
-	border-color: #2271b1;
-	color: #2271b1;
+	border-color: var(--wp-admin-theme-color, #2271b1);
+	color: var(--wp-admin-theme-color, #2271b1);
 }
 
 /* Chevron rotates 180° when the filters panel is expanded. */

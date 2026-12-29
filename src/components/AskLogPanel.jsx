@@ -2,11 +2,9 @@ import apiFetch from '@wordpress/api-fetch';
 import { Button, TextControl } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { getFiltersSummary } from '../active-filters';
+import { getDateSummary, getFiltersSummary } from '../active-filters';
 import { AskLogConnectHint } from './AskLogConnectHint';
 import { ExperimentalTag } from './ExperimentalTag';
-
-const OPEN_STORAGE_KEY = 'simpleHistoryAskLogOpen';
 
 /**
  * Today's date in the browser's time zone, as Y-m-d.
@@ -26,29 +24,41 @@ function getBrowserToday() {
 }
 
 /**
- * Read whether the panel was left open, without failing where storage is off.
+ * The parts of a question that no filter covers, as text for screen readers.
  *
- * @return {boolean} Whether it was open.
+ * @param {string[]} phrases Phrases from the question.
+ * @return {string} Text, empty without phrases.
  */
-function readStoredOpen() {
-	try {
-		return window.localStorage.getItem( OPEN_STORAGE_KEY ) === '1';
-	} catch ( e ) {
-		return false;
-	}
+function getNotUsedText( phrases = [] ) {
+	return phrases.length > 0
+		? `${ __(
+				'Not used from your question:',
+				'simple-history'
+		  ) } ${ phrases.join( ', ' ) }.`
+		: '';
 }
 
 /**
- * Remember whether the panel is open.
+ * The parts of a question that no filter covers.
  *
- * @param {boolean} isOpen Whether it is open.
+ * @param {Object}   props
+ * @param {string[]} props.phrases Phrases from the question.
  */
-function storeOpen( isOpen ) {
-	try {
-		window.localStorage.setItem( OPEN_STORAGE_KEY, isOpen ? '1' : '0' );
-	} catch ( e ) {
-		// Storage can be off; the panel still works for this visit.
+function NotUsed( { phrases = [] } ) {
+	if ( phrases.length === 0 ) {
+		return null;
 	}
+
+	return (
+		<div className="SimpleHistory-askLog__notUsed">
+			<p>{ __( 'Not used from your question:', 'simple-history' ) }</p>
+			<ul>
+				{ phrases.map( ( phrase ) => (
+					<li key={ phrase }>{ phrase }</li>
+				) ) }
+			</ul>
+		</div>
+	);
 }
 
 /**
@@ -59,9 +69,11 @@ function storeOpen( isOpen ) {
  * applied like filters set by hand, so the user sees what was set and can
  * change it. No events are sent anywhere. See Ask_Log_Service.
  *
- * What the answer says is read from the filters that were set, never from
- * the AI's own words. It is removed as soon as the filters change in some
+ * The AI never describes its own answer: the row of active filters shows what
+ * was set, and the box adds what the row can't say. The answer is removed as soon as the filters change in some
  * other way, because then neither the text nor its Undo is right any more.
+ *
+ * Starts closed on every visit. Nothing is kept in the browser.
  *
  * Experimental. Without a connected provider it renders a hint about
  * connecting one instead (AskLogConnectHint), or nothing.
@@ -87,17 +99,20 @@ export function AskLogPanel( {
 	// Whether a provider can answer, the examples and the settings link come
 	// from their own request, so the log page never waits for the AI check.
 	const [ status, setStatus ] = useState( null );
-	const [ isOpen, setIsOpen ] = useState( readStoredOpen );
+	const [ isOpen, setIsOpen ] = useState( false );
 	const [ question, setQuestion ] = useState( '' );
 	const [ isAsking, setIsAsking ] = useState( false );
-	// The answer: the response, and what applying it did, or null for
-	// `applied` when no filter fit the question.
+	// The last answer that set filters: { response, applied }. Stays when the
+	// next question sets none, so its Undo is there as long as its filters.
 	const [ result, setResult ] = useState( null );
-	const [ error, setError ] = useState( null );
+	// Why the last question set no filters: { message, isError, details, notUsed }.
+	const [ notice, setNotice ] = useState( null );
+	// What to tell screen readers, or null to describe the result.
 	const [ statusMessage, setStatusMessage ] = useState( '' );
 	const isMountedRef = useRef( true );
 	const hasReachedAppliedRef = useRef( false );
 	const askButtonRef = useRef( null );
+	const questionRef = useRef( null );
 
 	// The answer arrives long after the question was sent, so read the
 	// filters as they are then.
@@ -133,29 +148,41 @@ export function AskLogPanel( {
 			hasReachedAppliedRef.current = true;
 		} else if ( hasReachedAppliedRef.current ) {
 			setResult( null );
-			setStatusMessage( '' );
+			setStatusMessage( ( message ) => message ?? '' );
 		}
 	}, [ filtersKey, result ] );
 
-	const toggleOpen = () => {
-		setIsOpen( ! isOpen );
-		storeOpen( ! isOpen );
+	const showNotice = ( nextNotice ) => {
+		setNotice( nextNotice );
+		setStatusMessage(
+			[ nextNotice.message, getNotUsedText( nextNotice.notUsed ) ]
+				.filter( Boolean )
+				.join( ' ' )
+		);
 	};
 
 	const handleSubmit = async ( event ) => {
 		event.preventDefault();
 
+		if ( isAsking ) {
+			return;
+		}
+
 		const trimmedQuestion = question.trim();
 
-		if ( trimmedQuestion.length < 2 || isAsking ) {
+		if ( trimmedQuestion.length < 2 ) {
+			showNotice( {
+				message: __( 'Type a question first.', 'simple-history' ),
+			} );
+			questionRef.current?.focus();
+
 			return;
 		}
 
 		const askedWithKey = filtersKey;
 
 		setIsAsking( true );
-		setError( null );
-		setResult( null );
+		setNotice( null );
 		setStatusMessage( __( 'Reading your question…', 'simple-history' ) );
 
 		try {
@@ -171,26 +198,31 @@ export function AskLogPanel( {
 			}
 
 			if ( ! response.has_filters ) {
-				setResult( { response, applied: null } );
-				setStatusMessage(
-					__(
-						'No filters fit your question, so nothing changed.',
-						'simple-history'
-					)
-				);
+				showNotice( {
+					message:
+						response.user_messages.length > 0
+							? [
+									__( 'Nothing changed.', 'simple-history' ),
+									...response.user_messages,
+							  ].join( ' ' )
+							: __(
+									'No filters fit your question, so nothing changed. Try naming a person, a type of event or a date.',
+									'simple-history'
+							  ),
+					notUsed: response.not_applied,
+				} );
 
 				return;
 			}
 
 			// The user searched for something else in the meantime.
 			if ( latestRef.current.filtersKey !== askedWithKey ) {
-				const message = __(
-					'You changed the filters while your question was being read, so the answer was not used. Ask again to use it.',
-					'simple-history'
-				);
-
-				setError( { message } );
-				setStatusMessage( message );
+				showNotice( {
+					message: __(
+						'You changed the filters while your question was being read, so the answer was not used. Ask again if you still need it.',
+						'simple-history'
+					),
+				} );
 
 				return;
 			}
@@ -202,30 +234,24 @@ export function AskLogPanel( {
 			);
 
 			setResult( { response, applied } );
-			setStatusMessage(
-				__( 'Filters set from your question.', 'simple-history' )
-			);
-		} catch ( requestError ) {
+			setStatusMessage( null );
+		} catch ( error ) {
 			if ( ! isMountedRef.current ) {
 				return;
 			}
 
-			// Only our own errors say what to do. Others, such as "The
-			// response is not a valid JSON response", don't help here.
-			const message = requestError?.code?.startsWith(
-				'simple_history_ask_log_'
-			)
-				? requestError.message
-				: __(
-						'Something went wrong. Try again, or use the filters.',
-						'simple-history'
-				  );
-
-			setError( {
-				message,
-				details: requestError?.data?.provider_message,
+			showNotice( {
+				isError: true,
+				// Only our own errors say what to do. Others, such as "The
+				// response is not a valid JSON response", don't help here.
+				message: error?.code?.startsWith( 'simple_history_ask_log_' )
+					? error.message
+					: __(
+							'Something went wrong. Try again, or use the filters.',
+							'simple-history'
+					  ),
+				details: error?.data?.provider_message,
 			} );
-			setStatusMessage( message );
 		} finally {
 			if ( isMountedRef.current ) {
 				setIsAsking( false );
@@ -233,9 +259,19 @@ export function AskLogPanel( {
 		}
 	};
 
+	const handleExample = ( example ) => {
+		if ( isAsking ) {
+			return;
+		}
+
+		setQuestion( example );
+		questionRef.current?.focus();
+	};
+
 	const handleUndo = () => {
 		result.applied.undo();
 		setResult( null );
+		setNotice( null );
 		setStatusMessage( __( 'Filters restored.', 'simple-history' ) );
 
 		// The Undo button is gone now.
@@ -260,7 +296,9 @@ export function AskLogPanel( {
 	const response = result?.response;
 	const applied = result?.applied;
 	const isDateKept = ! response?.filters?.date;
-	const isAppliedNow = applied?.appliedKey === filtersKey;
+	const isAppliedNow =
+		Boolean( applied ) && applied.appliedKey === filtersKey;
+	const showsResult = isAppliedNow && ! isAsking;
 
 	let countText = '';
 
@@ -294,17 +332,66 @@ export function AskLogPanel( {
 	// Someone who asks for a person that isn't found should not take the
 	// list for that person's events.
 	const showsAllUsers =
-		applied &&
-		response.has_unmatched_users &&
+		response?.user_messages.length > 0 &&
 		! chips.some( ( chip ) =>
 			/^(users|roles|excludeUsers|excludeRoles):/.test( chip.id )
 		);
+
+	// What the user should know about the answer, besides the filters.
+	const remarks = applied
+		? [
+				...response.user_messages,
+				showsAllUsers &&
+					__( 'Events by all users are shown.', 'simple-history' ),
+				applied.shownOwnEvents &&
+					__(
+						'“Hide my own events” was turned off, because you asked about yourself.',
+						'simple-history'
+					),
+				applied.shownUsers.length > 0 &&
+					sprintf(
+						/* translators: %s: names of users whose events were hidden. */
+						_n(
+							'This user was hidden and is now shown: %s',
+							'These users were hidden and are now shown: %s',
+							applied.shownUsers.length,
+							'simple-history'
+						),
+						applied.shownUsers.join( ', ' )
+					),
+		  ].filter( Boolean )
+		: [];
+
+	const filtersSetText = __(
+		'Filters set from your question.',
+		'simple-history'
+	);
+
+	// Said once, when the events have loaded. The row of active filters is
+	// further down the page, so the filters are named here too.
+	const announcement =
+		statusMessage ??
+		( countText &&
+			[
+				filtersSetText,
+				getFiltersSummary(
+					activeFilters,
+					chips,
+					dateOptionGroups,
+					isDateKept
+				),
+				getNotUsedText( response.not_applied ),
+				...remarks,
+				countText,
+			]
+				.filter( Boolean )
+				.join( ' ' ) );
 
 	return (
 		<div className="SimpleHistory-askLog">
 			<Button
 				variant="link"
-				onClick={ toggleOpen }
+				onClick={ () => setIsOpen( ! isOpen ) }
 				aria-expanded={ isOpen }
 				aria-controls="SimpleHistory-askLog-panel"
 				className="SimpleHistory-askLog__toggle"
@@ -325,6 +412,8 @@ export function AskLogPanel( {
 							<TextControl
 								__nextHasNoMarginBottom
 								__next40pxDefaultSize
+								ref={ questionRef }
+								readOnly={ isAsking }
 								label={ __(
 									'Your question',
 									'simple-history'
@@ -333,7 +422,7 @@ export function AskLogPanel( {
 									examples.length > 0
 										? undefined
 										: __(
-												'For example: who changed what, and when',
+												'For example: plugin updates in the last 30 days',
 												'simple-history'
 										  )
 								}
@@ -355,15 +444,15 @@ export function AskLogPanel( {
 						</Button>
 					</form>
 
-					{ examples.length > 0 && (
+					{ examples.length > 0 && ! showsResult && ! notice && (
 						<div className="SimpleHistory-askLog__examples">
 							<span>{ __( 'Try:', 'simple-history' ) }</span>
 							{ examples.map( ( example ) => (
 								<Button
 									key={ example }
-									variant="tertiary"
-									size="small"
-									onClick={ () => setQuestion( example ) }
+									variant="link"
+									aria-disabled={ isAsking }
+									onClick={ () => handleExample( example ) }
 								>
 									{ example }
 								</Button>
@@ -380,19 +469,23 @@ export function AskLogPanel( {
 						</p>
 					) }
 
-					{ ! isAsking && ! result && ! error && (
+					{ ! isAsking && ! result && ! notice && (
 						<p className="SimpleHistory-askLog__note">
 							{ __(
-								'Your question, today’s date and the log’s filter options, such as message types and roles, are sent to the AI provider connected to this site. No events are sent.',
+								'Your question, today’s date and the log’s filter options, such as message types and roles, are sent to the AI provider connected to this site. The request also includes your site’s address and WordPress version. No events and no list of users are sent.',
 								'simple-history'
 							) }
 						</p>
 					) }
 
-					{ error && (
-						<div className="SimpleHistory-askLog__error">
-							<p>{ error.message }</p>
-							{ error.details && (
+					{ notice && (
+						<div
+							className={ `SimpleHistory-askLog__result${
+								notice.isError ? ' is-error' : ''
+							}` }
+						>
+							<p>{ notice.message }</p>
+							{ notice.details && (
 								<details>
 									<summary>
 										{ __(
@@ -400,108 +493,48 @@ export function AskLogPanel( {
 											'simple-history'
 										) }
 									</summary>
-									{ error.details }
+									{ notice.details }
 								</details>
 							) }
+							<NotUsed phrases={ notice.notUsed } />
 						</div>
 					) }
 
-					{ result && (
+					{ showsResult && (
 						<div className="SimpleHistory-askLog__result">
-							<p className="SimpleHistory-askLog__explanation">
-								{ applied
-									? isAppliedNow &&
-									  getFiltersSummary(
-											activeFilters,
-											chips,
-											dateOptionGroups,
-											isDateKept
-									  )
-									: __(
-											'No filters fit your question, so nothing changed. Try naming a person, a type of event or a date.',
-											'simple-history'
-									  ) }
+							<p>
+								{ filtersSetText }{ ' ' }
+								{ getDateSummary(
+									activeFilters,
+									dateOptionGroups,
+									isDateKept
+								) }
 							</p>
 
-							{ response.not_applied.length > 0 && (
-								<div className="SimpleHistory-askLog__notApplied">
-									<p>
-										{ __(
-											'Not included:',
-											'simple-history'
-										) }
-									</p>
-									<ul>
-										{ response.not_applied.map(
-											( phrase ) => (
-												<li key={ phrase }>
-													{ phrase }
-												</li>
-											)
-										) }
-									</ul>
-								</div>
-							) }
+							<NotUsed phrases={ response.not_applied } />
 
-							{ showsAllUsers && (
-								<p>
-									{ __(
-										'Events by all users are shown.',
-										'simple-history'
-									) }
-								</p>
-							) }
+							{ remarks.map( ( remark ) => (
+								<p key={ remark }>{ remark }</p>
+							) ) }
 
-							{ applied?.shownOwnEvents && (
-								<p>
-									{ __(
-										'“Hide my own events” was turned off, because you asked about yourself.',
-										'simple-history'
-									) }
-								</p>
-							) }
-
-							{ applied?.shownUsers.length > 0 && (
-								<p>
-									{ sprintf(
-										/* translators: %s: names of users whose events were hidden. */
-										__(
-											'These users were hidden and are now shown: %s',
-											'simple-history'
-										),
-										applied.shownUsers.join( ', ' )
-									) }
-								</p>
-							) }
-
-							{ applied && (
-								<div className="SimpleHistory-askLog__resultActions">
-									{ countText && <span>{ countText }</span> }
-									<Button
-										variant="tertiary"
-										size="small"
-										onClick={ onEditFilters }
-									>
-										{ __(
-											'Edit filters',
-											'simple-history'
-										) }
-									</Button>
-									<Button
-										variant="tertiary"
-										size="small"
-										onClick={ handleUndo }
-									>
-										{ __( 'Undo', 'simple-history' ) }
-									</Button>
-								</div>
-							) }
+							<div className="SimpleHistory-askLog__resultActions">
+								{ countText && <span>{ countText }</span> }
+								<Button
+									variant="link"
+									onClick={ onEditFilters }
+								>
+									{ __( 'Edit filters', 'simple-history' ) }
+								</Button>
+								<Button variant="link" onClick={ handleUndo }>
+									{ __( 'Undo', 'simple-history' ) }
+								</Button>
+							</div>
 						</div>
 					) }
 				</div>
 			) }
 			<div className="screen-reader-text" aria-live="polite">
-				{ [ statusMessage, countText ].filter( Boolean ).join( ' ' ) }
+				{ announcement }
 			</div>
 		</div>
 	);

@@ -781,7 +781,7 @@ class Ask_Log_Service extends Service {
 			'- levels: log levels, only when the question is about severity, warnings or errors.',
 			'- initiators: who or what caused the event, only when the question says so (for example WP-CLI, WordPress itself, a visitor who is not logged in).',
 			'- roles: user roles, only when the question names a role.',
-			'- not_applied: short phrases, in the language of the question, for parts of the question these filters cannot express (counting, comparing, "why", "unusual", countries, leaving out a named user, a role, a log level, an initiator or a word). Empty list when everything fits.',
+			'- not_applied: the parts of the question these filters cannot express (counting, comparing, "why", "unusual", countries, leaving out a named user, a role, a log level, an initiator or a word), quoted in the words of the question, at most 8 words each. No explanations and no advice. Leave out names that are in user_names. Empty list when everything fits.',
 			'Leave a field empty rather than guess.',
 			'',
 			'Message types:',
@@ -872,7 +872,7 @@ class Ask_Log_Service extends Service {
 	 *
 	 * @param array $answer  Decoded model answer.
 	 * @param array $catalog Filter catalog from get_filter_catalog().
-	 * @return array{filters: array, has_filters: bool, has_unmatched_users: bool, not_applied: string[]}
+	 * @return array{filters: array, has_filters: bool, user_messages: string[], not_applied: string[]}
 	 */
 	public function answer_to_filters( $answer, $catalog ) {
 		$not_applied = [];
@@ -996,8 +996,8 @@ class Ask_Log_Service extends Service {
 		$filters['roles'] = array_values( array_unique( $filters['roles'] ) );
 
 		// Users: matched here, never sent to the AI.
-		$user_ids            = [];
-		$has_unmatched_users = false;
+		$user_ids      = [];
+		$user_messages = [];
 
 		if ( ! empty( $answer['current_user'] ) && get_current_user_id() ) {
 			$user_ids[] = get_current_user_id();
@@ -1012,13 +1012,12 @@ class Ask_Log_Service extends Service {
 			$matches = $this->find_users( $name );
 
 			if ( empty( $matches ) || count( $matches ) > self::MAX_MATCHED_USERS ) {
-				$has_unmatched_users = true;
-				$not_applied[]       = sprintf(
+				$user_messages[] = sprintf(
 					empty( $matches )
 						/* translators: %s: a name from the question. */
-						? __( 'No user found for "%s".', 'simple-history' )
+						? __( 'No user found for “%s”. Check the spelling, or use a username or email address.', 'simple-history' )
 						/* translators: %s: a name from the question. */
-						: __( 'Several users match "%s". Use a full name, username or email address.', 'simple-history' ),
+						: __( 'Several users match “%s”. Use a full name, username or email address.', 'simple-history' ),
 					$name
 				);
 
@@ -1049,11 +1048,12 @@ class Ask_Log_Service extends Service {
 		}
 
 		return [
-			'filters'             => $filters,
+			'filters'       => $filters,
 			// Without any, the log page leaves its filters as they are.
-			'has_filters'         => array_filter( $filters ) !== [],
-			'has_unmatched_users' => $has_unmatched_users,
-			'not_applied'         => array_values( array_unique( $not_applied ) ),
+			'has_filters'   => array_filter( $filters ) !== [],
+			// Names that could not be used, and what to do about it.
+			'user_messages' => array_values( array_unique( $user_messages ) ),
+			'not_applied'   => array_values( array_unique( $not_applied ) ),
 		];
 	}
 

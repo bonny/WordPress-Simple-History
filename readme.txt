@@ -131,7 +131,7 @@ Useful for site owners, agencies with client sites, and teams who want regular u
 
 Simple History sends no log data to outside services, and Premium's log forwarding sends events only where you tell it to. The plugin itself contacts WordPress.org to check core files, ipinfo.io only when an administrator clicks an IP address, and GitHub only when an administrator opens the details of a plugin installed from GitHub. Paid add-ons check simple-history.com for updates. User pictures follow your WordPress avatar setting.
 
-If you turn on experimental features and ask the log a question, the question, today's date and the log's filter options, such as message types and roles, are sent to the AI provider you connected in WordPress. Like other requests from WordPress, it also includes your site's address. No events are sent.
+If you turn on experimental features and ask the log a question, the question, today's date and the log's filter options, such as message types and roles, are sent to the AI provider you connected in WordPress. The request also includes your site's address and WordPress version. No events and no list of users are sent. When an administrator opens the event log, WordPress may also ask the provider which AI models it has.
 
 ### Accessibility
 
@@ -290,8 +290,8 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 
 **Added**
 
--   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?" or "everything except logins", and the filters are set for you. For administrators on WordPress 7.0 and later with an AI provider connected under Settings → Connectors. Your question, today's date and the log's filter options are sent to the provider, but no events. Without a provider, the link explains what the feature does and where to connect one, and you can hide it for good.
--   The filters in use are shown as a row above the events, and each one can be removed on its own. The row also shows filters that hide events, for example from a shared link.
+-   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?" or "everything except logins", and the filters are set for you. For administrators on WordPress 7.0 and later with a connected AI provider. The question, today's date and the log's filter options are sent to the provider, but no events.
+-   The filters in use, except search text and dates, are shown as a row above the events, and each one can be removed on its own. The row also shows filters that hide events, for example from a shared link.
 -   Experimental: when failed login throttling kicks in and the attack then stops, the log gets one event saying how many attempts were not recorded. The size of an attack stays on record after the throttling banner is gone. Not yet with Premium.
 
 **Changed**

@@ -152,9 +152,9 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 
 		$this->assertSame( [ (string) $anna_id ], array_column( $result['filters']['users'], 'id' ) );
 		$this->assertSame( 'Anna Svensson (anna@example.org)', $result['filters']['users'][0]['value'] );
-		$this->assertCount( 1, $result['not_applied'] );
-		$this->assertSame( 'No user found for "Nobody Atall".', $result['not_applied'][0] );
-		$this->assertTrue( $result['has_unmatched_users'] );
+		$this->assertCount( 1, $result['user_messages'] );
+		$this->assertStringContainsString( 'No user found for “Nobody Atall”', $result['user_messages'][0] );
+		$this->assertSame( [], $result['not_applied'] );
 	}
 
 	/**
@@ -173,9 +173,8 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 		);
 
 		$this->assertSame( [], $result['filters']['users'] );
-		$this->assertCount( 1, $result['not_applied'] );
-		$this->assertStringContainsString( 'Several users match "jonasson"', $result['not_applied'][0] );
-		$this->assertTrue( $result['has_unmatched_users'] );
+		$this->assertCount( 1, $result['user_messages'] );
+		$this->assertStringContainsString( 'Several users match “jonasson”', $result['user_messages'][0] );
 	}
 
 	/**
@@ -192,7 +191,7 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 		);
 
 		$this->assertSame( [], $result['filters']['users'] );
-		$this->assertStringContainsString( 'Several users match "Kim Berg"', $result['not_applied'][0] );
+		$this->assertStringContainsString( 'Several users match “Kim Berg”', $result['user_messages'][0] );
 	}
 
 	/**
