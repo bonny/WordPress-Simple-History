@@ -308,6 +308,79 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * Skip on WordPress before 7.0, which has no AI client or Connectors screen.
+	 */
+	private function skip_without_connectors() {
+		if ( ! function_exists( 'wp_supports_ai' ) || ! function_exists( 'wp_get_connectors' ) ) {
+			$this->markTestSkipped( 'Needs WordPress 7.0.' );
+		}
+	}
+
+	/**
+	 * @covers ::should_show_connect_hint
+	 */
+	public function test_no_connect_hint_before_wordpress_7() {
+		if ( function_exists( 'wp_get_connectors' ) ) {
+			$this->markTestSkipped( 'Needs WordPress before 7.0.' );
+		}
+
+		$data = $this->service->rest_status()->get_data();
+
+		$this->assertFalse( $data['available'] );
+		$this->assertFalse( $data['show_connect_hint'] );
+		$this->assertSame( '', $data['connectors_url'] );
+	}
+
+	/**
+	 * @covers ::rest_status
+	 * @covers ::rest_dismiss_hint
+	 */
+	public function test_connect_hint_is_shown_until_the_user_hides_it() {
+		$this->skip_without_connectors();
+		set_transient( Ask_Log_Service::SUPPORT_TRANSIENT, 'no', HOUR_IN_SECONDS );
+
+		$data = $this->service->rest_status()->get_data();
+
+		$this->assertTrue( $data['show_connect_hint'] );
+		$this->assertStringEndsWith( '/wp-admin/options-connectors.php', $data['connectors_url'] );
+
+		$this->service->rest_dismiss_hint();
+		$this->assertFalse( $this->service->rest_status()->get_data()['show_connect_hint'] );
+
+		// Hidden for that user only.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$this->assertTrue( $this->service->rest_status()->get_data()['show_connect_hint'] );
+	}
+
+	/**
+	 * @covers ::rest_status
+	 */
+	public function test_no_connect_hint_with_a_provider() {
+		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_true' );
+
+		$this->assertFalse( $this->service->rest_status()->get_data()['show_connect_hint'] );
+	}
+
+	/**
+	 * Connecting a provider would not help where AI or the box is turned off.
+	 *
+	 * @covers ::should_show_connect_hint
+	 */
+	public function test_no_connect_hint_when_switched_off() {
+		$this->skip_without_connectors();
+		set_transient( Ask_Log_Service::SUPPORT_TRANSIENT, 'no', HOUR_IN_SECONDS );
+
+		add_filter( 'wp_supports_ai', '__return_false' );
+		$this->assertFalse( Ask_Log_Service::should_show_connect_hint() );
+		remove_filter( 'wp_supports_ai', '__return_false' );
+
+		$this->assertTrue( Ask_Log_Service::should_show_connect_hint() );
+
+		add_filter( 'simple_history/ask_log/site_supports_questions', '__return_false' );
+		$this->assertFalse( Ask_Log_Service::should_show_connect_hint() );
+	}
+
+	/**
 	 * @covers ::get_system_instruction
 	 */
 	public function test_system_instruction_uses_the_askers_date() {

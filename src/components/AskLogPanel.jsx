@@ -2,6 +2,7 @@ import apiFetch from '@wordpress/api-fetch';
 import { Button, TextControl } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
+import { AskLogConnectHint } from './AskLogConnectHint';
 import { ExperimentalTag } from './ExperimentalTag';
 
 const OPEN_STORAGE_KEY = 'simpleHistoryAskLogOpen';
@@ -57,7 +58,8 @@ function storeOpen( isOpen ) {
  * filters, applied to the normal filter controls, so the user sees what was
  * set and can change it. No events are sent anywhere. See Ask_Log_Service.
  *
- * Experimental, and only rendered when a provider is connected.
+ * Experimental. Without a connected provider it renders a hint about
+ * connecting one instead (AskLogConnectHint), or nothing.
  *
  * @param {Object}   props
  * @param {Function} props.onApplyFilters Applies filters, returns a function that undoes it.
@@ -162,6 +164,15 @@ export function AskLogPanel( { onApplyFilters } ) {
 				'Only your question and the names of the log’s filters were sent to the AI provider. No events were sent.',
 				'simple-history'
 		  );
+
+	if ( status?.show_connect_hint ) {
+		return (
+			<AskLogConnectHint
+				connectorsUrl={ status.connectors_url }
+				settingsUrl={ status.experimental_setting_url }
+			/>
+		);
+	}
 
 	if ( ! status?.available ) {
 		return null;

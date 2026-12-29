@@ -30,7 +30,9 @@ use WP_REST_Server;
  * applied instead of reaching the query.
  *
  * Needs the WordPress AI client (WordPress 7.0+) and a connected provider.
- * Without them the endpoint is not registered and the page shows nothing.
+ * Without a provider the same link on the log page opens a short hint about
+ * what can be done and where to connect one, which each user can hide for
+ * good. On older WordPress, or where AI is switched off, nothing is shown.
  */
 class Ask_Log_Service extends Service {
 	/**
@@ -40,6 +42,11 @@ class Ask_Log_Service extends Service {
 	 * used to paste a document into the site owner's AI account.
 	 */
 	const MAX_QUESTION_LENGTH = 300;
+
+	/**
+	 * User meta key set when the user has hidden the hint about connecting a provider.
+	 */
+	const HINT_DISMISSED_USER_META_KEY = 'simple_history_ask_log_hint_dismissed';
 
 	/**
 	 * Most users a name in the question may match.
@@ -122,6 +129,32 @@ class Ask_Log_Service extends Service {
 		 * @param bool $supported Whether a connected AI provider can answer questions.
 		 */
 		return (bool) apply_filters( 'simple_history/ask_log/site_supports_questions', $supported );
+	}
+
+	/**
+	 * Whether to tell the current user that a provider can be connected.
+	 *
+	 * For sites where questions would work if there was a provider. So not
+	 * before WordPress 7.0, which has no Connectors screen, and not where AI
+	 * or this box is switched off: connecting a provider would not help there.
+	 *
+	 * Only call this when site_supports_questions() is false.
+	 *
+	 * @return bool
+	 */
+	public static function should_show_connect_hint() {
+		if ( ! function_exists( 'wp_supports_ai' ) || ! function_exists( 'wp_get_connectors' ) || ! wp_supports_ai() ) {
+			return false;
+		}
+
+		// Would the box show with a provider connected? A site that has turned
+		// it off with the filter answers no here too.
+		/** This filter is documented in inc/services/class-ask-log-service.php */
+		if ( ! apply_filters( 'simple_history/ask_log/site_supports_questions', true ) ) {
+			return false;
+		}
+
+		return ! get_user_meta( get_current_user_id(), self::HINT_DISMISSED_USER_META_KEY, true );
 	}
 
 	/**
@@ -232,15 +265,30 @@ class Ask_Log_Service extends Service {
 	 */
 	public function rest_status() {
 		$available = self::site_supports_questions();
+		$show_hint = ! $available && self::should_show_connect_hint();
 
 		return rest_ensure_response(
 			[
 				'available'                => $available,
 				'examples'                 => $available ? $this->get_example_questions() : [],
+				'show_connect_hint'        => $show_hint,
+				'connectors_url'           => $show_hint ? admin_url( 'options-connectors.php' ) : '',
 				// For the "Experimental" tag; only administrators see the box.
 				'experimental_setting_url' => Helpers::get_experimental_features_setting_url(),
 			]
 		);
+	}
+
+	/**
+	 * Hide the hint about connecting a provider for the current user:
+	 * POST /ask-log/dismiss-hint.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	public function rest_dismiss_hint() {
+		update_user_meta( get_current_user_id(), self::HINT_DISMISSED_USER_META_KEY, '1' );
+
+		return rest_ensure_response( [ 'dismissed' => true ] );
 	}
 
 	/**
@@ -360,9 +408,19 @@ class Ask_Log_Service extends Service {
 	}
 
 	/**
-	 * Register POST /simple-history/v1/ask-log.
+	 * Register the ask-log routes.
 	 */
 	public function register_routes() {
+		register_rest_route(
+			'simple-history/v1',
+			'/ask-log/dismiss-hint',
+			[
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'rest_dismiss_hint' ],
+				'permission_callback' => [ $this, 'rest_permission_check' ],
+			]
+		);
+
 		register_rest_route(
 			'simple-history/v1',
 			'/ask-log',

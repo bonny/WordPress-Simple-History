@@ -54,6 +54,9 @@ function simple_history_cleanup_site() {
 	// Per-user dismissal of the failed email notice.
 	delete_metadata( 'user', 0, 'simple_history_mail_failures_dismissed', '', true );
 
+	// Per-user dismissal of the hint about connecting an AI provider.
+	delete_metadata( 'user', 0, 'simple_history_ask_log_hint_dismissed', '', true );
+
 	// Remove database tables.
 	$table_name = $wpdb->prefix . 'simple_history';
 	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange

@@ -15,6 +15,13 @@ function wp_supports_ai(): bool {
 }
 
 /**
+ * @return array<string, array<string, mixed>>
+ */
+function wp_get_connectors(): array {
+	return [];
+}
+
+/**
  * @param mixed $prompt
  * @return WP_AI_Client_Prompt_Builder
  */

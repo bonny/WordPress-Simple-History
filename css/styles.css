@@ -4164,6 +4164,17 @@ a.sh-SettingsTabs-link:hover {
 	font-size: 12px;
 }
 
+.SimpleHistory-askLog__hintText {
+	margin: 0 0 4px;
+}
+
+.SimpleHistory-askLog__hintActions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 10px;
+}
+
 .SimpleHistory-askLog__error {
 	margin: 8px 0 0;
 	color: #b32d2e;
