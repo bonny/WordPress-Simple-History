@@ -113,6 +113,7 @@ export function AskLogPanel( {
 	const hasReachedAppliedRef = useRef( false );
 	const askButtonRef = useRef( null );
 	const questionRef = useRef( null );
+	const requestRef = useRef( null );
 
 	// The answer arrives long after the question was sent, so read the
 	// filters as they are then.
@@ -180,6 +181,9 @@ export function AskLogPanel( {
 		}
 
 		const askedWithKey = filtersKey;
+		const request = new AbortController();
+
+		requestRef.current = request;
 
 		setIsAsking( true );
 		setNotice( null );
@@ -190,10 +194,12 @@ export function AskLogPanel( {
 				path: '/simple-history/v1/ask-log',
 				method: 'POST',
 				data: { question: trimmedQuestion, today: getBrowserToday() },
+				signal: request.signal,
 			} );
 
-			// The user went on to the table view, where this box is not shown.
-			if ( ! isMountedRef.current ) {
+			// The user closed the box, or went on to the table view, where it
+			// is not shown.
+			if ( request.signal.aborted || ! isMountedRef.current ) {
 				return;
 			}
 
@@ -236,7 +242,7 @@ export function AskLogPanel( {
 			setResult( { response, applied } );
 			setStatusMessage( null );
 		} catch ( error ) {
-			if ( ! isMountedRef.current ) {
+			if ( request.signal.aborted || ! isMountedRef.current ) {
 				return;
 			}
 
@@ -253,10 +259,29 @@ export function AskLogPanel( {
 				details: error?.data?.provider_message,
 			} );
 		} finally {
-			if ( isMountedRef.current ) {
+			// A cancelled question must not end the wait for the next one.
+			if ( isMountedRef.current && requestRef.current === request ) {
 				setIsAsking( false );
 			}
 		}
+	};
+
+	// Closing the box while a question is being read cancels it. The question
+	// stays in the field, to ask again.
+	const handleToggle = () => {
+		if ( isOpen && isAsking ) {
+			requestRef.current?.abort();
+			requestRef.current = null;
+			setIsAsking( false );
+			setStatusMessage(
+				__(
+					'Question cancelled. Your filters are unchanged.',
+					'simple-history'
+				)
+			);
+		}
+
+		setIsOpen( ! isOpen );
 	};
 
 	const handleExample = ( example ) => {
@@ -348,16 +373,16 @@ export function AskLogPanel( {
 						'“Hide my own events” was turned off, because you asked about yourself.',
 						'simple-history'
 					),
-				applied.shownUsers.length > 0 &&
+				applied.shownAgain.length > 0 &&
 					sprintf(
-						/* translators: %s: names of users whose events were hidden. */
+						/* translators: %s: what was hidden, for example a user or a message type. */
 						_n(
-							'This user was hidden and is now shown: %s',
-							'These users were hidden and are now shown: %s',
-							applied.shownUsers.length,
+							'This was hidden and is now shown: %s',
+							'These were hidden and are now shown: %s',
+							applied.shownAgain.length,
 							'simple-history'
 						),
-						applied.shownUsers.join( ', ' )
+						applied.shownAgain.join( ', ' )
 					),
 		  ].filter( Boolean )
 		: [];
@@ -391,7 +416,7 @@ export function AskLogPanel( {
 		<div className="SimpleHistory-askLog">
 			<Button
 				variant="link"
-				onClick={ () => setIsOpen( ! isOpen ) }
+				onClick={ handleToggle }
 				aria-expanded={ isOpen }
 				aria-controls="SimpleHistory-askLog-panel"
 				className="SimpleHistory-askLog__toggle"

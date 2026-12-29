@@ -758,61 +758,128 @@ function EventsGUI() {
 	//
 	// Returns what the box needs to describe the answer: a function that puts
 	// the previous filters back, the key of the filters it set (see
-	// getFiltersKey), and which hidden users it had to show.
-	const askLogExclusionsRef = useRef( { ownEvents: false, messages: [] } );
+	// getFiltersKey), and what was hidden before but is shown now.
+	const askLogExclusionsRef = useRef( {} );
 
 	const applyAskLogFilters = useCallback(
 		( filters ) => {
 			const previousExclusions = askLogExclusionsRef.current;
+			const addedExclusions = {};
+			const exclusionChanges = {};
+			let shownOwnEvents = false;
+			const shownAgain = [];
 
 			const isCurrentUser = ( user ) =>
 				String( user.id ) === String( currentUserId );
-			const messageTypeKey = ( messageType ) =>
-				messageType.search_options.join( ',' );
+			const levelOption = ( level ) =>
+				LOGLEVELS_OPTIONS.find(
+					( option ) =>
+						option.value === level.toLowerCase() ||
+						option.label === level
+				);
 
-			// What the user has chosen to hide, without what the last
-			// answer hid.
-			const ownExcludeUsers = previousExclusions.ownEvents
-				? excludeUsers.filter( ( user ) => ! isCurrentUser( user ) )
-				: excludeUsers;
-			const ownExcludeMessages = excludeMessages.filter(
-				( messageType ) =>
-					! previousExclusions.messages.includes(
-						messageTypeKey( messageType )
-					)
-			);
+			// Merge what the answer hides with what the user has chosen to
+			// hide. What the last answer hid goes first. What the question
+			// asks about is shown even if it was hidden, for example "What
+			// did I change today?" with "Hide my own events" on. The box
+			// says so.
+			const mergeExclusion = ( key, added, asked, getKey ) => {
+				const previousKeys = previousExclusions[ key ] || [];
+				const askedKeys = asked.map( getKey );
+				const own = activeFilters[ key ].filter(
+					( item ) => ! previousKeys.includes( getKey( item ) )
+				);
+				const kept = own.filter(
+					( item ) => ! askedKeys.includes( getKey( item ) )
+				);
+				const keptKeys = kept.map( getKey );
+				const newItems = added.filter(
+					( item ) => ! keptKeys.includes( getKey( item ) )
+				);
 
-			// Users the answer asks about are shown even if they were hidden,
-			// for example "What did I change today?" with "Hide my own events"
-			// on. The box says so.
-			const answerUserIds = filters.users.map( ( user ) =>
-				String( user.id )
-			);
-			const shownUsers = ownExcludeUsers.filter( ( user ) =>
-				answerUserIds.includes( String( user.id ) )
-			);
-			const nextExcludeUsers = ownExcludeUsers.filter(
-				( user ) => ! answerUserIds.includes( String( user.id ) )
-			);
+				exclusionChanges[ key ] = [ ...kept, ...newItems ];
+				addedExclusions[ key ] = newItems.map( getKey );
+
+				return own.filter( ( item ) => ! kept.includes( item ) );
+			};
 
 			// "Not me" ticks "Hide my own events".
-			const addsOwnEvents =
-				Boolean( filters.exclude_current_user && currentUserId ) &&
-				! nextExcludeUsers.some( isCurrentUser );
+			const usersToHide =
+				filters.exclude_current_user && currentUserId
+					? [
+							...filters.exclude_users,
+							{ id: String( currentUserId ), value: 'Me' },
+					  ]
+					: filters.exclude_users;
 
-			if ( addsOwnEvents ) {
-				nextExcludeUsers.push( {
-					id: String( currentUserId ),
-					value: 'Me',
-				} );
-			}
+			mergeExclusion(
+				'excludeUsers',
+				usersToHide,
+				filters.users,
+				( user ) => String( user.id )
+			).forEach( ( user ) => {
+				if ( isCurrentUser( user ) ) {
+					shownOwnEvents = true;
+				} else {
+					shownAgain.push( user.value );
+				}
+			} );
 
-			// "Except logins" hides those message types.
-			const ownMessageKeys = ownExcludeMessages.map( messageTypeKey );
-			const addedMessages = filters.exclude_messages.filter(
-				( messageType ) =>
-					! ownMessageKeys.includes( messageTypeKey( messageType ) )
+			mergeExclusion(
+				'excludeMessages',
+				filters.exclude_messages,
+				filters.messages,
+				( messageType ) => messageType.search_options.join( ',' )
+			).forEach( ( messageType ) =>
+				shownAgain.push( messageType.value )
 			);
+
+			mergeExclusion(
+				'excludeLevels',
+				filters.exclude_levels,
+				filters.levels,
+				( level ) => levelOption( level )?.value ?? level
+			).forEach( ( level ) =>
+				shownAgain.push( levelOption( level )?.label ?? level )
+			);
+
+			mergeExclusion(
+				'excludeRoles',
+				filters.exclude_roles,
+				filters.roles,
+				String
+			).forEach( ( role ) =>
+				shownAgain.push(
+					searchOptions?.user_roles?.find(
+						( option ) => option.value === role
+					)?.label ?? role
+				)
+			);
+
+			mergeExclusion(
+				'excludeInitiator',
+				filters.exclude_initiator,
+				filters.initiator,
+				( initiator ) => initiator.initiator_key || initiator.value
+			).forEach( ( initiator ) => shownAgain.push( initiator.value ) );
+
+			// Only one text can be hidden at a time, so a new one replaces
+			// the user's own.
+			const ownExcludeSearch =
+				activeFilters.excludeSearch === previousExclusions.excludeSearch
+					? ''
+					: activeFilters.excludeSearch;
+
+			exclusionChanges.excludeSearch =
+				filters.exclude_q || ownExcludeSearch;
+			addedExclusions.excludeSearch =
+				filters.exclude_q && filters.exclude_q !== ownExcludeSearch
+					? filters.exclude_q
+					: '';
+
+			if ( addedExclusions.excludeSearch && ownExcludeSearch.trim() ) {
+				shownAgain.push( `“${ ownExcludeSearch.trim() }”` );
+			}
 
 			// UTC midnight of the day, as the date pickers store it, so the
 			// URL keeps the same calendar day in every time zone.
@@ -838,8 +905,7 @@ function EventsGUI() {
 				context: '',
 				metadata: '',
 				aiOnly: false,
-				excludeUsers: nextExcludeUsers,
-				excludeMessages: [ ...ownExcludeMessages, ...addedMessages ],
+				...exclusionChanges,
 			};
 
 			// A question that names no time keeps the dates already chosen,
@@ -858,30 +924,19 @@ function EventsGUI() {
 			}
 
 			updateFilters( changes );
-			askLogExclusionsRef.current = {
-				ownEvents: addsOwnEvents,
-				messages: addedMessages.map( messageTypeKey ),
-			};
+			askLogExclusionsRef.current = addedExclusions;
 
 			return {
 				appliedKey: getFiltersKey( { ...activeFilters, ...changes } ),
-				shownOwnEvents: shownUsers.some( isCurrentUser ),
-				shownUsers: shownUsers
-					.filter( ( user ) => ! isCurrentUser( user ) )
-					.map( ( user ) => user.value ),
+				shownOwnEvents,
+				shownAgain,
 				undo: () => {
 					updateFilters( activeFilters );
 					askLogExclusionsRef.current = previousExclusions;
 				},
 			};
 		},
-		[
-			activeFilters,
-			updateFilters,
-			currentUserId,
-			excludeUsers,
-			excludeMessages,
-		]
+		[ activeFilters, updateFilters, currentUserId, searchOptions ]
 	);
 
 	// Hide every event with the same logger and message key as this event

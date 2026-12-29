@@ -55,9 +55,14 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 				'current_user'     => false,
 				'exclude_current_user' => false,
 				'exclude_message_type_ids' => [],
+				'exclude_user_names' => [],
 				'levels'           => [],
 				'initiators'       => [],
 				'roles'            => [],
+				'exclude_levels'      => [],
+				'exclude_initiators'  => [],
+				'exclude_roles'       => [],
+				'exclude_search_text' => '',
 				'not_applied'      => [],
 			],
 			$overrides
@@ -212,6 +217,9 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 				[ true, [ 'search_text' => 'Akismet' ] ],
 				[ true, [ 'exclude_current_user' => true ] ],
 				[ true, [ 'exclude_message_type_ids' => [ 0 ] ] ],
+				[ true, [ 'exclude_levels' => [ 'debug' ] ] ],
+				[ true, [ 'exclude_search_text' => 'Akismet' ] ],
+				[ false, [ 'exclude_user_names' => [ 'Nobody Atall' ] ] ],
 			] as [ $expected, $overrides ]
 		) {
 			$result = $this->service->answer_to_filters( $this->answer( $overrides ), $catalog );
@@ -281,6 +289,62 @@ class AskLogServiceTest extends \Codeception\TestCase\WPTestCase {
 
 		$this->assertFalse( $filters['exclude_current_user'] );
 		$this->assertFalse( $this->service->answer_to_filters( $this->answer(), $catalog )['filters']['exclude_current_user'] );
+	}
+
+	/**
+	 * Levels, initiators, roles and words can be left out too.
+	 *
+	 * @covers ::answer_to_filters
+	 */
+	public function test_exclude_levels_initiators_roles_and_words() {
+		$filters = $this->service->answer_to_filters(
+			$this->answer(
+				[
+					'levels'              => [ 'error' ],
+					// Asked for and left out at once: asking wins.
+					'exclude_levels'      => [ 'debug', 'debug', 'error', 'catastrophic', 7 ],
+					'exclude_initiators'  => [ 'wp_cli', 'robot' ],
+					'exclude_roles'       => [ 'editor', 'overlord' ],
+					'exclude_search_text' => ' <b>Akismet</b> ',
+				]
+			),
+			$this->service->get_filter_catalog()
+		)['filters'];
+
+		$this->assertSame( [ 'error' ], $filters['levels'] );
+		$this->assertSame( [ 'debug' ], $filters['exclude_levels'] );
+		$this->assertSame( [ 'wp_cli' ], array_column( $filters['exclude_initiator'], 'initiator_key' ) );
+		$this->assertSame( [ 'editor' ], $filters['exclude_roles'] );
+		$this->assertSame( 'Akismet', $filters['exclude_q'] );
+	}
+
+	/**
+	 * Users to leave out are matched on this site, like users to show.
+	 *
+	 * @covers ::answer_to_filters
+	 * @covers ::match_user_names
+	 */
+	public function test_exclude_users() {
+		$anna_id = self::factory()->user->create( [ 'display_name' => 'Anna Svensson' ] );
+		$erik_id = self::factory()->user->create( [ 'display_name' => 'Erik Holm' ] );
+		$me      = wp_get_current_user();
+
+		$result = $this->service->answer_to_filters(
+			$this->answer(
+				[
+					'user_names'         => [ 'Erik Holm' ],
+					'exclude_user_names' => [ 'Anna Svensson', 'Erik Holm', $me->user_login, 'Nobody Atall' ],
+				]
+			),
+			$this->service->get_filter_catalog()
+		);
+
+		$filters = $result['filters'];
+
+		$this->assertSame( [ (string) $erik_id ], array_column( $filters['users'], 'id' ) );
+		$this->assertSame( [ (string) $anna_id ], array_column( $filters['exclude_users'], 'id' ) );
+		$this->assertTrue( $filters['exclude_current_user'], 'Leaving yourself out by name is "Hide my own events".' );
+		$this->assertCount( 1, $result['user_messages'] );
 	}
 
 	/**

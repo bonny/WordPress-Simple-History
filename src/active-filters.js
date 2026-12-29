@@ -352,7 +352,7 @@ export function getFiltersSummary(
 		parts.push(
 			pair(
 				__( 'Hiding', 'simple-history' ),
-				hidden.map( ( chip ) => chip.value ).join( ', ' )
+				hidden.map( getChipText ).join( ', ' )
 			)
 		);
 	}

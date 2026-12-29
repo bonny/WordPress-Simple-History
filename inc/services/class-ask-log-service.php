@@ -777,11 +777,14 @@ class Ask_Log_Service extends Service {
 			'- user_names: names, usernames or email addresses of people the question is about, exactly as written in the question. The site matches them to users itself.',
 			'- current_user: true when the question is about the person asking ("me", "I", "my").',
 			'- exclude_current_user: true when the question leaves out the person asking ("not me", "everyone but me", "by others").',
+			'- exclude_user_names: like user_names, for people the question leaves out ("everyone except Anna").',
 			'- exclude_message_type_ids: numbers from the message type list below, for kinds of events the question leaves out ("except logins", "but not plugin updates"). Can be combined with message_type_ids to leave out part of a group.',
 			'- levels: log levels, only when the question is about severity, warnings or errors.',
 			'- initiators: who or what caused the event, only when the question says so (for example WP-CLI, WordPress itself, a visitor who is not logged in).',
 			'- roles: user roles, only when the question names a role.',
-			'- not_applied: the parts of the question these filters cannot express (counting, comparing, "why", "unusual", countries, leaving out a named user, a role, a log level, an initiator or a word), quoted in the words of the question, at most 8 words each. No explanations and no advice. Leave out names that are in user_names. Empty list when everything fits.',
+			'- exclude_levels, exclude_initiators, exclude_roles: the same values, for what the question leaves out ("no debug events", "not from WP-CLI", "except administrators").',
+			'- exclude_search_text: one word or phrase that must not appear in the event message ("nothing about Akismet"). Only when no other exclude field covers it. There is room for one: name any others in not_applied.',
+			'- not_applied: the parts of the question these filters cannot express (counting, comparing, "why", "unusual", countries), quoted in the words of the question, at most 8 words each. No explanations and no advice. Leave out names that are in user_names or exclude_user_names. Empty list when everything fits.',
 			'Leave a field empty rather than guess.',
 			'',
 			'Message types:',
@@ -840,9 +843,14 @@ class Ask_Log_Service extends Service {
 					'type'  => 'array',
 					'items' => [ 'type' => 'integer' ],
 				],
+				'exclude_user_names'       => $string_list(),
 				'levels'                   => $string_list( $catalog['levels'] ),
 				'initiators'               => $string_list( array_keys( $catalog['initiators'] ) ),
 				'roles'                    => $string_list( array_keys( $catalog['roles'] ) ),
+				'exclude_levels'           => $string_list( $catalog['levels'] ),
+				'exclude_initiators'       => $string_list( array_keys( $catalog['initiators'] ) ),
+				'exclude_roles'            => $string_list( array_keys( $catalog['roles'] ) ),
+				'exclude_search_text'      => [ 'type' => 'string' ],
 				'not_applied'              => $string_list(),
 			],
 			'required'             => [
@@ -855,9 +863,14 @@ class Ask_Log_Service extends Service {
 				'current_user',
 				'exclude_current_user',
 				'exclude_message_type_ids',
+				'exclude_user_names',
 				'levels',
 				'initiators',
 				'roles',
+				'exclude_levels',
+				'exclude_initiators',
+				'exclude_roles',
+				'exclude_search_text',
 				'not_applied',
 			],
 			'additionalProperties' => false,
@@ -895,10 +908,15 @@ class Ask_Log_Service extends Service {
 			'users'                => [],
 			'initiator'            => [],
 			'roles'                => [],
-			// Only exclusions the log page shows, so nothing is hidden
-			// without the user seeing why.
+			// The log page shows each of these in its row of active filters,
+			// so nothing is hidden without the user seeing why.
 			'exclude_current_user' => false,
+			'exclude_users'        => [],
 			'exclude_messages'     => [],
+			'exclude_levels'       => [],
+			'exclude_initiator'    => [],
+			'exclude_roles'        => [],
+			'exclude_q'            => '',
 		];
 
 		// Dates.
@@ -969,41 +987,89 @@ class Ask_Log_Service extends Service {
 			$filters['q'] = self::clean_text( $answer['search_text'], 100 );
 		}
 
-		// Levels, initiators and roles: only known values.
-		$filters['levels'] = array_values( array_intersect( (array) ( $answer['levels'] ?? [] ), $catalog['levels'] ) );
+		if ( is_string( $answer['exclude_search_text'] ?? null ) ) {
+			$filters['exclude_q'] = self::clean_text( $answer['exclude_search_text'], 100 );
+		}
 
-		foreach ( (array) ( $answer['initiators'] ?? [] ) as $initiator ) {
-			if ( ! is_string( $initiator ) || ! isset( $catalog['initiators'][ $initiator ] ) ) {
-				continue;
-			}
+		// Levels, initiators and roles: only known values. Asking for something
+		// and leaving it out at once would give an empty list, so asking wins,
+		// here and for users below.
+		$known = static function ( $field, $allowed ) use ( $answer ) {
+			$values = array_filter( (array) ( $answer[ $field ] ?? [] ), 'is_string' );
 
-			$label                  = $catalog['initiators'][ $initiator ];
-			$filters['initiator'][] = [
+			return array_values( array_unique( array_intersect( $values, $allowed ) ) );
+		};
+
+		$levels     = $catalog['levels'];
+		$initiators = array_map( 'strval', array_keys( $catalog['initiators'] ) );
+		$roles      = array_map( 'strval', array_keys( $catalog['roles'] ) );
+
+		$filters['levels']         = $known( 'levels', $levels );
+		$filters['exclude_levels'] = $known( 'exclude_levels', array_diff( $levels, $filters['levels'] ) );
+		$filters['roles']          = $known( 'roles', $roles );
+		$filters['exclude_roles']  = $known( 'exclude_roles', array_diff( $roles, $filters['roles'] ) );
+
+		$to_initiator_option = static function ( $initiator ) use ( $catalog ) {
+			$label = $catalog['initiators'][ $initiator ];
+
+			return [
 				'value'          => $label,
 				'initiator_key'  => $initiator,
 				'search_options' => [ $label ],
 			];
-		}
+		};
 
-		foreach ( (array) ( $answer['roles'] ?? [] ) as $role ) {
-			if ( ! is_string( $role ) || ! isset( $catalog['roles'][ $role ] ) ) {
-				continue;
-			}
-
-			$filters['roles'][] = $role;
-		}
-
-		$filters['roles'] = array_values( array_unique( $filters['roles'] ) );
+		$shown_initiators             = $known( 'initiators', $initiators );
+		$filters['initiator']         = array_map( $to_initiator_option, $shown_initiators );
+		$filters['exclude_initiator'] = array_map(
+			$to_initiator_option,
+			$known( 'exclude_initiators', array_diff( $initiators, $shown_initiators ) )
+		);
 
 		// Users: matched here, never sent to the AI.
-		$user_ids      = [];
-		$user_messages = [];
+		$current_user_id = get_current_user_id();
+		$shown_users     = $this->match_user_names( $answer['user_names'] ?? [] );
+		$excluded_users  = $this->match_user_names( $answer['exclude_user_names'] ?? [] );
+		$user_ids        = $shown_users['ids'];
 
-		if ( ! empty( $answer['current_user'] ) && get_current_user_id() ) {
-			$user_ids[] = get_current_user_id();
+		if ( ! empty( $answer['current_user'] ) && $current_user_id ) {
+			array_unshift( $user_ids, $current_user_id );
 		}
 
-		foreach ( (array) ( $answer['user_names'] ?? [] ) as $name ) {
+		$excluded_user_ids = array_diff( $excluded_users['ids'], $user_ids );
+
+		// Leaving yourself out, by name or as "not me", is "Hide my own events".
+		$filters['exclude_current_user'] = $current_user_id
+			&& ! in_array( $current_user_id, $user_ids, true )
+			&& ( ! empty( $answer['exclude_current_user'] ) || in_array( $current_user_id, $excluded_user_ids, true ) );
+
+		$filters['users']         = $this->get_user_options( $user_ids );
+		$filters['exclude_users'] = $this->get_user_options( array_diff( $excluded_user_ids, [ $current_user_id ] ) );
+
+		$user_messages = array_merge( $shown_users['messages'], $excluded_users['messages'] );
+
+		return [
+			'filters'       => $filters,
+			// Without any, the log page leaves its filters as they are.
+			'has_filters'   => array_filter( $filters ) !== [],
+			// Names that could not be used, and what to do about it.
+			'user_messages' => array_values( array_unique( $user_messages ) ),
+			'not_applied'   => array_values( array_unique( $not_applied ) ),
+		];
+	}
+
+	/**
+	 * Match names from the question to users on this site.
+	 *
+	 * @param mixed $names Names, usernames or email addresses from the answer.
+	 * @return array{ids: int[], messages: string[]} User IDs, and what to tell
+	 *                                               about names that can't be used.
+	 */
+	protected function match_user_names( $names ) {
+		$ids      = [];
+		$messages = [];
+
+		foreach ( (array) $names as $name ) {
 			if ( ! is_string( $name ) || trim( $name ) === '' ) {
 				continue;
 			}
@@ -1012,7 +1078,7 @@ class Ask_Log_Service extends Service {
 			$matches = $this->find_users( $name );
 
 			if ( empty( $matches ) || count( $matches ) > self::MAX_MATCHED_USERS ) {
-				$user_messages[] = sprintf(
+				$messages[] = sprintf(
 					empty( $matches )
 						/* translators: %s: a name from the question. */
 						? __( 'No user found for “%s”. Check the spelling, or use a username or email address.', 'simple-history' )
@@ -1024,14 +1090,24 @@ class Ask_Log_Service extends Service {
 				continue;
 			}
 
-			$user_ids = array_merge( $user_ids, $matches );
+			$ids = array_merge( $ids, $matches );
 		}
 
-		// Asking for your own events and leaving them out at once would give an
-		// empty list, so asking for them wins.
-		$filters['exclude_current_user'] = ! empty( $answer['exclude_current_user'] )
-			&& get_current_user_id()
-			&& ! in_array( get_current_user_id(), $user_ids, true );
+		return [
+			'ids'      => $ids,
+			'messages' => $messages,
+		];
+	}
+
+	/**
+	 * Users as the log page's Users filter holds them, with the same label as
+	 * a user picked by hand.
+	 *
+	 * @param int[] $user_ids User IDs.
+	 * @return array<int, array{id: string, value: string}>
+	 */
+	protected function get_user_options( $user_ids ) {
+		$options = [];
 
 		foreach ( array_unique( $user_ids ) as $user_id ) {
 			$user = get_userdata( $user_id );
@@ -1040,21 +1116,13 @@ class Ask_Log_Service extends Service {
 				continue;
 			}
 
-			// Same label as a user picked in the Users filter.
-			$filters['users'][] = [
+			$options[] = [
 				'id'    => (string) $user->ID,
 				'value' => $user->display_name . ' (' . $user->user_email . ')',
 			];
 		}
 
-		return [
-			'filters'       => $filters,
-			// Without any, the log page leaves its filters as they are.
-			'has_filters'   => array_filter( $filters ) !== [],
-			// Names that could not be used, and what to do about it.
-			'user_messages' => array_values( array_unique( $user_messages ) ),
-			'not_applied'   => array_values( array_unique( $not_applied ) ),
-		];
+		return $options;
 	}
 
 	/**
