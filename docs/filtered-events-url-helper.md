@@ -62,7 +62,7 @@ The function accepts an array of filter arguments. Each one is written to the UR
 
 ### Exclusion parameters
 
-These hide events that match, instead of showing only events that match. The events page reads them from the URL, but there are no controls for most of them in the filter panel yet.
+These hide events that match, instead of showing only events that match. On the events page they are set with "is not" in a filter's window.
 
 - **`exclude_search`** (string) - Hide events containing these words (`exclude-search`)
 - **`exclude_loglevels`** (array) - Hide these log levels (`exclude-levels`, comma-separated).
@@ -218,9 +218,8 @@ http://example.com/wp-admin/admin.php?page=simple_history_admin_menu_page&users=
 |                         | `get_filtered_events_url()`                                     | `get_filtered_history_url()`                                          |
 | ----------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------- |
 | Base URL                | Always `admin.php?page=simple_history_admin_menu_page`          | `Helpers::get_history_admin_url()`, which follows the menu location setting |
-| Arguments               | `users`, `date`, `search`, `loglevels`, `messages`, `initiators`, `context`, `exclude_*` | `date`, `from`, `to`, `context`, `show_filters`, `messages`           |
+| Arguments               | `users`, `date`, `search`, `loglevels`, `messages`, `initiators`, `context`, `exclude_*` | `date`, `from`, `to`, `context`, `messages`                           |
 | Custom date range       | No                                                              | Yes: `date => 'customRange'` with `from` and `to` as `Y-m-d`          |
-| Open the filter panel   | No                                                              | Yes: `show_filters => true` writes `show-filters=1`                   |
 | Used by                 | Stats dashboard user links, History Insights sidebar            | Weekly email report, `get_post_history_url()`                         |
 
 Its arguments:
@@ -229,7 +228,6 @@ Its arguments:
 - **`from`** (string) - Start date as `Y-m-d`. Only used with `date` set to `'customRange'`.
 - **`to`** (string) - End date as `Y-m-d`. Only used with `date` set to `'customRange'`.
 - **`context`** (string) - Context filter, for example `'post_id:123'`.
-- **`show_filters`** (bool) - Expand the filter panel when the page opens. Default false.
 - **`messages`** (array) - Message type filter objects with `value` and `search_options`, same shape as above. Appended by hand with `rawurlencode( wp_json_encode() )` because `add_query_arg()` would double-encode it.
 
 ```php
@@ -237,7 +235,6 @@ $url = Helpers::get_filtered_history_url([
     'date'         => 'customRange',
     'from'         => '2025-04-01',
     'to'           => '2025-04-07',
-    'show_filters' => true,
     'messages'     => [
         [
             'value'          => 'Posts',
@@ -249,9 +246,9 @@ $url = Helpers::get_filtered_history_url([
 
 The other parameters go through `add_query_arg()`, which does not encode values, so the same `esc_url()` rule applies on output.
 
-`Helpers::get_post_history_url( $post_id, $args )` is a wrapper around `get_filtered_history_url()` for one post: it sets `context` to `post_id:<id>`, defaults to all dates with the filter panel open, and filters on the created, updated, trashed, deleted and restored post messages unless you pass your own `search_options` and `label`.
+`Helpers::get_post_history_url( $post_id, $args )` is a wrapper around `get_filtered_history_url()` for one post: it sets `context` to `post_id:<id>`, defaults to all dates, and filters on the created, updated, trashed, deleted and restored post messages unless you pass your own `search_options` and `label`.
 
-Pick `get_filtered_history_url()` when you need a custom date range, the open filter panel, or a link that respects the menu location. Pick `get_filtered_events_url()` when you need the users filter or the exclusion filters.
+Pick `get_filtered_history_url()` when you need a custom date range or a link that respects the menu location. Pick `get_filtered_events_url()` when you need the users filter or the exclusion filters.
 
 ## Why This Helper Exists
 

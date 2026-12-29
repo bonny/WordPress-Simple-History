@@ -159,15 +159,15 @@ class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
 		$has_failed_login_limit = Failed_Login_Limit_Service::is_active();
 
 		$data = [
-			'dates'                           => Helpers::get_data_for_date_filter(),
-			'loggers'                         => $this->get_loggers_and_messages(),
-			'initiators'                      => $this->get_initiator_options(),
-			'user_roles'                      => $this->get_user_role_options(),
-			'pager_size'                      => [
+			'dates'                              => Helpers::get_data_for_date_filter(),
+			'loggers'                            => $this->get_loggers_and_messages(),
+			'initiators'                         => $this->get_initiator_options(),
+			'user_roles'                         => $this->get_user_role_options(),
+			'pager_size'                         => [
 				'page'      => (int) Helpers::get_pager_size(),
 				'dashboard' => (int) Helpers::get_pager_size_dashboard(),
 			],
-			'new_events_check_interval'       => Helpers::get_new_events_check_interval(),
+			'new_events_check_interval'          => Helpers::get_new_events_check_interval(),
 			/**
 			 * Filters the Google Maps API key that is used
 			 * to render a static map image.
@@ -176,28 +176,29 @@ class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
 			 *
 			 * @param string $api_key The API key to use. Default is empty string, causing no Map image to be outputted.
 			 */
-			'maps_api_key'                    => apply_filters( 'simple_history/maps_api_key', '' ),
-			'addons'                          => [
+			'maps_api_key'                       => apply_filters( 'simple_history/maps_api_key', '' ),
+			'addons'                             => [
 				'addons'                       => $addons_service->get_addon_plugins(),
 				'has_extended_settings_add_on' => $addons_service->has_add_on( 'simple-history-extended-settings' ),
 				'has_premium_add_on'           => $addons_service->has_add_on( 'simple-history-premium' ),
 			],
-			'has_failed_login_limit'          => $has_failed_login_limit,
-			'failed_login_limit_threshold'    => $has_failed_login_limit
+			'has_failed_login_limit'             => $has_failed_login_limit,
+			'failed_login_limit_threshold'       => $has_failed_login_limit
 				? Failed_Login_Limit_Service::get_threshold()
 				: 0,
-			'failed_login_suppressed_count'   => $has_failed_login_limit
+			'failed_login_suppressed_count'      => $has_failed_login_limit
 				? Failed_Login_Limit_Service::get_last_suppressed_count()
 				: 0,
-			'experimental_features_enabled'   => Helpers::experimental_features_is_enabled(),
-			'reactions_enabled'               => Helpers::reactions_are_enabled(),
-			'events_admin_page_url'           => Helpers::get_history_admin_url(),
-			'settings_page_url'               => Helpers::get_settings_page_url(),
-			'stats_page_url'                  => admin_url( 'admin.php?page=simple_history_stats_page' ),
-			'current_user_id'                 => get_current_user_id(),
-			'current_user_name'               => wp_get_current_user()->display_name,
-			'current_user_can_manage_options' => current_user_can( 'manage_options' ),
-			'stats'                           => [
+			'experimental_features_enabled'      => Helpers::experimental_features_is_enabled(),
+			'reactions_enabled'                  => Helpers::reactions_are_enabled(),
+			'events_admin_page_url'              => Helpers::get_history_admin_url(),
+			'settings_page_url'                  => Helpers::get_settings_page_url(),
+			'stats_page_url'                     => admin_url( 'admin.php?page=simple_history_stats_page' ),
+			'current_user_id'                    => get_current_user_id(),
+			'current_user_name'                  => wp_get_current_user()->display_name,
+			'current_user_can_manage_options'    => current_user_can( 'manage_options' ),
+			'current_user_can_view_ip_addresses' => Helpers::current_user_can_view_ip_addresses(),
+			'stats'                              => [
 				'num_events_today'       => Helpers::get_num_events_today(),
 				'num_events_last_7_days' => Helpers::get_num_events_last_n_days( 7 ),
 			],

@@ -213,7 +213,7 @@ const FILTER_KINDS = [
 			LOGLEVELS_OPTIONS.map( ( { value, label } ) => ( {
 				key: value,
 				label,
-				// The filter panel reads labels, the API's exclusions slugs.
+				// Links to these filters hold labels, links that hide levels slugs.
 				item: label,
 				excludedItem: value,
 			} ) ),

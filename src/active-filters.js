@@ -70,6 +70,43 @@ export function getFiltersKey( filters ) {
 }
 
 /**
+ * Text before the values of a filter, as in "User is not: Anna".
+ *
+ * @param {string} filterId Name of the filter, e.g. "excludeUsers".
+ * @return {string} Text.
+ */
+export function getFilterLabel( filterId ) {
+	switch ( filterId ) {
+		case 'metadata':
+			/* translators: a filter. The text it looks for follows after a colon. */
+			return __( 'Event metadata contains', 'simple-history' );
+		case 'excludeUsers':
+			/* translators: a filter that hides events. What it hides follows after a colon, e.g. "User is not: Anna, Ben". */
+			return __( 'User is not', 'simple-history' );
+		case 'excludeRoles':
+			/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Role is not: Editor". */
+			return __( 'Role is not', 'simple-history' );
+		case 'excludeMessages':
+			/* translators: a filter that hides events. What it hides follows after a colon. */
+			return __( 'Message type is not', 'simple-history' );
+		case 'excludeLevels':
+			/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Log level is not: Debug". */
+			return __( 'Log level is not', 'simple-history' );
+		case 'excludeLoggers':
+			/* translators: a filter that hides events. What it hides follows after a colon. */
+			return __( 'Logger is not', 'simple-history' );
+		case 'excludeInitiator':
+			/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Initiator is not: WP-CLI". */
+			return __( 'Initiator is not', 'simple-history' );
+		case 'excludeContext':
+			/* translators: a filter that hides events. What it hides follows after a colon. */
+			return __( 'Context is not', 'simple-history' );
+		default:
+			return getFilterKind( filterId ).getName();
+	}
+}
+
+/**
  * The filters in use as chips, one per filter.
  *
  * Date and search text are not here: they have their own fields, always
@@ -85,12 +122,12 @@ export function getFiltersKey( filters ) {
 export function getFilterChips( filters, searchOptions, currentUserId ) {
 	const chips = [];
 
-	const add = ( key, label, items, getValue, getFullValue = getValue ) => {
+	const add = ( key, items, getValue, getFullValue = getValue ) => {
 		if ( items.length > 0 ) {
 			chips.push( {
 				id: key,
 				isExcluded: key.startsWith( 'exclude' ),
-				label,
+				label: getFilterLabel( key ),
 				values: items.map( getValue ),
 				fullValues: items.map( getFullValue ),
 				without: { [ key ]: Array.isArray( filters[ key ] ) ? [] : '' },
@@ -98,8 +135,8 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 		}
 	};
 
-	const addText = ( key, label ) =>
-		add( key, label, [ filters[ key ].trim() ].filter( Boolean ), String );
+	const addText = ( key ) =>
+		add( key, [ filters[ key ].trim() ].filter( Boolean ), String );
 
 	// Links can hold the slug or the translated label.
 	const levelLabel = ( level ) =>
@@ -127,25 +164,22 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 			? /* translators: the current user, as in "User is not: me". */
 			  _x( 'me', 'filter value', 'simple-history' )
 			: userFullLabel( user ).replace( /^(.*\S)\s+\(\S+@\S+\)$/, '$1' );
-	const nameOf = ( key ) => getFilterKind( key ).getName();
-
-	add( 'users', nameOf( 'users' ), filters.users, userLabel, userFullLabel );
-	add( 'roles', nameOf( 'roles' ), filters.roles, roleLabel );
-	add( 'messages', nameOf( 'messages' ), filters.messages, typeLabel );
-	add( 'levels', nameOf( 'levels' ), filters.levels, levelLabel );
-	add( 'initiator', nameOf( 'initiator' ), filters.initiator, valueLabel );
-	addText( 'ip', nameOf( 'ip' ) );
-	addText(
-		'metadata',
-		/* translators: a filter. The text it looks for follows after a colon. */
-		__( 'Event metadata contains', 'simple-history' )
-	);
-	add(
-		'context',
-		nameOf( 'context' ),
-		contextLines( filters.context ),
-		String
-	);
+	add( 'users', filters.users, userLabel, userFullLabel );
+	add( 'roles', filters.roles, roleLabel );
+	add( 'messages', filters.messages, typeLabel );
+	add( 'levels', filters.levels, levelLabel );
+	add( 'initiator', filters.initiator, valueLabel );
+	addText( 'ip' );
+	addText( 'metadata' );
+	add( 'context', contextLines( filters.context ), String );
+	add( 'excludeUsers', filters.excludeUsers, userLabel, userFullLabel );
+	add( 'excludeRoles', filters.excludeRoles, roleLabel );
+	add( 'excludeMessages', filters.excludeMessages, typeLabel );
+	add( 'excludeLevels', filters.excludeLevels, levelLabel );
+	add( 'excludeLoggers', filters.excludeLoggers, loggerLabel );
+	add( 'excludeInitiator', filters.excludeInitiator, valueLabel );
+	addText( 'excludeSearch' );
+	add( 'excludeContext', contextLines( filters.excludeContext ), String );
 
 	if ( filters.aiOnly ) {
 		chips.push( {
@@ -157,51 +191,6 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 			without: { aiOnly: false },
 		} );
 	}
-
-	/* translators: a filter that hides events. What it hides follows after a colon, e.g. "User is not: Anna, Ben". */
-	const userIsNot = __( 'User is not', 'simple-history' );
-	/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Role is not: Editor". */
-	const roleIsNot = __( 'Role is not', 'simple-history' );
-	/* translators: a filter that hides events. What it hides follows after a colon. */
-	const messageTypeIsNot = __( 'Message type is not', 'simple-history' );
-	/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Log level is not: Debug". */
-	const levelIsNot = __( 'Log level is not', 'simple-history' );
-	/* translators: a filter that hides events. What it hides follows after a colon. */
-	const loggerIsNot = __( 'Logger is not', 'simple-history' );
-	/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Initiator is not: WP-CLI". */
-	const initiatorIsNot = __( 'Initiator is not', 'simple-history' );
-	/* translators: a filter that hides events. What it hides follows after a colon. */
-	const contextIsNot = __( 'Context is not', 'simple-history' );
-
-	add(
-		'excludeUsers',
-		userIsNot,
-		filters.excludeUsers,
-		userLabel,
-		userFullLabel
-	);
-	add( 'excludeRoles', roleIsNot, filters.excludeRoles, roleLabel );
-	add(
-		'excludeMessages',
-		messageTypeIsNot,
-		filters.excludeMessages,
-		typeLabel
-	);
-	add( 'excludeLevels', levelIsNot, filters.excludeLevels, levelLabel );
-	add( 'excludeLoggers', loggerIsNot, filters.excludeLoggers, loggerLabel );
-	add(
-		'excludeInitiator',
-		initiatorIsNot,
-		filters.excludeInitiator,
-		valueLabel
-	);
-	addText( 'excludeSearch', nameOf( 'excludeSearch' ) );
-	add(
-		'excludeContext',
-		contextIsNot,
-		contextLines( filters.excludeContext ),
-		String
-	);
 
 	return sortFilterChips( chips );
 }

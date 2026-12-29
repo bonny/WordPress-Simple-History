@@ -4120,18 +4120,33 @@ a.sh-SettingsTabs-link:hover {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	padding: 12px;
-	border-bottom: 1px solid var(--sh-color-separator);
+	padding: 12px 12px 0;
 	flex-wrap: wrap;
 	background-color: #f9f9f9;
 }
 
-/* Experimental "Ask in your own words" (AskLogPanel). Sits under the
-   search row with the same background, so it reads as part of the filters. */
+/* Experimental "Ask in your own words" (AskLogPanel). The link is last in the
+   search row, and what it opens is on a line of its own under the row. */
 .SimpleHistory-askLog {
-	padding: 8px 12px;
-	border-bottom: 1px solid var(--sh-color-separator);
-	background-color: #f9f9f9;
+	display: contents;
+}
+
+/* Room before the link. On the button, so that the link lines up with the
+   rest when it is on a line of its own. */
+.SimpleHistory-filters__defaultRow > .components-button {
+	margin-right: 6px;
+}
+
+@media (min-width: 1280px) {
+	.SimpleHistory-askLog__start {
+		margin-left: auto;
+	}
+}
+
+.SimpleHistory-askLog > .SimpleHistory-askLog__note,
+.SimpleHistory-askLog__panel {
+	flex: 1 0 100%;
+	min-width: 0;
 }
 
 .SimpleHistory-askLog__toggle.components-button {
@@ -4144,7 +4159,7 @@ a.sh-SettingsTabs-link:hover {
 }
 
 .SimpleHistory-askLog__panel {
-	padding-top: 12px;
+	padding: 6px 0;
 }
 
 /* Undo the small capitals WordPress gives field labels. */
@@ -4235,23 +4250,21 @@ a.sh-SettingsTabs-link:hover {
 	margin: 0;
 }
 
-/* Stands in for the search row in the table view, which renders its own
-   query bar instead and leaves this panel out of the DOM entirely. Same
-   height as the row above — 12px padding either side of a 40px control,
-   plus its 1px border — so switching between the views does not move the
-   content below. Empty and transparent: it is reserved space, not a
-   control, so it carries neither the row's background nor its border.
+/* Stands in for the filters in the table view, which renders its own query
+   bar instead and leaves them out of the DOM entirely. Same height as the
+   filters with one row of chips, so switching between the views does not
+   move the content below. Empty and transparent: it is reserved space, not a
+   control, so it carries neither background nor border.
 
-   One case it does not cover: below 782px the real search row wraps onto
-   two lines and is taller than this. Switching views on a phone therefore
-   still moves a little, which is the narrower case and the smaller cost
-   than reserving two rows' height on every desktop. */
+   It does not cover narrow screens and many filters, where the filters take
+   more rows. Switching views still moves a little there, a smaller cost than
+   reserving that height for everyone. */
 .SimpleHistory-filters__reservedSpace {
 	box-sizing: border-box;
-	height: 65px;
+	height: 101px;
 }
 
-/* The filters in use, as removable chips. */
+/* The filters in use, as removable chips, and "Add filter". */
 .SimpleHistory-activeFilters {
 	display: flex;
 	flex-wrap: wrap;
@@ -4263,11 +4276,44 @@ a.sh-SettingsTabs-link:hover {
 	background-color: #f9f9f9;
 }
 
-/* No line between the question box and the filters it sets. */
-.SimpleHistory-askLog + .SimpleHistory-activeFilters {
-	position: relative;
-	margin-top: -1px;
-	padding-top: 4px;
+/* "Add filter": a chip in outline, after the chips in use. */
+.SimpleHistory-activeFilters
+	.SimpleHistory-addFilter
+	.SimpleHistory-addFilter__toggle.components-button {
+	height: 28px;
+	min-width: 0;
+	padding: 0 12px 0 7px;
+	border: 1px solid var(--wp-admin-theme-color, #3858e9);
+	border-radius: 14px;
+	background: #fff;
+	color: var(--wp-admin-theme-color, #3858e9);
+	font-size: 13px;
+	gap: 4px;
+}
+
+.SimpleHistory-activeFilters
+	.SimpleHistory-addFilter
+	.SimpleHistory-addFilter__toggle.components-button[aria-expanded="true"] {
+	background: #f0f6fc;
+}
+
+.SimpleHistory-addFilter__menu {
+	min-width: 264px;
+}
+
+.SimpleHistory-addFilter__menu .components-menu-item__button {
+	min-height: 32px;
+}
+
+.SimpleHistory-addFilter__used {
+	margin-left: 24px;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.SimpleHistory-activeFilters__clear.components-button {
+	height: 28px;
+	padding: 0 8px;
 }
 
 .SimpleHistory-activeFilters__chip {
@@ -4316,7 +4362,7 @@ button.SimpleHistory-activeFilters__edit {
 	cursor: pointer;
 }
 
-/* Like the "Filters" button when filters are in use. */
+/* Its editor is open. */
 .SimpleHistory-activeFilters__chip.is-edited {
 	border-color: var(--wp-admin-theme-color, #3858e9);
 	background: #f0f6fc;
@@ -4361,6 +4407,18 @@ button.SimpleHistory-activeFilters__edit {
 
 @media (max-width: 782px) {
 	/* Easier to hit with a finger. */
+	.SimpleHistory-activeFilters
+	.SimpleHistory-addFilter
+	.SimpleHistory-addFilter__toggle.components-button,
+	.SimpleHistory-activeFilters__clear.components-button {
+		height: 32px;
+		border-radius: 16px;
+	}
+
+	.SimpleHistory-addFilter__menu .components-menu-item__button {
+		min-height: 40px;
+	}
+
 	.SimpleHistory-activeFilters__chip {
 		min-height: 32px;
 		border-radius: 16px;
@@ -4560,7 +4618,7 @@ button.SimpleHistory-activeFilters__edit {
 	}
 }
 
-/* Wraps when "Clear filters" and a filter count don't fit, rather than
+/* Wraps when "Ask in your own words" doesn't fit, rather than
    squeezing the search field to nothing. */
 .SimpleHistory-filters__defaultRow {
 	display: flex;
@@ -4609,13 +4667,6 @@ button.SimpleHistory-activeFilters__edit {
 	pointer-events: none;
 }
 
-/* Expanded filters area. */
-.SimpleHistory-filters__expandedFilters {
-	padding: 12px;
-	border-bottom: 1px solid #f0f0f1;
-	background-color: #f9f9f9;
-}
-
 .SimpleHistory__filters__form select {
 	/* width: 100%; */
 	width: 310px;
@@ -4632,34 +4683,13 @@ button.SimpleHistory-activeFilters__edit {
 	width: 310px;
 }
 
-.SimpleHistory__filters__filterLabel {
-	display: inline-block;
-	width: 150px;
-	vertical-align: middle;
-}
-
 .SimpleHistory__filters__filterSubmitWrap {
-	margin-left: 150px; /* same width as the label */
-}
-
-/* Component FormTokenField always adds element for label */
-.SimpleHistory__filters__loglevels__select .components-form-token-field__label {
-	display: none;
+	margin-left: 150px;
 }
 
 @media (max-width: 782px) {
-	.SimpleHistory__filters__filterLabel {
-		display: block;
-		width: auto;
-	}
-
 	.SimpleHistory__filters__filterSubmitWrap {
 		margin-left: 0;
-	}
-
-	.SimpleHistory-filters__expandedFilters .components-flex {
-		flex-direction: column;
-		align-items: stretch;
 	}
 
 	.SimpleHistory-filters__searchRow {
@@ -4691,11 +4721,6 @@ button.SimpleHistory-activeFilters__edit {
 	}
 }
 
-/* always label as blocks on dashboard because we don't know the width because of columns */
-.postbox .SimpleHistory__filters__filterLabel {
-	display: block;
-	width: auto;
-}
 .postbox .SimpleHistory__filters__filterSubmitWrap {
 	margin-left: 0;
 }
@@ -4717,38 +4742,6 @@ button.SimpleHistory-activeFilters__edit {
 
 .SimpleHistory__filters__userfilter__gravatar {
 	margin-right: 10px;
-}
-
-/* Filters toggle button with funnel icon. */
-.SimpleHistory-filters__filtersToggle {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	white-space: nowrap;
-}
-
-.SimpleHistory-filters__filtersToggle svg {
-	fill: currentColor;
-}
-
-.SimpleHistory-filters__filtersToggle.has-active-filters {
-	background: #f0f6fc;
-	border-color: var(--wp-admin-theme-color, #2271b1);
-	color: var(--wp-admin-theme-color, #2271b1);
-}
-
-/* Chevron rotates 180° when the filters panel is expanded. */
-.SimpleHistory-filters__filtersToggleChevron {
-	transition: transform 0.2s ease;
-}
-
-.SimpleHistory-filters__filtersToggle[aria-expanded="true"]
-	.SimpleHistory-filters__filtersToggleChevron {
-	transform: rotate(180deg);
-}
-
-.SimpleHistoryFilterDropin-clearFilters {
-	margin-left: 0;
 }
 
 /* more filters are hidden by default */

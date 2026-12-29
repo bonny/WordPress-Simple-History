@@ -364,7 +364,7 @@ function EventsGUI() {
 	);
 
 	// Negative/exclusion filters - hide events matching these criteria.
-	// No fields of their own in the filter panel: they come from a shared link
+	// Set in the row of active filters, from an event's menu, from a shared link
 	// or a Premium saved view. The row of active filters shows and removes them.
 	const [ excludeSearch, setExcludeSearch ] = useQueryState(
 		'exclude-search',
@@ -526,49 +526,11 @@ function EventsGUI() {
 		[ currentUserId, currentUserName ]
 	);
 
-	// Derive hideOwnEvents from whether current user is in excludeUsers.
-	const hideOwnEvents = useMemo( () => {
-		if ( ! currentUserId ) {
-			return false;
-		}
-		return excludeUsers.some(
-			( user ) => String( user.id ) === String( currentUserId )
-		);
-	}, [ excludeUsers, currentUserId ] );
-
-	// Callback to toggle hideOwnEvents by adding/removing current user from excludeUsers URL state.
-	const setHideOwnEvents = useCallback(
-		( shouldHide ) => {
-			if ( ! currentUserId ) {
-				return;
-			}
-
-			if ( shouldHide ) {
-				// Add current user to excludeUsers if not already there.
-				const alreadyExcluded = excludeUsers.some(
-					( user ) => String( user.id ) === String( currentUserId )
-				);
-				if ( ! alreadyExcluded ) {
-					setExcludeUsers( [ ...excludeUsers, currentUser ] );
-				}
-			} else {
-				// Remove current user from excludeUsers.
-				setExcludeUsers(
-					excludeUsers.filter(
-						( user ) =>
-							String( user.id ) !== String( currentUserId )
-					)
-				);
-			}
-		},
-		[ currentUserId, currentUser, excludeUsers, setExcludeUsers ]
-	);
-
 	// Check if any non-date filter has a non-default value. Used by the
 	// end-of-results hint to decide whether "adjust filters above" is
 	// actionable advice.
 	const hasNonDateActiveFilters = useMemo( () => {
-		const hasExpandedFilters =
+		const hasFilters =
 			selectedLogLevels.length > 0 ||
 			selectedMessageTypes.length > 0 ||
 			selectedUsersWithId.length > 0 ||
@@ -589,7 +551,7 @@ function EventsGUI() {
 
 		const hasSearchText = enteredSearchText.trim().length > 0;
 
-		return hasExpandedFilters || hasSearchText;
+		return hasFilters || hasSearchText;
 	}, [
 		selectedLogLevels,
 		selectedMessageTypes,
@@ -1449,7 +1411,7 @@ function EventsGUI() {
 			   Only after a switch, though. On a fresh load of a ?view=table
 			   link — a shared view, a bookmark, the stored preference —
 			   there is no previous layout and so no jump, and the reservation
-			   was simply 65px of blank space at the very top of the page,
+			   was simply 101px of blank space at the very top of the page,
 			   above everything, every time. That was the first thing on the
 			   screen and it read as a broken margin. */ }
 			{ ! surroundingEventId &&
@@ -1463,10 +1425,6 @@ function EventsGUI() {
 
 			{ ! surroundingEventId && eventsView !== 'table' && (
 				<EventsSearchFilters
-					selectedLogLevels={ selectedLogLevels }
-					setSelectedLogLevels={ setSelectedLogLevels }
-					selectedMessageTypes={ selectedMessageTypes }
-					setSelectedMessageTypes={ setSelectedMessageTypes }
 					selectedDateOption={ selectedDateOption }
 					setSelectedDateOption={ setSelectedDateOption }
 					enteredSearchText={ enteredSearchText }
@@ -1475,18 +1433,6 @@ function EventsGUI() {
 					setSelectedCustomDateFrom={ setSelectedCustomDateFrom }
 					selectedCustomDateTo={ selectedCustomDateTo }
 					setSelectedCustomDateTo={ setSelectedCustomDateTo }
-					selectedUsersWithId={ selectedUsersWithId }
-					setSelectedUsersWithId={ setSelectedUsersWithId }
-					selectedUserRoles={ selectedUserRoles }
-					setSelectedUserRoles={ setSelectedUserRoles }
-					selectedInitiator={ selectedInitiator }
-					setSelectedInitiator={ setSelectedInitiator }
-					selectedContextFilters={ selectedContextFilters }
-					setSelectedContextFilters={ setSelectedContextFilters }
-					enteredMetadataSearch={ enteredMetadataSearch }
-					setEnteredMetadataSearch={ setEnteredMetadataSearch }
-					showAIOnly={ showAIOnly }
-					setShowAIOnly={ setShowAIOnly }
 					searchOptions={ searchOptions }
 					dateOptionGroups={ dateOptionGroups }
 					searchOptionsLoaded={ searchOptionsLoaded }
@@ -1502,8 +1448,6 @@ function EventsGUI() {
 					eventsLoadingHasErrors={
 						eventsLoadingHasErrors && ! eventsIsLoading
 					}
-					hideOwnEvents={ hideOwnEvents }
-					setHideOwnEvents={ setHideOwnEvents }
 					handleClearFilters={ handleClearFilters }
 					hasAnyActiveFilters={ hasAnyActiveFilters }
 					onApplyAskLogFilters={ applyAskLogFilters }

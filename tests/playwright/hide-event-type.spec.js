@@ -112,18 +112,19 @@ test.describe( 'Hide event type from the current view', () => {
 		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
 
 		const chips = page.locator( '.SimpleHistory-activeFilters' );
+		const texts = chips.locator( '.SimpleHistory-activeFilters__chip' );
 		await chips.getByRole( 'button', { name: /^Log level: / } ).click();
 
 		const editor = page.getByRole( 'dialog', { name: 'Log level' } );
 		await editor.getByLabel( 'Debug' ).uncheck();
-		await expect( chips ).toHaveText( 'Log level: Info' );
+		await expect( texts ).toHaveText( 'Log level: Info' );
 
 		// The editor stays open when nothing is chosen, to choose anew.
 		await editor.getByLabel( 'Info' ).uncheck();
-		await expect( chips ).toHaveText( 'Log level: any' );
+		await expect( texts ).toHaveText( 'Log level: any' );
 		await editor.getByLabel( 'Warning' ).check();
 		await editor.getByLabel( 'is not', { exact: true } ).check();
-		await expect( chips ).toHaveText( 'Log level is not: Warning' );
+		await expect( texts ).toHaveText( 'Log level is not: Warning' );
 		await expect( page ).toHaveURL( /exclude-levels=warning/ );
 
 		// Focus goes back to the chip, and a removed one can come back.
@@ -210,7 +211,7 @@ test.describe( 'Hide event type from the current view', () => {
 		await chips
 			.getByRole( 'button', { name: /^Remove filter: Event/ } )
 			.click();
-		await expect( chips ).toHaveText( 'Filters removed. Undo' );
+		await expect( chips ).toContainText( 'Filters removed. Undo' );
 		await chips.getByRole( 'button', { name: 'Undo' } ).click();
 		await expect( texts ).toHaveText( [
 			'Log level is not: Info',
@@ -283,7 +284,7 @@ test.describe( 'Hide event type from the current view', () => {
 			} )
 			.click();
 		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
-		await expect( chips ).toHaveText( 'Filter removed. Undo' );
+		await expect( chips ).toContainText( 'Filter removed. Undo' );
 		await expect(
 			page.locator( '.SimpleHistoryLogitem__text', {
 				hasText: firstEventText,

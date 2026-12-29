@@ -76,16 +76,18 @@ export function AskLogConnectHint( {
 
 	return (
 		<div className="SimpleHistory-askLog">
-			<Button
-				variant="link"
-				onClick={ () => setIsOpen( ! isOpen ) }
-				aria-expanded={ isOpen }
-				aria-controls="SimpleHistory-askLog-hint"
-				className="SimpleHistory-askLog__toggle"
-			>
-				{ __( 'Ask in your own words', 'simple-history' ) }
-			</Button>{ ' ' }
-			<ExperimentalTag href={ settingsUrl } />
+			<div className="SimpleHistory-askLog__start">
+				<Button
+					variant="link"
+					onClick={ () => setIsOpen( ! isOpen ) }
+					aria-expanded={ isOpen }
+					aria-controls="SimpleHistory-askLog-hint"
+					className="SimpleHistory-askLog__toggle"
+				>
+					{ __( 'Ask in your own words', 'simple-history' ) }
+				</Button>{ ' ' }
+				<ExperimentalTag href={ settingsUrl } />
+			</div>
 			{ isOpen && (
 				<div
 					className="SimpleHistory-askLog__panel"

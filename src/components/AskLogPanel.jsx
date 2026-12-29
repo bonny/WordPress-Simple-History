@@ -80,7 +80,6 @@ function NotUsed( { phrases = [] } ) {
  *
  * @param {Object}      props
  * @param {Function}    props.onApplyFilters      Applies the filters of an answer, see applyAskLogFilters in EventsGui.
- * @param {Function}    props.onEditFilters       Opens the filter panel.
  * @param {Object}      props.activeFilters       Filters in use.
  * @param {string}      props.filtersKey          Key of the filters in use, from getFiltersKey().
  * @param {Array}       props.chips               Filters in use as chips, from getFilterChips().
@@ -89,7 +88,6 @@ function NotUsed( { phrases = [] } ) {
  */
 export function AskLogPanel( {
 	onApplyFilters,
-	onEditFilters,
 	activeFilters,
 	filtersKey,
 	chips,
@@ -416,16 +414,18 @@ export function AskLogPanel( {
 
 	return (
 		<div className="SimpleHistory-askLog">
-			<Button
-				variant="link"
-				onClick={ handleToggle }
-				aria-expanded={ isOpen }
-				aria-controls="SimpleHistory-askLog-panel"
-				className="SimpleHistory-askLog__toggle"
-			>
-				{ __( 'Ask in your own words', 'simple-history' ) }
-			</Button>{ ' ' }
-			<ExperimentalTag href={ status.experimental_setting_url } />
+			<div className="SimpleHistory-askLog__start">
+				<Button
+					variant="link"
+					onClick={ handleToggle }
+					aria-expanded={ isOpen }
+					aria-controls="SimpleHistory-askLog-panel"
+					className="SimpleHistory-askLog__toggle"
+				>
+					{ __( 'Ask in your own words', 'simple-history' ) }
+				</Button>{ ' ' }
+				<ExperimentalTag href={ status.experimental_setting_url } />
+			</div>
 			{ isOpen && (
 				<div
 					className="SimpleHistory-askLog__panel"
@@ -546,12 +546,6 @@ export function AskLogPanel( {
 
 							<div className="SimpleHistory-askLog__resultActions">
 								{ countText && <span>{ countText }</span> }
-								<Button
-									variant="link"
-									onClick={ onEditFilters }
-								>
-									{ __( 'Edit filters', 'simple-history' ) }
-								</Button>
 								<Button variant="link" onClick={ handleUndo }>
 									{ __( 'Undo', 'simple-history' ) }
 								</Button>

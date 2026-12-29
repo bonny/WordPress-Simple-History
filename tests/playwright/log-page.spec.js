@@ -17,33 +17,58 @@ test.describe( 'Simple History log page', () => {
 		).toBeVisible();
 	} );
 
-	test( 'filter panel is hidden by default and shows on click', async ( {
+	test( '"Add filter" adds a filter, and drops it when nothing is chosen', async ( {
 		page,
 	} ) => {
-		// Filter labels are in the DOM but hidden inside the collapsed panel.
-		await expect(
-			page.locator( '.SimpleHistory__filters__filterLabel', {
-				hasText: 'Log level',
-			} )
-		).not.toBeVisible();
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+		const add = page.getByRole( 'button', { name: 'Add filter' } );
 
-		await page.getByRole( 'button', { name: 'Filters' } ).click();
+		await expect( chips ).toHaveCount( 0 );
 
+		await add.click();
+		await page.getByRole( 'menuitem', { name: 'Message type' } ).click();
+		await expect( chips ).toHaveText( 'Message type: any' );
+		await page
+			.getByRole( 'dialog', { name: 'Message type' } )
+			.getByRole( 'button', { name: 'Done' } )
+			.click();
+		await expect( chips ).toHaveCount( 0 );
+		await expect( add ).toBeFocused();
+
+		// With the keyboard.
+		await page.keyboard.press( 'Enter' );
 		await expect(
-			page.locator( '.SimpleHistory__filters__filterLabel', {
-				hasText: 'Log level',
-			} )
-		).toBeVisible();
-		await expect(
-			page.locator( '.SimpleHistory__filters__filterLabel', {
-				hasText: 'Message type',
-			} )
-		).toBeVisible();
-		await expect(
-			page.locator( '.SimpleHistory__filters__filterLabel', {
-				hasText: 'User',
-			} )
-		).toBeVisible();
+			page.getByRole( 'menuitem', { name: 'User' } )
+		).toBeFocused();
+		await page.getByRole( 'menuitem', { name: 'Log level' } ).focus();
+		await page.keyboard.press( 'Enter' );
+
+		const editor = page.getByRole( 'dialog', { name: 'Log level' } );
+		await editor.getByLabel( 'Info' ).check();
+		await editor.getByRole( 'button', { name: 'Done' } ).click();
+		await expect( chips ).toHaveText( 'Log level: Info' );
+		await expect( page ).toHaveURL( /levels=Info/ );
+
+		// A filter in use opens its pill.
+		await add.click();
+		await page
+			.getByRole( 'menuitem', { name: 'Log level In use' } )
+			.click();
+		await expect( editor.getByLabel( 'Info' ) ).toBeChecked();
+		await page.keyboard.press( 'Escape' );
+
+		await add.click();
+		await page
+			.getByRole( 'menuitem', { name: 'Hide my own events' } )
+			.click();
+		await expect( chips ).toHaveText( [
+			'User is not: me',
+			'Log level: Info',
+		] );
+
+		await page.getByRole( 'button', { name: 'Clear filters' } ).click();
+		await expect( chips ).toHaveCount( 0 );
+		await expect( add ).toBeFocused();
 	} );
 
 	test( 'shows History Insights sidebar box', async ( { page } ) => {

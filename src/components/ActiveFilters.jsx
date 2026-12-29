@@ -5,11 +5,13 @@ import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import { closeSmall } from '@wordpress/icons';
 import {
 	getChipText,
+	getFilterLabel,
 	getFiltersKey,
 	joinValues,
 	sortFilterChips,
 } from '../active-filters';
 import { getFilterKind } from '../filter-options';
+import { AddFilterMenu } from './AddFilterMenu';
 import { FilterEditor } from './FilterEditor';
 
 // A longer list of values is shown as the first few and "+N more". The
@@ -34,8 +36,10 @@ function ChipText( { chip } ) {
 	let text = placeholder;
 
 	if ( isEmpty ) {
-		/* translators: a filter with no value chosen, as in "Log level: any". */
-		text = _x( 'any', 'filter value', 'simple-history' );
+		text = getFilterKind( chip.id ).getKey
+			? /* translators: a filter with no value chosen, as in "Log level: any". */
+			  _x( 'any', 'filter value', 'simple-history' )
+			: '…';
 	} else if ( isShortened ) {
 		text = sprintf(
 			/* translators: 1: the first values of a filter. 2: number of values that are not shown. As in "Anna, Ben +3 more". */
@@ -102,12 +106,22 @@ function getNoticeText( { type, isSeveral } ) {
 /**
  * The text said to screen readers when a change has reached the list.
  *
- * @param {string} change "removed", "changed" or "restored".
+ * @param {string} change "added", "removed", "changed" or "restored".
  * @param {number} count  Number of matching events.
  * @return {string} Text.
  */
 function getChangeText( change, count ) {
 	const texts = {
+		added: [
+			__( 'Filter added. No matching events.', 'simple-history' ),
+			/* translators: %s: number of events. */
+			_n(
+				'Filter added. %s matching event.',
+				'Filter added. %s matching events.',
+				count,
+				'simple-history'
+			),
+		],
 		removed: [
 			__( 'Filter removed. No matching events.', 'simple-history' ),
 			/* translators: %s: number of events. */
@@ -145,29 +159,30 @@ function getChangeText( change, count ) {
 }
 
 /**
- * The filters in use, as chips that can be changed and removed one by one.
+ * The filters in use, as chips that can be changed and removed one by one, and
+ * a button to add one.
  *
  * A chip holds all the values of its filter, and is removed as a whole.
  *
  * Shows them however they were set: by hand, from an "Ask in your own words"
- * answer, from a shared link or from an event's menu. So the filter panel can
- * stay closed without hiding why the list looks as it does. Exclusions have
- * no field in the panel, except "Hide my own events", so for them this is
- * the only place.
+ * answer, from a shared link or from an event's menu, so it always says why
+ * the list looks as it does.
  *
- * @param {Object}      props
- * @param {Array}       props.chips               Chips from getFilterChips().
- * @param {Object}      props.filters             Filters in use.
- * @param {Object|null} props.searchOptions       Response from /search-options.
- * @param {Function}    props.onUpdateFilters     Changes the filters given to it.
- * @param {number|null} props.matchingEventsCount Number of events, or null while they load.
- * @param {boolean}     props.hasLoadingError     Whether the events could not be loaded.
+ * @param {Object}        props
+ * @param {Array}         props.chips               Chips from getFilterChips().
+ * @param {Object}        props.filters             Filters in use.
+ * @param {Object|null}   props.searchOptions       Response from /search-options.
+ * @param {Function}      props.onUpdateFilters     Changes the filters given to it.
+ * @param {Function|null} props.onClearFilters      Clears all filters, null when there are none.
+ * @param {number|null}   props.matchingEventsCount Number of events, or null while they load.
+ * @param {boolean}       props.hasLoadingError     Whether the events could not be loaded.
  */
 export function ActiveFilters( {
 	chips,
 	filters,
 	searchOptions,
 	onUpdateFilters,
+	onClearFilters,
 	matchingEventsCount,
 	hasLoadingError,
 } ) {
@@ -234,7 +249,11 @@ export function ActiveFilters( {
 				`.SimpleHistory-activeFilters__${ name }`
 			) || [];
 
-		if ( index !== -1 ) {
+		if ( target.isAddButton ) {
+			rowRef.current
+				?.querySelector( '.SimpleHistory-addFilter__toggle' )
+				?.focus();
+		} else if ( index !== -1 ) {
 			find( 'edit' )[ index ]?.focus();
 		} else if ( chips.length > 0 ) {
 			find( 'remove' )[
@@ -307,6 +326,12 @@ export function ActiveFilters( {
 		} = ( ! isCancelled && getTextChangesRef.current?.() ) || {};
 		const nextFilters = { ...filters, ...changes };
 		const isRemoved = nextFilters[ nextId ].length === 0;
+		// Added from the menu, and closed with nothing chosen.
+		const isUnused =
+			isRemoved &&
+			Object.values( editing.before ).every(
+				( values ) => values.length === 0
+			);
 		const isCombined = Object.keys( editing.before ).some(
 			( name ) =>
 				name !== editing.key &&
@@ -323,7 +348,7 @@ export function ActiveFilters( {
 				filtersKey: getFiltersKey( nextFilters ),
 			};
 			speak( getNoticeText( nextNotice ) );
-		} else if ( isRemoved ) {
+		} else if ( isRemoved && ! isUnused ) {
 			nextNotice = getRemovedNotice(
 				editing.key,
 				editing.before,
@@ -342,6 +367,8 @@ export function ActiveFilters( {
 		if ( changes ) {
 			changeRef.current = isRemoved ? 'removed' : 'changed';
 			onUpdateFilters( changes );
+		} else if ( isUnused ) {
+			changeRef.current = null;
 		} else if ( isRemoved && matchingEventsCount === null ) {
 			changeRef.current = 'removed';
 		} else if ( isRemoved ) {
@@ -350,7 +377,11 @@ export function ActiveFilters( {
 		}
 
 		if ( moveFocus ) {
-			focusRef.current = { id: nextId, index: editedIndex };
+			focusRef.current = {
+				id: nextId,
+				index: editedIndex,
+				isAddButton: isUnused,
+			};
 		}
 
 		setNotice( nextNotice );
@@ -392,9 +423,16 @@ export function ActiveFilters( {
 		}
 	};
 
-	if ( shownChips.length === 0 && ! isNoticeShown ) {
-		return null;
-	}
+	const openEditor = ( id ) => {
+		const { filters: nextFilters } = leaveEditor();
+
+		setEditing( {
+			id,
+			key: id,
+			label: getFilterLabel( id ),
+			before: getBefore( id, nextFilters ),
+		} );
+	};
 
 	const handleEditClick = ( chip ) => {
 		isClickedRef.current = true;
@@ -404,20 +442,38 @@ export function ActiveFilters( {
 			return;
 		}
 
-		const { filters: nextFilters } = leaveEditor();
+		openEditor( chip.id );
+	};
 
-		setEditing( {
-			id: chip.id,
-			key: chip.id,
-			label: chip.label,
-			before: getBefore( chip.id, nextFilters ),
-		} );
+	// The menu opens on this click.
+	const handleAddPress = () => {
+		isClickedRef.current = true;
+		leaveEditor();
+	};
+
+	const handleAdd = ( changes ) => {
+		changeRef.current = 'added';
+		onUpdateFilters( changes );
+	};
+
+	const handleClear = () => {
+		isClickedRef.current = true;
+		focusRef.current = { isAddButton: true };
+		setNotice( null );
+		setEditing( null );
+		onClearFilters();
 	};
 
 	const handleRemove = ( chip, index ) => {
 		isClickedRef.current = true;
 
 		const isEdited = chip === editedChip;
+
+		if ( isEdited && isEmptied ) {
+			leaveEditor( { moveFocus: true, isCancelled: true } );
+			return;
+		}
+
 		const left = isEdited ? { filters, notice } : leaveEditor();
 		const nextFilters = { ...left.filters, ...chip.without };
 
@@ -471,7 +527,7 @@ export function ActiveFilters( {
 				ref={ rowRef }
 				onMouseDown={ handleRowMouseDown }
 				role="group"
-				aria-label={ __( 'Filters in use', 'simple-history' ) }
+				aria-label={ __( 'Filters', 'simple-history' ) }
 			>
 				{ shownChips.map( ( chip, index ) => {
 					const isEdited = chip === editedChip;
@@ -519,6 +575,22 @@ export function ActiveFilters( {
 						</span>
 					);
 				} ) }
+				<AddFilterMenu
+					filters={ filters }
+					searchOptions={ searchOptions }
+					onPress={ handleAddPress }
+					onPick={ openEditor }
+					onAdd={ handleAdd }
+				/>
+				{ onClearFilters && (
+					<Button
+						variant="tertiary"
+						className="SimpleHistory-activeFilters__clear"
+						onClick={ handleClear }
+					>
+						{ __( 'Clear filters', 'simple-history' ) }
+					</Button>
+				) }
 				{ isNoticeShown && (
 					<span className="SimpleHistory-activeFilters__notice">
 						{ getNoticeText( notice ) }{ ' ' }

@@ -120,7 +120,7 @@ function Header( { kind, title, isExcluded, onChange } ) {
  * @param {string} filterId Name of the filter, e.g. "excludeUsers".
  * @return {string|Element|undefined} Help text.
  */
-export function getHelp( filterId ) {
+function getHelp( filterId ) {
 	switch ( filterId ) {
 		case 'roles':
 			return __(

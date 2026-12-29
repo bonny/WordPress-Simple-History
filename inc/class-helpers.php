@@ -3119,7 +3119,7 @@ class Helpers {
 	 * Get a filtered URL to the history admin page.
 	 *
 	 * Builds a URL with optional filters pre-applied: date range, context,
-	 * message types, and expanded filter panel. Handles the `messages` JSON
+	 * and message types. Handles the `messages` JSON
 	 * parameter correctly (add_query_arg double-encodes JSON, so it's appended manually).
 	 *
 	 * @param array $args {
@@ -3130,7 +3130,7 @@ class Helpers {
 	 *     @type string $from         Start date as 'Y-m-d'. Only used with $date set to 'customRange'.
 	 *     @type string $to           End date as 'Y-m-d'. Only used with $date set to 'customRange'.
 	 *     @type string $context      Context filter. E.g. 'post_id:123'.
-	 *     @type bool   $show_filters Whether to expand the filter panel. Default false.
+	 *     @type bool   $show_filters No longer used. The filters in use are always shown.
 	 *     @type array  $messages     Array of message filter objects, each with 'value' and 'search_options' keys.
 	 *                                Example: [ [ 'value' => 'Posts', 'search_options' => [ 'SimplePostLogger:post_created' ] ] ]
 	 * }
@@ -3153,10 +3153,6 @@ class Helpers {
 
 		if ( ! empty( $args['context'] ) ) {
 			$query_args['context'] = $args['context'];
-		}
-
-		if ( ! empty( $args['show_filters'] ) ) {
-			$query_args['show-filters'] = '1';
 		}
 
 		$url = add_query_arg( $query_args, self::get_history_admin_url() );
@@ -3184,7 +3180,7 @@ class Helpers {
 	 *     @type string $date           Date filter. Default 'allDates'.
 	 *     @type string $from           Start date as 'Y-m-d'. Only used with $date set to 'customRange'.
 	 *     @type string $to             End date as 'Y-m-d'. Only used with $date set to 'customRange'.
-	 *     @type bool   $show_filters   Whether to expand the filter panel. Default true.
+	 *     @type bool   $show_filters   No longer used. The filters in use are always shown.
 	 *     @type string $label          Display label for the message filter chip.
 	 *     @type array  $search_options "LoggerSlug:message_key" entries to filter on.
 	 * }
@@ -3197,7 +3193,6 @@ class Helpers {
 				'date'           => 'allDates',
 				'from'           => '',
 				'to'             => '',
-				'show_filters'   => true,
 				// Display-only label; the frontend filters on search_options.
 				'label'          => _x( 'All posts & pages activity', 'Post logger: search', 'simple-history' ),
 				'search_options' => array(
@@ -3212,12 +3207,11 @@ class Helpers {
 
 		return self::get_filtered_history_url(
 			array(
-				'context'      => 'post_id:' . $post_id,
-				'date'         => $args['date'],
-				'from'         => $args['from'],
-				'to'           => $args['to'],
-				'show_filters' => $args['show_filters'],
-				'messages'     => array(
+				'context'  => 'post_id:' . $post_id,
+				'date'     => $args['date'],
+				'from'     => $args['from'],
+				'to'       => $args['to'],
+				'messages' => array(
 					array(
 						'value'          => $args['label'],
 						'search_options' => $args['search_options'],

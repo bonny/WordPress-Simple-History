@@ -376,9 +376,7 @@ export function DashboardEventsWidget() {
 						</form>
 						{ eventsAdminPageURL ? (
 							<a
-								href={ addQueryArgs( eventsAdminPageURL, {
-									'show-filters': 1,
-								} ) }
+								href={ eventsAdminPageURL }
 								className="sh-DashboardWidget-searchRow__filtersLink"
 							>
 								{ __( 'More filters', 'simple-history' ) }
