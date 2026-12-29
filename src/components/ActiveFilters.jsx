@@ -3,7 +3,12 @@ import { Button } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import { closeSmall } from '@wordpress/icons';
-import { getChipText, getFiltersKey, joinValues } from '../active-filters';
+import {
+	getChipText,
+	getFiltersKey,
+	joinValues,
+	sortFilterChips,
+} from '../active-filters';
 import { getFilterKind } from '../filter-options';
 import { FilterEditor } from './FilterEditor';
 
@@ -22,7 +27,11 @@ function ChipText( { chip } ) {
 	const isEmpty = chip.values.length === 0;
 	const isShortened = chip.values.length > MAX_VALUES;
 	const moreCount = chip.values.length - VALUES_WHEN_SHORTENED;
-	let text = joinValues( chip.values );
+
+	// Translations decide the order and the punctuation, so split the
+	// finished text around the values.
+	const placeholder = '\n';
+	let text = placeholder;
 
 	if ( isEmpty ) {
 		/* translators: a filter with no value chosen, as in "Log level: any". */
@@ -36,39 +45,58 @@ function ChipText( { chip } ) {
 				moreCount,
 				'simple-history'
 			),
-			joinValues( chip.values.slice( 0, VALUES_WHEN_SHORTENED ) ),
+			placeholder,
 			moreCount
 		);
 	}
 
-	// Translations decide the order and the punctuation, so split the
-	// finished text around the values.
-	const placeholder = '\n';
-	const [ before, after ] = chip.label
-		? getChipText( { label: chip.label, values: [ placeholder ] } ).split(
-				placeholder
-		  )
-		: [ '', '' ];
+	const [ before, after = '' ] = (
+		chip.label
+			? getChipText( { label: chip.label, values: [ text ] } )
+			: text
+	).split( placeholder );
 
 	return (
-		<>
+		<span className="SimpleHistory-activeFilters__chipText">
 			<span className="SimpleHistory-activeFilters__chipLabel">
 				{ before }
 			</span>
-			<span
-				className={
-					isEmpty
-						? 'SimpleHistory-activeFilters__chipLabel'
-						: 'SimpleHistory-activeFilters__chipValue'
-				}
-			>
-				{ text }
-			</span>
+			{ ! isEmpty && (
+				<span className="SimpleHistory-activeFilters__chipValue">
+					{ joinValues(
+						isShortened
+							? chip.values.slice( 0, VALUES_WHEN_SHORTENED )
+							: chip.values
+					) }
+				</span>
+			) }
 			<span className="SimpleHistory-activeFilters__chipLabel">
 				{ after }
 			</span>
-		</>
+		</span>
 	);
+}
+
+/**
+ * The text after the chips that tells what just happened.
+ *
+ * @param {Object}  notice           See `notice` in ActiveFilters.
+ * @param {string}  notice.type      "removed", "combined" or "unchanged".
+ * @param {boolean} notice.isSeveral Whether more than one filter was removed.
+ * @return {string} Text.
+ */
+function getNoticeText( { type, isSeveral } ) {
+	if ( type === 'unchanged' ) {
+		return __( 'Filter not changed.', 'simple-history' );
+	}
+
+	if ( type === 'combined' ) {
+		return __( 'Filters combined.', 'simple-history' );
+	}
+
+	return isSeveral
+		? __( 'Filters removed.', 'simple-history' )
+		: __( 'Filter removed.', 'simple-history' );
 }
 
 /**
@@ -133,6 +161,7 @@ function getChangeText( change, count ) {
  * @param {Object|null} props.searchOptions       Response from /search-options.
  * @param {Function}    props.onUpdateFilters     Changes the filters given to it.
  * @param {number|null} props.matchingEventsCount Number of events, or null while they load.
+ * @param {boolean}     props.hasLoadingError     Whether the events could not be loaded.
  */
 export function ActiveFilters( {
 	chips,
@@ -140,43 +169,53 @@ export function ActiveFilters( {
 	searchOptions,
 	onUpdateFilters,
 	matchingEventsCount,
+	hasLoadingError,
 } ) {
 	const rowRef = useRef( null );
 	// What to focus after a chip or the editor is gone.
 	const focusRef = useRef( null );
 	const changeRef = useRef( null );
-	const wasOpenOnMouseDownRef = useRef( false );
+	// Set by an editor with a text: what leaving it changes.
+	const getTextChangesRef = useRef( null );
+	// The mouse button is down in the row, and whether a click has come of it.
+	const isPressedRef = useRef( false );
+	const isClickedRef = useRef( false );
+	const leaveEditorRef = useRef( null );
 
 	// The chip whose editor is open: its filter now (`id`) and when it was
-	// opened (`key`), its place in the row, how it looked last, and what the
-	// filters were set to (`before`).
+	// opened (`key`), its label, and what the filters were set to (`before`).
 	const [ editing, setEditing ] = useState( null );
 	const [ anchor, setAnchor ] = useState( null );
 
-	// The filter removed last: how to get it back (`changes`), and what the
-	// filters are without it. Any other change ends the offer to undo.
-	const [ removed, setRemoved ] = useState( null );
-	const canUndo =
+	// What happened last, "removed", "combined" or "unchanged", and how to
+	// undo it (`changes`). Gone as soon as the filters change again.
+	const [ notice, setNotice ] = useState( null );
+	const isNoticeShown =
 		! editing &&
-		Boolean( removed ) &&
-		removed.filtersKey === getFiltersKey( filters );
+		Boolean( notice ) &&
+		notice.filtersKey === getFiltersKey( filters );
 
-	// An edited chip stays in its place, also when it goes from "is" to
-	// "is not" or its last value is unticked, so the editor stays put too.
-	const editedChip =
-		editing &&
-		( chips.find( ( { id } ) => id === editing.id ) ?? {
-			...editing.chip,
-			isExcluded: false,
-			label: getFilterKind( editing.id ).getName(),
-			values: [],
-			fullValues: [],
-		} );
-	const shownChips = chips.filter( ( { id } ) => id !== editing?.id );
-
-	if ( editing ) {
-		shownChips.splice( editing.index, 0, editedChip );
-	}
+	// An edited chip stays also when its last value is unticked, so that the
+	// editor has somewhere to be.
+	const isEmptied =
+		Boolean( editing ) && ! chips.some( ( { id } ) => id === editing.id );
+	const shownChips = isEmptied
+		? sortFilterChips( [
+				...chips,
+				{
+					id: editing.id,
+					isExcluded: false,
+					label: getFilterKind( editing.id ).getName(),
+					values: [],
+					fullValues: [],
+					without: {},
+				},
+		  ] )
+		: chips;
+	const editedIndex = shownChips.findIndex(
+		( { id } ) => id === editing?.id
+	);
+	const editedChip = shownChips[ editedIndex ];
 
 	// The button that had focus is gone with its chip or its editor, so move
 	// focus to the same chip, or to the one that took its place.
@@ -204,92 +243,203 @@ export function ActiveFilters( {
 		} else {
 			find( 'undo' )[ 0 ]?.focus();
 		}
-	}, [ chips, editing, removed ] );
+	}, [ chips, editing, notice ] );
 
 	// Tell screen readers what the change did to the list.
 	useEffect( () => {
-		if ( ! changeRef.current || matchingEventsCount === null ) {
+		if ( ! changeRef.current ) {
 			return;
 		}
 
-		speak( getChangeText( changeRef.current, matchingEventsCount ) );
-		changeRef.current = null;
-	}, [ matchingEventsCount ] );
+		if ( matchingEventsCount !== null ) {
+			speak( getChangeText( changeRef.current, matchingEventsCount ) );
+			changeRef.current = null;
+		} else if ( hasLoadingError ) {
+			speak( __( 'Could not load events.', 'simple-history' ) );
+			changeRef.current = null;
+		}
+	}, [ matchingEventsCount, hasLoadingError ] );
 
-	if ( shownChips.length === 0 && ! canUndo ) {
-		return null;
-	}
-
-	const offerUndo = ( id, before, nextFilters ) =>
-		setRemoved( {
-			id,
-			changes: before,
-			filtersKey: getFiltersKey( nextFilters ),
-		} );
-
-	// The filters behind "is" and "is not", as they are now.
-	const getBefore = ( id ) => {
+	// The filters behind "is" and "is not".
+	const getBefore = ( id, from ) => {
 		const { include, exclude } = getFilterKind( id ) || { include: id };
 
 		return Object.fromEntries(
 			[ include, exclude ]
 				.filter( Boolean )
-				.map( ( name ) => [ name, filters[ name ] ] )
+				.map( ( name ) => [ name, from[ name ] ] )
 		);
 	};
 
-	const closeEditor = ( { moveFocus } ) => {
-		if ( moveFocus ) {
-			focusRef.current = { id: editing.id, index: editing.index };
-		}
+	// Filters removed one after the other come back together.
+	const getRemovedNotice = ( id, before, nextFilters, previous ) => {
+		const isSeveral =
+			previous?.type === 'removed' &&
+			previous.filtersKey ===
+				getFiltersKey( { ...nextFilters, ...before } );
 
-		// Everything was unticked, so the chip goes with the editor.
-		if ( editedChip.values.length === 0 ) {
-			offerUndo( editing.key, editing.before, filters );
-		}
-
-		setEditing( null );
+		return {
+			type: 'removed',
+			id,
+			isSeveral,
+			changes: isSeveral ? { ...before, ...previous.changes } : before,
+			filtersKey: getFiltersKey( nextFilters ),
+		};
 	};
 
-	const handleEditClick = ( chip, index ) => {
-		// Pressing the mouse button already closed the editor, as a click
-		// outside it.
-		const wasOpen = wasOpenOnMouseDownRef.current;
+	/**
+	 * Close the editor, and use the text in it, if any.
+	 *
+	 * @param {Object}  options
+	 * @param {boolean} options.moveFocus   Whether to focus the chip.
+	 * @param {boolean} options.isCancelled Whether to leave the filter as it was.
+	 * @return {Object} The filters and the notice after this, as the state is not updated yet.
+	 */
+	const leaveEditor = ( { moveFocus = false, isCancelled = false } = {} ) => {
+		if ( ! editing ) {
+			return { filters, notice };
+		}
 
-		wasOpenOnMouseDownRef.current = false;
+		const {
+			changes,
+			nextId = editing.id,
+			error,
+		} = ( ! isCancelled && getTextChangesRef.current?.() ) || {};
+		const nextFilters = { ...filters, ...changes };
+		const isRemoved = nextFilters[ nextId ].length === 0;
+		const isCombined = Object.keys( editing.before ).some(
+			( name ) =>
+				name !== editing.key &&
+				editing.before[ name ].length > 0 &&
+				editing.before[ editing.key ].length > 0 &&
+				( nextFilters[ name ].length === 0 ||
+					nextFilters[ editing.key ].length === 0 )
+		);
+		let nextNotice = notice;
+
+		if ( error ) {
+			nextNotice = {
+				type: 'unchanged',
+				filtersKey: getFiltersKey( nextFilters ),
+			};
+			speak( getNoticeText( nextNotice ) );
+		} else if ( isRemoved ) {
+			nextNotice = getRemovedNotice(
+				editing.key,
+				editing.before,
+				nextFilters,
+				notice
+			);
+		} else if ( isCombined ) {
+			nextNotice = {
+				type: 'combined',
+				id: editing.key,
+				changes: editing.before,
+				filtersKey: getFiltersKey( nextFilters ),
+			};
+		}
+
+		if ( changes ) {
+			changeRef.current = isRemoved ? 'removed' : 'changed';
+			onUpdateFilters( changes );
+		} else if ( isRemoved && matchingEventsCount === null ) {
+			changeRef.current = 'removed';
+		} else if ( isRemoved ) {
+			// The list is already up to date.
+			speak( getChangeText( 'removed', matchingEventsCount ) );
+		}
+
+		if ( moveFocus ) {
+			focusRef.current = { id: nextId, index: editedIndex };
+		}
+
+		setNotice( nextNotice );
+		setEditing( null );
+
+		return { filters: nextFilters, notice: nextNotice };
+	};
+
+	leaveEditorRef.current = leaveEditor;
+
+	// Closing the editor can move the chips, and a chip that moves while the
+	// mouse button is down never gets its click. So a press in the row closes
+	// the editor when the button is up, unless the click already did.
+	const handleRowMouseDown = () => {
+		if ( ! editing ) {
+			return;
+		}
+
+		isPressedRef.current = true;
+		isClickedRef.current = false;
+
+		window.addEventListener(
+			'mouseup',
+			() =>
+				setTimeout( () => {
+					isPressedRef.current = false;
+
+					if ( ! isClickedRef.current ) {
+						leaveEditorRef.current();
+					}
+				} ),
+			{ once: true }
+		);
+	};
+
+	const handleFocusOutside = () => {
+		if ( ! isPressedRef.current ) {
+			leaveEditor();
+		}
+	};
+
+	if ( shownChips.length === 0 && ! isNoticeShown ) {
+		return null;
+	}
+
+	const handleEditClick = ( chip ) => {
+		isClickedRef.current = true;
 
 		if ( editing?.id === chip.id ) {
-			closeEditor( { moveFocus: true } );
-		} else if ( ! wasOpen ) {
-			setEditing( {
-				id: chip.id,
-				key: chip.id,
-				index,
-				chip,
-				before: getBefore( chip.id ),
-			} );
+			leaveEditor( { moveFocus: true } );
+			return;
 		}
+
+		const { filters: nextFilters } = leaveEditor();
+
+		setEditing( {
+			id: chip.id,
+			key: chip.id,
+			label: chip.label,
+			before: getBefore( chip.id, nextFilters ),
+		} );
 	};
 
 	const handleRemove = ( chip, index ) => {
-		const isEdited = chip === editedChip;
+		isClickedRef.current = true;
 
+		const isEdited = chip === editedChip;
+		const left = isEdited ? { filters, notice } : leaveEditor();
+		const nextFilters = { ...left.filters, ...chip.without };
+
+		setNotice(
+			getRemovedNotice(
+				isEdited ? editing.key : chip.id,
+				isEdited ? editing.before : getBefore( chip.id, left.filters ),
+				nextFilters,
+				left.notice
+			)
+		);
 		focusRef.current = { id: null, index };
 		changeRef.current = 'removed';
-		offerUndo(
-			isEdited ? editing.key : chip.id,
-			isEdited ? editing.before : getBefore( chip.id ),
-			{ ...filters, ...chip.without }
-		);
 		setEditing( null );
 		onUpdateFilters( chip.without );
 	};
 
 	const handleUndo = () => {
-		focusRef.current = { id: removed.id, index: 0 };
+		focusRef.current = { id: notice.id, index: 0 };
 		changeRef.current = 'restored';
-		setRemoved( null );
-		onUpdateFilters( removed.changes );
+		setNotice( null );
+		onUpdateFilters( notice.changes );
 	};
 
 	const handleChange = ( changes, nextId ) => {
@@ -298,31 +448,28 @@ export function ActiveFilters( {
 		onUpdateFilters( changes );
 	};
 
-	const handleApply = ( changes, nextId, isLeaving ) => {
-		const isRemoved = ! changes[ nextId ];
+	// The same key for a chip that goes from "is" to "is not", so that it is
+	// still the same button.
+	const getChipKey = ( { id }, index ) => {
+		const kind = getFilterKind( id );
+		const isSecond =
+			Boolean( kind ) &&
+			index > 0 &&
+			getFilterKind( shownChips[ index - 1 ].id ) === kind;
 
-		changeRef.current = isRemoved ? 'removed' : 'changed';
-
-		if ( ! isLeaving ) {
-			focusRef.current = { id: nextId, index: editing.index };
-		}
-
-		if ( isRemoved ) {
-			offerUndo( editing.key, editing.before, {
-				...filters,
-				...changes,
-			} );
-		}
-
-		setEditing( null );
-		onUpdateFilters( changes );
+		return `${ kind?.include ?? kind?.exclude ?? id }${
+			isSecond ? '-2' : ''
+		}`;
 	};
 
 	return (
 		<>
+			{ /* Only notes that the mouse is down. The buttons in the row do the work. */ }
+			{ /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */ }
 			<div
 				className="SimpleHistory-activeFilters"
 				ref={ rowRef }
+				onMouseDown={ handleRowMouseDown }
 				role="group"
 				aria-label={ __( 'Filters in use', 'simple-history' ) }
 			>
@@ -331,7 +478,7 @@ export function ActiveFilters( {
 
 					return (
 						<span
-							key={ isEdited ? editing.key : chip.id }
+							key={ getChipKey( chip, index ) }
 							ref={ isEdited ? setAnchor : undefined }
 							className={ [
 								'SimpleHistory-activeFilters__chip',
@@ -347,13 +494,7 @@ export function ActiveFilters( {
 									className="SimpleHistory-activeFilters__edit"
 									aria-haspopup="dialog"
 									aria-expanded={ isEdited }
-									onMouseDown={ () => {
-										wasOpenOnMouseDownRef.current =
-											isEdited;
-									} }
-									onClick={ () =>
-										handleEditClick( chip, index )
-									}
+									onClick={ () => handleEditClick( chip ) }
 								>
 									<ChipText chip={ chip } />
 								</button>
@@ -378,16 +519,18 @@ export function ActiveFilters( {
 						</span>
 					);
 				} ) }
-				{ canUndo && (
-					<span className="SimpleHistory-activeFilters__removed">
-						{ __( 'Filter removed.', 'simple-history' ) }{ ' ' }
-						<Button
-							variant="link"
-							className="SimpleHistory-activeFilters__undo"
-							onClick={ handleUndo }
-						>
-							{ __( 'Undo', 'simple-history' ) }
-						</Button>
+				{ isNoticeShown && (
+					<span className="SimpleHistory-activeFilters__notice">
+						{ getNoticeText( notice ) }{ ' ' }
+						{ notice.changes && (
+							<Button
+								variant="link"
+								className="SimpleHistory-activeFilters__undo"
+								onClick={ handleUndo }
+							>
+								{ __( 'Undo', 'simple-history' ) }
+							</Button>
+						) }
 					</span>
 				) }
 			</div>
@@ -396,15 +539,19 @@ export function ActiveFilters( {
 					key={ editing.key }
 					anchor={ anchor }
 					filterId={ editing.id }
-					label={ editing.chip.label }
+					label={ editing.label }
 					values={ editedChip.fullValues }
 					filters={ filters }
 					searchOptions={ searchOptions }
 					eventsCount={ matchingEventsCount }
 					onChange={ handleChange }
-					onApply={ handleApply }
-					onClose={ () => closeEditor( { moveFocus: true } ) }
-					onFocusOutside={ () => closeEditor( { moveFocus: false } ) }
+					hasLoadingError={ hasLoadingError }
+					getTextChangesRef={ getTextChangesRef }
+					onDone={ () => leaveEditor( { moveFocus: true } ) }
+					onCancel={ () =>
+						leaveEditor( { moveFocus: true, isCancelled: true } )
+					}
+					onFocusOutside={ handleFocusOutside }
 				/>
 			) }
 		</>

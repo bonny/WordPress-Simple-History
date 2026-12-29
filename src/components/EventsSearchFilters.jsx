@@ -61,6 +61,7 @@ export function EventsSearchFilters( props ) {
 		onUpdateFilters,
 		currentUserId,
 		matchingEventsCount,
+		eventsLoadingHasErrors,
 		handleClearFilters,
 		hasAnyActiveFilters,
 		onApplyAskLogFilters,
@@ -188,6 +189,7 @@ export function EventsSearchFilters( props ) {
 					searchOptions={ searchOptions }
 					onUpdateFilters={ onUpdateFilters }
 					matchingEventsCount={ matchingEventsCount }
+					hasLoadingError={ eventsLoadingHasErrors }
 				/>
 				{ isExpanded ? (
 					<div

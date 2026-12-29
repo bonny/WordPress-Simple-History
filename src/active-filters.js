@@ -1,7 +1,7 @@
 import { dateI18n } from '@wordpress/date';
 import { __, _x, sprintf } from '@wordpress/i18n';
 import { LOGLEVELS_OPTIONS } from './constants';
-import { getFilterKind } from './filter-options';
+import { getFilterKind, getFilterOrder, getUserLabel } from './filter-options';
 import { parseContextFilters } from './functions';
 
 /**
@@ -120,24 +120,13 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 		Object.entries( parseContextFilters( text ) ).map(
 			( [ key, value ] ) => `${ key }:${ value }`
 		);
-	const userFullLabel = ( user ) => {
-		if ( currentUserId && String( user.id ) === String( currentUserId ) ) {
-			/* translators: the current user, as in "User is not: me". */
-			return _x( 'me', 'filter value', 'simple-history' );
-		}
-
-		// Older links have "Me" as the name of whoever made them.
-		return user.value === 'Me'
-			? sprintf(
-					/* translators: %s: user id. */
-					__( 'User #%s', 'simple-history' ),
-					user.id
-			  )
-			: user.value;
-	};
+	const userFullLabel = ( user ) => getUserLabel( user, searchOptions );
 	// "Anna Berg (anna@example.com)" without the email.
 	const userLabel = ( user ) =>
-		userFullLabel( user ).replace( /^(.*\S)\s+\(\S+@\S+\)$/, '$1' );
+		currentUserId && String( user.id ) === String( currentUserId )
+			? /* translators: the current user, as in "User is not: me". */
+			  _x( 'me', 'filter value', 'simple-history' )
+			: userFullLabel( user ).replace( /^(.*\S)\s+\(\S+@\S+\)$/, '$1' );
 	const nameOf = ( key ) => getFilterKind( key ).getName();
 
 	add( 'users', nameOf( 'users' ), filters.users, userLabel, userFullLabel );
@@ -214,7 +203,23 @@ export function getFilterChips( filters, searchOptions, currentUserId ) {
 		String
 	);
 
-	return chips;
+	return sortFilterChips( chips );
+}
+
+/**
+ * Chips in the order they are shown.
+ *
+ * "is" and "is not" of a filter are next to each other, so a chip that goes
+ * from one to the other stays in its place.
+ *
+ * @param {Array} chips Chips from getFilterChips().
+ * @return {Array} The same chips.
+ */
+export function sortFilterChips( chips ) {
+	const getPlace = ( { id } ) =>
+		getFilterOrder( id ) * 2 + ( id.startsWith( 'exclude' ) ? 1 : 0 );
+
+	return [ ...chips ].sort( ( a, b ) => getPlace( a ) - getPlace( b ) );
 }
 
 /**

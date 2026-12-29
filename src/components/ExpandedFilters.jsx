@@ -18,6 +18,7 @@ import {
 	searchUsers,
 } from '../filter-options';
 import { getTrackingUrl } from '../functions';
+import { getHelp } from './FilterEditor';
 
 /**
  * More filters that are hidden by default.
@@ -338,10 +339,7 @@ export function ExpandedFilters( props ) {
 							/>
 						</div>
 						<p className="components-base-control__help">
-							{ __(
-								'Role at the time of the event. Events without a user are not included.',
-								'simple-history'
-							) }
+							{ getHelp( 'roles' ) }
 						</p>
 					</div>
 				</FlexBlock>
@@ -408,6 +406,7 @@ export function ExpandedFilters( props ) {
 							__experimentalAutoSelectFirstMatch
 							__experimentalExpandOnFocus
 							__experimentalShowHowTo={ false }
+							label={ __( 'Log level', 'simple-history' ) }
 							placeholder={ __(
 								'All log levels',
 								'simple-history'
@@ -509,6 +508,8 @@ export function ExpandedFilters( props ) {
 				<FlexBlock>
 					<div style={ { maxWidth: '310px' } }>
 						<InputControl
+							label={ __( 'Event metadata', 'simple-history' ) }
+							hideLabelFromVision
 							value={ enteredMetadataSearch }
 							onChange={ ( value ) =>
 								setEnteredMetadataSearch( value || '' )
@@ -517,10 +518,7 @@ export function ExpandedFilters( props ) {
 								'IP address, email, username…',
 								'simple-history'
 							) }
-							help={ __(
-								'Searches IP addresses, emails, and hidden metadata. May be slower on large sites.',
-								'simple-history'
-							) }
+							help={ getHelp( 'metadata' ) }
 						/>
 					</div>
 				</FlexBlock>
@@ -536,16 +534,15 @@ export function ExpandedFilters( props ) {
 					<div style={ { maxWidth: '310px' } }>
 						<TextareaControl
 							__nextHasNoMarginBottom
+							label={ __( 'Context', 'simple-history' ) }
+							hideLabelFromVision
 							value={ selectedContextFilters }
 							onChange={ ( value ) =>
 								setSelectedContextFilters( value )
 							}
 							placeholder={ __( '_user_id:1', 'simple-history' ) }
 							rows={ 2 }
-							help={ __(
-								'Advanced: filter by raw event context. One key:value pair per line.',
-								'simple-history'
-							) }
+							help={ getHelp( 'context' ) }
 							style={ {
 								fontFamily: 'monospace',
 								fieldSizing: 'content',

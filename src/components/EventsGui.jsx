@@ -1213,6 +1213,8 @@ function EventsGUI() {
 			}
 
 			setLoadedQueryParams( eventsQueryParams );
+			// The error of an earlier try is over.
+			setEventsLoadingHasErrors( false );
 
 			// To keep track of new events we need to store both old max id and new max id.
 			// Extract maxId and maxDate from response headers for accurate new event detection.
@@ -1496,6 +1498,9 @@ function EventsGUI() {
 						loadedQueryParams === eventsQueryParams
 							? eventsMeta.total
 							: null
+					}
+					eventsLoadingHasErrors={
+						eventsLoadingHasErrors && ! eventsIsLoading
 					}
 					hideOwnEvents={ hideOwnEvents }
 					setHideOwnEvents={ setHideOwnEvents }

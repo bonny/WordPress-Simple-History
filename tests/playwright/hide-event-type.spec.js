@@ -169,6 +169,55 @@ test.describe( 'Hide event type from the current view', () => {
 		await expect( texts ).toHaveText( both );
 	} );
 
+	test( 'a click in the row works while a filter window is open', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		await setExperimentalFeatures( requestUtils, true );
+
+		await page.goto(
+			`${ SIMPLE_HISTORY_PAGE }&levels=info&metadata=example`
+		);
+		await page.waitForSelector( '.SimpleHistoryLogitems.is-loaded' );
+
+		const chips = page.locator( '.SimpleHistory-activeFilters' );
+		const texts = chips.locator( '.SimpleHistory-activeFilters__chip' );
+		await texts.first().getByRole( 'button' ).first().click();
+		await page
+			.getByRole( 'dialog', { name: 'Log level' } )
+			.getByLabel( 'is not', { exact: true } )
+			.check();
+		await expect( texts.first() ).toHaveText( 'Log level is not: Info' );
+
+		// As slow as a finger: the window closes while the button is down.
+		await texts
+			.last()
+			.getByRole( 'button' )
+			.first()
+			.click( { delay: 150 } );
+		const editor = page.getByRole( 'dialog', {
+			name: 'Event metadata contains',
+		} );
+		await editor.getByRole( 'textbox' ).fill( 'changed' );
+
+		// Text typed in the window is used, and both come back together.
+		await chips
+			.getByRole( 'button', { name: /^Remove filter: Log level/ } )
+			.click( { delay: 150 } );
+		await expect( texts ).toHaveText( [
+			'Event metadata contains: changed',
+		] );
+		await chips
+			.getByRole( 'button', { name: /^Remove filter: Event/ } )
+			.click();
+		await expect( chips ).toHaveText( 'Filters removed. Undo' );
+		await chips.getByRole( 'button', { name: 'Undo' } ).click();
+		await expect( texts ).toHaveText( [
+			'Log level is not: Info',
+			'Event metadata contains: changed',
+		] );
+	} );
+
 	test( 'several context lines survive a reload', async ( {
 		page,
 		requestUtils,

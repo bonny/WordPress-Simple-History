@@ -1,5 +1,5 @@
 import apiFetch from '@wordpress/api-fetch';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 import { LOGLEVELS_OPTIONS, SUBITEM_PREFIX } from './constants';
 import { parseContextFilters } from './functions';
@@ -85,6 +85,35 @@ export async function searchUsers( searchText ) {
 	} ) );
 }
 
+/**
+ * A user's name, with email when it is known, in a list of users.
+ *
+ * @param {{id: string, value: string}} user          User.
+ * @param {Object|null}                 searchOptions Response from /search-options.
+ * @return {string} Name.
+ */
+export function getUserLabel( user, searchOptions ) {
+	if (
+		searchOptions?.current_user_name &&
+		String( user.id ) === String( searchOptions.current_user_id )
+	) {
+		return sprintf(
+			/* translators: %s: name of the current user, in a list of users. */
+			__( '%s (you)', 'simple-history' ),
+			searchOptions.current_user_name
+		);
+	}
+
+	// Older links have "Me" as the name of whoever made them.
+	return user.value === 'Me'
+		? sprintf(
+				/* translators: %s: user id. */
+				__( 'User #%s', 'simple-history' ),
+				user.id
+		  )
+		: user.value;
+}
+
 // Links can hold the slug or the translated label.
 const getLevelKey = ( level ) =>
 	LOGLEVELS_OPTIONS.find(
@@ -112,25 +141,27 @@ function getContextError( text ) {
 	}
 
 	return count( parseContextFilters( text ) ) < lines.length
-		? __( 'Use each key only once.', 'simple-history' )
+		? /* translators: "key" is the text before the colon in "key:value". */
+		  __( 'Use each key only once.', 'simple-history' )
 		: '';
 }
 
 /**
  * What is wrong with an IP address, if anything.
  *
- * Same rules as Helpers::is_valid_ip_address_filter().
+ * As Helpers::is_valid_ip_address_filter(), but without mixes of digits and
+ * "x", which never match an address in the log.
  *
  * @param {string} text IP address.
  * @return {string} Error, or an empty string.
  */
 function getIPAddressError( text ) {
 	return ! text ||
-		/^\d{1,3}\.\d{1,3}\.[\dx]{1,3}\.[\dx]{1,3}$/.test( text ) ||
+		/^\d{1,3}\.\d{1,3}\.(\d{1,3}|x)\.(\d{1,3}|x)$/.test( text ) ||
 		/^[0-9a-f:]+$/i.test( text )
 		? ''
 		: __(
-				'Write a full IP address, for example 192.168.1.10 or 192.168.1.x.',
+				'Write the IP address as shown in the log, for example 192.168.1.x.',
 				'simple-history'
 		  );
 }
@@ -218,6 +249,11 @@ const FILTER_KINDS = [
 		getName: () => __( 'Context', 'simple-history' ),
 		isMultiline: true,
 		getError: getContextError,
+		getCombinedError: () =>
+			__(
+				'The other Context filter already uses this key. Change or remove that one first.',
+				'simple-history'
+			),
 	},
 	{
 		include: 'ip',
@@ -244,6 +280,18 @@ export function getFilterKind( filterId ) {
 	return FILTER_KINDS.find(
 		( kind ) => kind.include === filterId || kind.exclude === filterId
 	);
+}
+
+/**
+ * Place of a filter among the others.
+ *
+ * @param {string} filterId Name of a filter, e.g. "excludeUsers".
+ * @return {number} Place, last for a filter that can't be edited.
+ */
+export function getFilterOrder( filterId ) {
+	const index = FILTER_KINDS.indexOf( getFilterKind( filterId ) );
+
+	return index === -1 ? FILTER_KINDS.length : index;
 }
 
 /**

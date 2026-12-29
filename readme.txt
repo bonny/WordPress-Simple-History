@@ -291,8 +291,8 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Added**
 
 -   Experimental: ask the log a question in your own words, such as "Who deactivated a plugin last week?" or "everything except logins", and the filters are set for you. For administrators on WordPress 7.0 and later with a connected AI provider. The question, today's date and the log's filter options are sent to the provider, but no events.
--   The filters in use, except search text and dates, are shown as a row above the events. Click a filter to change it, or click its X to remove it. The row also shows filters that hide events, for example from a shared link.
--   Developers: `exclude_context_filters` in `Log_Query` and the REST API leaves out events with the given context.
+-   The filters in use, except search text and dates, are shown as a row above the events. Click a filter to change it, or its X to remove it. The row also shows filters that hide events, for example from a shared link.
+-   Developers: `exclude_context_filters` in `Log_Query` and the REST API leaves out events that match any of the given context values.
 -   Experimental: when failed login throttling kicks in and the attack then stops, the log gets one event saying how many attempts were not recorded. The size of an attack stays on record after the throttling banner is gone. Not yet with Premium.
 
 **Changed**
