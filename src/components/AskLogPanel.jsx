@@ -319,6 +319,7 @@ export function AskLogPanel( {
 		Boolean( applied ) && applied.appliedKey === filtersKey;
 	const showsResult = isAppliedNow && ! isAsking;
 
+	// Only for screen readers. On screen the log itself says how many there are.
 	let countText = '';
 
 	if ( isAppliedNow && matchingEventsCount !== null ) {
@@ -495,26 +496,24 @@ export function AskLogPanel( {
 
 					{ showsResult && (
 						<div className="SimpleHistory-askLog__result">
-							<p>
-								{ filtersSetText }{ ' ' }
-								{ getDateSummary(
-									activeFilters,
-									dateOptionGroups
-								) }
-							</p>
+							<div className="SimpleHistory-askLog__resultActions">
+								<p>
+									{ filtersSetText }{ ' ' }
+									{ getDateSummary(
+										activeFilters,
+										dateOptionGroups
+									) }
+								</p>
+								<Button variant="link" onClick={ handleUndo }>
+									{ __( 'Undo', 'simple-history' ) }
+								</Button>
+							</div>
 
 							<NotUsed phrases={ response.not_applied } />
 
 							{ remarks.map( ( remark ) => (
 								<p key={ remark }>{ remark }</p>
 							) ) }
-
-							<div className="SimpleHistory-askLog__resultActions">
-								{ countText && <span>{ countText }</span> }
-								<Button variant="link" onClick={ handleUndo }>
-									{ __( 'Undo', 'simple-history' ) }
-								</Button>
-							</div>
 						</div>
 					) }
 				</div>

@@ -541,6 +541,14 @@ test.describe( 'Simple History log page', () => {
 		await expect(
 			page.getByRole( 'button', { name: 'Ask', exact: true } )
 		).toBeFocused();
+		// The number of events is on screen once, above the log, and said to
+		// screen readers.
+		await expect(
+			page.locator( '.SimpleHistory-askLog__result' )
+		).toHaveText( /^Filters set from your question\.\s*Undo$/ );
+		await expect(
+			page.locator( '.SimpleHistory-askLog [aria-live]' )
+		).toContainText( /matching event/i );
 
 		await ask( 'which plugins?' );
 		await expect( page ).toHaveURL( /q=a/ );
