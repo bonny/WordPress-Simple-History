@@ -32,6 +32,17 @@ class LogInitiatorsLabelTest extends \Codeception\TestCase\WPTestCase {
 		$this->assertSame( 'WordPress', Log_Initiators::get_initiator_text_for_wp_cli( $this->get_row( Log_Initiators::WORDPRESS ) ) );
 	}
 
+	public function test_wp_cli_keeps_the_words_in_the_header() {
+		$row  = $this->get_row( Log_Initiators::WEB_USER );
+		$html = '<strong>Anonymous visitor</strong> ';
+
+		$this->assertSame( '<strong>Anonymous web user</strong> ', Log_Initiators::filter_header_for_wp_cli( $html, $row ) );
+
+		// The name of a user is not ours to change.
+		$row->initiator = Log_Initiators::WP_USER;
+		$this->assertSame( $html, Log_Initiators::filter_header_for_wp_cli( $html, $row ) );
+	}
+
 	public function test_wp_cli_shows_the_user() {
 		$user_id = self::factory()->user->create( [ 'user_login' => 'anna_cli', 'user_email' => 'anna_cli@example.com' ] );
 		$row     = $this->get_row( Log_Initiators::WP_USER );

@@ -111,6 +111,27 @@ class Log_Initiators {
 	}
 
 	/**
+	 * Use the words from get_initiator_text_for_wp_cli() in an event's header.
+	 *
+	 * WP-CLI prints the header in the `who_when` field, which scripts may read too.
+	 *
+	 * @param string $initiator_html Initiator part of the header.
+	 * @param object $row            Log row.
+	 * @return string Initiator part of the header.
+	 */
+	public static function filter_header_for_wp_cli( $initiator_html, $row ) {
+		if ( ( $row->initiator ?? null ) !== self::WEB_USER ) {
+			return $initiator_html;
+		}
+
+		return str_replace(
+			self::get_initiator_label( self::WEB_USER ),
+			self::get_initiator_text_for_wp_cli( $row ),
+			$initiator_html
+		);
+	}
+
+	/**
 	 * Get a human-readable label for an initiator constant.
 	 * Used for filter options and similar contexts where no specific event context is available.
 	 *

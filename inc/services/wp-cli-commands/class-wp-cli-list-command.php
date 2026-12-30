@@ -560,7 +560,11 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 		$site_label = $site_url ? sprintf( '%s (%s)', $blog_name, $site_url ) : $blog_name;
 
 		foreach ( $events['log_rows'] as $row ) {
+			// Priority 1, so filters on the site get the same text as before.
+			add_filter( 'simple_history/row_header_initiator_output', [ Log_Initiators::class, 'filter_header_for_wp_cli' ], 1, 2 );
 			$header_output = $this->simple_history->get_log_row_header_output( $row );
+			remove_filter( 'simple_history/row_header_initiator_output', [ Log_Initiators::class, 'filter_header_for_wp_cli' ], 1 );
+
 			$header_output = wp_strip_all_tags( html_entity_decode( $header_output, ENT_QUOTES, 'UTF-8' ) );
 			$header_output = trim( preg_replace( '/\s\s+/', ' ', $header_output ) );
 
