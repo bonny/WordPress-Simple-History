@@ -75,9 +75,6 @@ a.sh-ExperimentalTag:focus {
 
 .sh-ExperimentalTagCompact--growToStart .sh-ExperimentalTag {
 	inset-inline: auto 1px;
-
-	/* It covers the end of the link before it, which should stay clickable. */
-	pointer-events: none;
 }
 
 .sh-ExperimentalTagCompact .sh-ExperimentalTag-label {
