@@ -4,6 +4,7 @@ namespace Simple_History\Services;
 
 use Simple_History\AddOn_Plugin;
 use Simple_History\Changelog_Parser;
+use Simple_History\Dropins\Sidebar_Dropin;
 use Simple_History\Helpers;
 
 /**
@@ -120,7 +121,7 @@ class Whats_New_Service extends Service {
 		try {
 			$card = $this->get_lapsed_card();
 
-			if ( $card !== null ) {
+			if ( $card !== null && Sidebar_Dropin::claim_request_card() ) {
 				$this->render_lapsed_card( $card );
 			}
 		} catch ( \Throwable $error ) {

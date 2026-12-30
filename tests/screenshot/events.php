@@ -456,7 +456,7 @@ foreach ( $todays_event_ids as $index => $todays_event_id ) {
 
 // ---------------------------------------------------------------------------
 // Historical noise — generic events spread across the last 28 days so
-// "Daily activity over last 30 days" in History Insights looks populated
+// "Events per day, last 30 days" in History Insights looks populated
 // (varied bars, not a single spike today) and "Most active users" reads
 // like a real multi-user site.
 //

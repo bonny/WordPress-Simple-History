@@ -252,7 +252,7 @@ class Tips_Service extends Service {
 		}
 
 		if ( $context === 'sidebar' ) {
-			// The premium card renders into this same sidebar at priority 25. When it is
+			// The premium card renders into this same sidebar at priority 35. When it is
 			// there, drop the premium tips so a free user does not get the card and a
 			// premium tip on one screen. The instructional tips stay, so a tip still shows.
 			//
@@ -484,16 +484,12 @@ class Tips_Service extends Service {
 		<div class="postbox sh-SidebarCard sh-SidebarTip">
 			<div class="sh-SidebarCard-header">
 				<h2 class="sh-SidebarCard-title">
-					<?php
-					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
-					echo Helpers::get_sidebar_card_icon_html( 'lightbulb' );
-					esc_html_e( 'Tip', 'simple-history' );
-					?>
+					<?php esc_html_e( 'Tip', 'simple-history' ); ?>
 				</h2>
 			</div>
 			<p><?php echo esc_html( $tip['text'] ); ?></p>
 			<?php if ( ! empty( $tip['link_text'] ) && ! empty( $tip['link_url'] ) ) { ?>
-				<p><a class="sh-SidebarTip-link" href="<?php echo esc_url( $tip['link_url'] ); ?>"><?php echo esc_html( $tip['link_text'] ); ?></a></p>
+				<p><a href="<?php echo esc_url( $tip['link_url'] ); ?>"><?php echo esc_html( $tip['link_text'] ); ?></a></p>
 			<?php } ?>
 		</div>
 		<?php

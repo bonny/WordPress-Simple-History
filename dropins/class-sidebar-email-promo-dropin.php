@@ -115,7 +115,7 @@ class Sidebar_Email_Promo_Dropin extends Dropin {
 	 * Output the promotional card HTML in the sidebar.
 	 */
 	public function on_sidebar_html() {
-		if ( ! $this->should_show_promo() ) {
+		if ( ! $this->should_show_promo() || ! Sidebar_Dropin::claim_request_card() ) {
 			return;
 		}
 
@@ -139,16 +139,29 @@ class Sidebar_Email_Promo_Dropin extends Dropin {
 				<h2 class="sh-SidebarCard-title"><?php esc_html_e( 'Get a weekly email about your site', 'simple-history' ); ?></h2>
 			</div>
 
-			<p>
-				<?php esc_html_e( 'Login stats, content changes and plugin activity, without logging in.', 'simple-history' ); ?>
-			</p>
-
 			<?php
 			// Say where it goes, since the button turns the email on right away.
 			if ( $opt_in_url !== '' ) {
 				?>
+				<p>
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: %s: email addresses that will get the email, starting with the current user's. */
+							__( 'Login stats, content changes and plugin activity, sent to %s every Monday.', 'simple-history' ),
+							Email_Report_Service::get_opt_in_recipients()
+						)
+					);
+					?>
+				</p>
 				<p class="sh-SidebarCard-meta">
-					<?php echo esc_html( Email_Report_Service::get_opt_in_description() ); ?>
+					<?php esc_html_e( 'You can turn it off in the settings.', 'simple-history' ); ?>
+				</p>
+				<?php
+			} else {
+				?>
+				<p>
+					<?php esc_html_e( 'Login stats, content changes and plugin activity, without logging in.', 'simple-history' ); ?>
 				</p>
 				<?php
 			}

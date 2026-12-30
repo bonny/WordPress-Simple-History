@@ -24,7 +24,7 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 	public function loaded() {
 		// Black Week sale at priority 10 to show first.
 		add_action( 'simple_history/dropin/sidebar/sidebar_html', [ $this, 'on_sidebar_html_sale_promo' ], 10 );
-		add_action( 'simple_history/dropin/sidebar/sidebar_html', [ $this, 'on_sidebar_html_premium_promo_compact' ], 25 );
+		add_action( 'simple_history/dropin/sidebar/sidebar_html', [ $this, 'on_sidebar_html_premium_promo_compact' ], 35 );
 		add_action( 'simple_history/dropin/sidebar/sidebar_html', [ $this, 'on_sidebar_html_debug_and_monitor_promo' ], 60 );
 		add_action( 'simple_history/dropin/sidebar/sidebar_html', [ $this, 'on_sidebar_html_woocommerce_promo' ], 70 );
 	}
@@ -127,7 +127,7 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 	}
 
 	/**
-	 * Output compact premium promo above History Insights.
+	 * Output compact premium promo below History Insights.
 	 */
 	public function on_sidebar_html_premium_promo_compact() {
 		if ( ! self::should_show_premium_promo_compact() ) {
@@ -146,22 +146,16 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 				</div>
 
 				<ul class="sh-PremiumFeaturesPostbox-featuresList">
-					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Keep your history as long as you need — 90 days, a year, or forever', 'simple-history' ); ?></li>
-					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Get Slack, Email, or Discord alerts when something important happens on your site', 'simple-history' ); ?></li>
-					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Export your log as CSV or JSON — ready for any audit', 'simple-history' ); ?></li>
-					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Choose exactly which events to log — skip the noise', 'simple-history' ); ?></li>
-					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Forward your log to Datadog, Splunk, Syslog, or any webhook', 'simple-history' ); ?></li>
-					<li class="sh-PremiumFeaturesPostbox-featuresList-item sh-PremiumFeaturesPostbox-featuresList-item--more"><?php esc_html_e( '20+ more features included.', 'simple-history' ); ?></li>
+					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Keep your history as long as you need', 'simple-history' ); ?></li>
+					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Alerts by Slack, email or Discord', 'simple-history' ); ?></li>
+					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Export as CSV or JSON', 'simple-history' ); ?></li>
+					<li class="sh-PremiumFeaturesPostbox-featuresList-item"><?php esc_html_e( 'Choose which events to log', 'simple-history' ); ?></li>
 				</ul>
 
 				<p class="sh-SidebarCard-actions">
 					<a href="<?php echo esc_url( $premium_url ); ?>" target="_blank" class="sh-SidebarCard-link">
 						<?php esc_html_e( 'Keep your history longer →', 'simple-history' ); ?>
 					</a>
-				</p>
-
-				<p class="sh-SidebarCard-meta">
-					<?php esc_html_e( '30-day money-back guarantee. No questions asked.', 'simple-history' ); ?>
 				</p>
 			</div>
 		</div>

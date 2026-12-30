@@ -212,7 +212,7 @@ class History_Insights_Sidebar_Service extends Service {
 				<?php
 				printf(
 					// translators: 1 is number of days.
-					esc_html__( 'Daily activity over last %d days', 'simple-history' ),
+					esc_html__( 'Events per day, last %d days', 'simple-history' ),
 					esc_html( Date_Helper::DAYS_PER_MONTH )
 				);
 				?>
@@ -385,7 +385,7 @@ class History_Insights_Sidebar_Service extends Service {
 	 *
 	 * @param string $stat_label The label text for the stat.
 	 * @param string $stat_value The main value text to display.
-	 * @param string $stat_subvalue Optional subvalue to display below main value.
+	 * @param string $stat_subvalue Optional unit of the value, for screen readers only.
 	 * @param string $stat_url Optional URL to make the stat label clickable.
 	 */
 	protected function get_stat_dashboard_item( $stat_label, $stat_value, $stat_subvalue = '', $stat_url = '' ) {
@@ -402,7 +402,7 @@ class History_Insights_Sidebar_Service extends Service {
 			<?php
 			if ( ! empty( $stat_subvalue ) ) {
 				?>
-				<span class="sh-StatsDashboard-statSubValue">
+				<span class="screen-reader-text">
 					<?php echo wp_kses_post( $stat_subvalue ); ?>
 				</span>
 				<?php
@@ -676,7 +676,7 @@ class History_Insights_Sidebar_Service extends Service {
 		ob_start();
 		?>
 		<p class="sh-SidebarCard-actions">
-			<a class="button" href="<?php echo esc_url( $stats_page_url ); ?>">
+			<a href="<?php echo esc_url( $stats_page_url ); ?>">
 				<?php esc_html_e( 'Open History Insights', 'simple-history' ); ?>
 			</a>
 		</p>

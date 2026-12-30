@@ -28,14 +28,13 @@
 			document.documentElement
 		).getPropertyValue( '--sh-color-blue' );
 
-		// Highlight today (last bar) with amber — a complementary hue
-		// shift against the blue bars so "current day" reads instantly
-		// without competing on lightness.
-		const accentColor = '#f0a500';
+		// Today (last bar) in full blue and the other days in a light tint of
+		// it. Not amber: in the sidebar that color means something needs fixing.
+		const lightColor = '#a6bfff';
 
 		const lastIndex = chartDatasetData.length - 1;
 		const barColors = chartDatasetData.map( ( _, index ) =>
-			index === lastIndex ? accentColor : baseColor
+			index === lastIndex ? baseColor : lightColor
 		);
 
 		// Create chart.

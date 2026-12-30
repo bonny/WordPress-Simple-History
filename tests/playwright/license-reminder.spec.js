@@ -94,7 +94,7 @@ test.describe( 'License reminder card', () => {
 
 	test( 'CTA links to the licenses sub-tab', async ( { page } ) => {
 		await page.goto( HISTORY_PAGE );
-		const link = page.locator( '.sh-LicenseReminder a.button-primary' );
+		const link = page.locator( '.sh-LicenseReminder a.button' );
 		const href = await link.getAttribute( 'href' );
 		expect( href ).toContain( 'general_settings_subtab_licenses' );
 	} );

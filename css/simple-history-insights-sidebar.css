@@ -46,7 +46,7 @@
 	justify-content: space-between;
 	align-items: flex-end;
 	flex-wrap: wrap;
-	margin-bottom: calc(var(--sh-spacing-large) - var(--sh-spacing-small));
+	margin-bottom: var(--sh-spacing-small);
 	margin-left: calc(var(--sh-spacing-small) * -1);
 	margin-right: calc(var(--sh-spacing-small) * -1);
 }
@@ -71,6 +71,11 @@
 .sh-SidebarStats-eventsPerDays a.sh-StatsDashboard-stat:hover {
 	background: var(--sh-color-item-hover);
 	background: var(--sh-color-gray-4);
+}
+
+/* Most active users: the footer below brings its own space. */
+.sh-SidebarStats .sh-StatsDashboard-stat.sh-my-medium {
+	margin-bottom: 0;
 }
 
 /* User list styling */
@@ -182,8 +187,8 @@
 /* Footer meta section (database stats, retention info) */
 .sh-SidebarStats .sh-SidebarStats-footer {
 	border-top: 1px solid var(--sh-color-gray-4, #e0e0e0);
-	margin-top: var(--sh-spacing-medium);
-	padding-top: var(--sh-spacing-medium);
+	margin-top: 12px;
+	padding-top: 12px;
 	font-size: var(--sh-font-size-small);
 	color: var(--sh-color-black-2);
 }

@@ -2,6 +2,7 @@
 
 namespace Simple_History\Services;
 
+use Simple_History\Dropins\Sidebar_Dropin;
 use Simple_History\Helpers;
 use Simple_History\Menu_Manager;
 use Simple_History\Services\AddOns_Licences;
@@ -127,7 +128,7 @@ class License_Reminder_Service extends Service {
 			)
 		);
 
-		if ( empty( $pending_addons ) ) {
+		if ( empty( $pending_addons ) || ! Sidebar_Dropin::claim_request_card() ) {
 			return;
 		}
 
@@ -311,7 +312,7 @@ class License_Reminder_Service extends Service {
 			</div>
 			<p><?php echo esc_html( $description ); ?></p>
 			<p class="sh-SidebarCard-actions">
-				<a href="<?php echo esc_url( $licenses_url ); ?>" class="button button-primary">
+				<a href="<?php echo esc_url( $licenses_url ); ?>" class="button">
 					<?php echo esc_html( $button_label ); ?>
 				</a>
 				<button type="button" class="sh-SidebarCard-dismiss sh-LicenseReminder-dismiss">

@@ -144,14 +144,23 @@ class Email_Report_Service extends Service {
 	 * @return string Plain text, unescaped.
 	 */
 	public static function get_opt_in_description() {
-		$user_email = wp_get_current_user()->user_email;
-		$others     = get_option( 'simple_history_email_report_enabled', false ) ? [] : self::get_effective_recipients();
-
 		return sprintf(
 			/* translators: %s: email addresses that will get the email, starting with the current user's. */
 			__( 'A summary of the past week, sent to %s every Monday. You can turn it off in the Simple History settings.', 'simple-history' ),
-			self::format_recipient_list( $others, $user_email )
+			self::get_opt_in_recipients()
 		);
+	}
+
+	/**
+	 * Get everyone who gets the email after a click on the opt-in button, as a
+	 * list for a sentence. See get_opt_in_description() for who that is.
+	 *
+	 * @return string Plain text, unescaped.
+	 */
+	public static function get_opt_in_recipients() {
+		$others = get_option( 'simple_history_email_report_enabled', false ) ? [] : self::get_effective_recipients();
+
+		return self::format_recipient_list( $others, wp_get_current_user()->user_email );
 	}
 
 	/**

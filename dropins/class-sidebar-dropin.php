@@ -11,10 +11,44 @@ use Simple_History\Helpers;
  * Author: Pär Thernström
  */
 class Sidebar_Dropin extends Dropin {
+	/** @var bool Whether a card that asks for something is already in the sidebar being output. */
+	private static $has_request_card = false;
+
 	/** @inheritdoc */
 	public function loaded() {
 		add_action( 'simple_history/history_page/after_gui', array( $this, 'output_sidebar_html' ) );
+
+		// Before all cards, so every sidebar starts without a request card.
+		add_action( 'simple_history/dropin/sidebar/sidebar_html', array( self::class, 'reset_request_card' ), 0 );
 		add_action( 'simple_history/dropin/sidebar/sidebar_html', array( $this, 'default_sidebar_contents' ), 100 );
+	}
+
+	/**
+	 * Forget the request card of an earlier sidebar.
+	 */
+	public static function reset_request_card() {
+		self::$has_request_card = false;
+	}
+
+	/**
+	 * Claim the sidebar's only place for a card that asks for something:
+	 * failed emails, license key, expired license or the weekly email.
+	 *
+	 * One request at a time keeps the sidebar calm. The cards are output in
+	 * order of importance, so the most important one gets the place and the
+	 * others wait until it is done or dismissed. Call this last, when the card
+	 * is about to be output.
+	 *
+	 * @return bool True when the card can be output.
+	 */
+	public static function claim_request_card() {
+		if ( self::$has_request_card ) {
+			return false;
+		}
+
+		self::$has_request_card = true;
+
+		return true;
 	}
 
 	/**

@@ -108,7 +108,7 @@ class Sidebar_Mail_Failures_Dropin extends Dropin {
 	public function on_sidebar_html() {
 		$html = self::get_notice_html( 'sidebar' );
 
-		if ( $html === '' ) {
+		if ( $html === '' || ! Sidebar_Dropin::claim_request_card() ) {
 			return;
 		}
 
@@ -243,7 +243,7 @@ class Sidebar_Mail_Failures_Dropin extends Dropin {
 			<?php
 			if ( self::failures_are_logged() ) {
 				?>
-				<a href="<?php echo esc_url( $events_url ); ?>"><?php esc_html_e( 'View failed emails', 'simple-history' ); ?></a>
+				<a class="button" href="<?php echo esc_url( $events_url ); ?>"><?php esc_html_e( 'View failed emails', 'simple-history' ); ?></a>
 				<?php
 			}
 			?>
