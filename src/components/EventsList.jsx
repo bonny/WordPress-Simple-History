@@ -132,6 +132,7 @@ export function EventsList( props ) {
 		hasActiveFilters,
 		onClearFilters,
 		onRetry,
+		hasSearch,
 		isAllDates,
 		hasFiltersToClear,
 		eventsView,
@@ -225,6 +226,7 @@ export function EventsList( props ) {
 				hasErrors={ eventsLoadingHasErrors }
 				events={ events }
 				onClearFilters={ onClearFilters }
+				hasSearch={ hasSearch }
 				isOnlySearch={ ! hasFiltersToClear }
 				isAllDates={ isAllDates }
 			/>

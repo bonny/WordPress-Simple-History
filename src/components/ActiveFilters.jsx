@@ -440,9 +440,14 @@ export function ActiveFilters( {
 	 * @param {Object}  options
 	 * @param {boolean} options.moveFocus   Whether to focus the chip.
 	 * @param {boolean} options.isCancelled Whether to leave the filter as it was.
+	 * @param {Object}  options.lastChanges Filters to change on the way out.
 	 * @return {Object} The filters and the notice after this, as the state is not updated yet.
 	 */
-	const leaveEditor = ( { moveFocus = false, isCancelled = false } = {} ) => {
+	const leaveEditor = ( {
+		moveFocus = false,
+		isCancelled = false,
+		lastChanges,
+	} = {} ) => {
 		if ( ! editing ) {
 			return { filters, notice };
 		}
@@ -452,7 +457,9 @@ export function ActiveFilters( {
 			nextId = editing.id,
 			error,
 			draft,
-		} = ( ! isCancelled && getTextChangesRef.current?.() ) || {};
+		} = ( ! isCancelled && getTextChangesRef.current?.() ) || {
+			changes: lastChanges,
+		};
 		const nextFilters = { ...filters, ...changes };
 		const isRemoved = ! isFilterSet( nextId, nextFilters[ nextId ] );
 		const isNew = isUnset( editing.before );
@@ -794,7 +801,9 @@ export function ActiveFilters( {
 					onSideChange={ ( shownId ) =>
 						setEditing( { ...editing, shownId } )
 					}
-					onDone={ () => leaveEditor( { moveFocus: true } ) }
+					onDone={ ( lastChanges ) =>
+						leaveEditor( { moveFocus: true, lastChanges } )
+					}
 					onCancel={ () =>
 						leaveEditor( { moveFocus: true, isCancelled: true } )
 					}

@@ -1,7 +1,12 @@
 import { dateI18n } from '@wordpress/date';
 import { __, _x, sprintf } from '@wordpress/i18n';
 import { DEFAULT_DATE_OPTION_GROUPS, LOGLEVELS_OPTIONS } from './constants';
-import { getFilterKind, getFilterOrder, getUserLabel } from './filter-options';
+import {
+	getFilterKind,
+	getFilterOrder,
+	getLoggerLabel,
+	getUserLabel,
+} from './filter-options';
 import { parseContextFilters, toUtcYmd } from './functions';
 
 /**
@@ -159,9 +164,13 @@ export function getFilterChips(
 	const roleLabel = ( role ) =>
 		searchOptions?.user_roles?.find( ( option ) => option.value === role )
 			?.label ?? role;
-	const loggerLabel = ( slug ) =>
-		searchOptions?.loggers?.find( ( logger ) => logger.slug === slug )
-			?.name ?? slug;
+	const loggerLabel = ( slug ) => {
+		const logger = searchOptions?.loggers?.find(
+			( option ) => option.slug === slug
+		);
+
+		return logger ? getLoggerLabel( logger ) : slug;
+	};
 	// Single types have a " - " prefix in the dropdown, to look indented.
 	const typeLabel = ( messageType ) =>
 		messageType.value.replace( /^\s*-\s/, '' ).trim();

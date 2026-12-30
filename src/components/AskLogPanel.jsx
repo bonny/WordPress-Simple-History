@@ -1,19 +1,16 @@
 import apiFetch from '@wordpress/api-fetch';
 import { Button, TextControl } from '@wordpress/components';
+import { useInstanceId } from '@wordpress/compose';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import {
-	getDateSummary,
-	getFiltersSummary,
-	isFilterSet,
-} from '../active-filters';
+import { getFiltersSummary, isFilterSet } from '../active-filters';
 import { getBrowserToday } from '../functions';
 import { AskLogConnectHint } from './AskLogConnectHint';
 import { ExperimentalTag } from './ExperimentalTag';
 import { getCountText } from './FilterEditor';
 
 /**
- * The parts of a question that no filter covers, as text for screen readers.
+ * The parts of a question that no filter covers, as text.
  *
  * @param {string[]} phrases Phrases from the question.
  * @return {string} Text, empty without phrases.
@@ -29,29 +26,6 @@ function getNotUsedText( phrases = [] ) {
 }
 
 /**
- * The parts of a question that no filter covers.
- *
- * @param {Object}   props
- * @param {string[]} props.phrases Phrases from the question.
- */
-function NotUsed( { phrases = [] } ) {
-	if ( phrases.length === 0 ) {
-		return null;
-	}
-
-	return (
-		<div className="SimpleHistory-askLog__notUsed">
-			<p>{ __( 'Not used from your question:', 'simple-history' ) }</p>
-			<ul>
-				{ phrases.map( ( phrase ) => (
-					<li key={ phrase }>{ phrase }</li>
-				) ) }
-			</ul>
-		</div>
-	);
-}
-
-/**
  * "Ask in your own words": turns a typed question into log filters.
  *
  * The question goes to the AI provider the site owner connected in
@@ -60,8 +34,9 @@ function NotUsed( { phrases = [] } ) {
  * change it. No events are sent anywhere. See Ask_Log_Service.
  *
  * The AI never describes its own answer: the row of active filters shows what
- * was set, and the box adds what the row can't say. The answer is removed as soon as the filters change in some
- * other way, because then neither the text nor its Undo is right any more.
+ * was set, and the box adds what the row can't say. The answer stays when the
+ * filters are changed by hand afterwards, with a way back to the filters from
+ * before the question, until the next question or until all filters are cleared.
  *
  * Starts closed on every visit. Nothing is kept in the browser.
  *
@@ -74,6 +49,7 @@ function NotUsed( { phrases = [] } ) {
  * @param {string}      props.filtersKey          Key of the filters in use, from getFiltersKey().
  * @param {Array}       props.chips               Filters in use as chips, from getFilterChips().
  * @param {Array}       props.dateOptionGroups    Groups of dates to choose from.
+ * @param {Object|null} props.clearedFilters      What was cleared last, see handleClearFilters in EventsGui.
  * @param {number|null} props.matchingEventsCount Number of events, or null while they load.
  */
 export function AskLogPanel( {
@@ -82,6 +58,7 @@ export function AskLogPanel( {
 	filtersKey,
 	chips,
 	dateOptionGroups,
+	clearedFilters,
 	matchingEventsCount,
 } ) {
 	// Whether a provider can answer, the examples and the settings link come
@@ -91,8 +68,10 @@ export function AskLogPanel( {
 	const [ question, setQuestion ] = useState( '' );
 	const [ isAsking, setIsAsking ] = useState( false );
 	// The last answer that set filters: { response, applied }. Stays when the
-	// next question sets none, so its Undo is there as long as its filters.
+	// next question sets none, so its filters can still be undone.
 	const [ result, setResult ] = useState( null );
+	// Whether the filters have been changed by hand since that answer.
+	const [ isChanged, setIsChanged ] = useState( false );
 	// Why the last question set no filters: { message, isError, details, notUsed }.
 	const [ notice, setNotice ] = useState( null );
 	// What to tell screen readers, or null to describe the result.
@@ -102,6 +81,10 @@ export function AskLogPanel( {
 	const askButtonRef = useRef( null );
 	const questionRef = useRef( null );
 	const requestRef = useRef( null );
+	const privacyNoteId = useInstanceId(
+		AskLogPanel,
+		'SimpleHistory-askLog-privacy'
+	);
 
 	// The answer arrives long after the question was sent, so read the
 	// filters as they are then.
@@ -126,20 +109,43 @@ export function AskLogPanel( {
 		};
 	}, [] );
 
-	// Remove the answer when the filters are no longer the ones it set. The
+	// Notice when the filters are no longer the ones the answer set. The
 	// filters can take more than one render to get there, so only after that.
 	useEffect( () => {
-		if ( ! result?.applied ) {
+		if ( ! result ) {
 			return;
 		}
 
-		if ( filtersKey === result.applied.appliedKey ) {
+		const { appliedKey, previousKey } = result.applied;
+
+		if ( filtersKey === appliedKey ) {
 			hasReachedAppliedRef.current = true;
+			setIsChanged( false );
 		} else if ( hasReachedAppliedRef.current ) {
+			setIsChanged( true );
+			// The row of filters tells screen readers about the change.
+			setStatusMessage( ( message ) => message ?? '' );
+
+			if ( filtersKey === previousKey ) {
+				setResult( null );
+			}
+		}
+	}, [ filtersKey, result ] );
+
+	// Clearing the filters has its own Undo.
+	useEffect( () => {
+		if ( clearedFilters ) {
 			setResult( null );
 			setStatusMessage( ( message ) => message ?? '' );
 		}
-	}, [ filtersKey, result ] );
+	}, [ clearedFilters ] );
+
+	// The field is what the box is opened for.
+	useEffect( () => {
+		if ( isOpen ) {
+			questionRef.current?.focus();
+		}
+	}, [ isOpen ] );
 
 	const showNotice = ( nextNotice ) => {
 		setNotice( nextNotice );
@@ -226,6 +232,7 @@ export function AskLogPanel( {
 			);
 
 			setResult( { response, applied } );
+			setIsChanged( false );
 			setStatusMessage( null );
 		} catch ( error ) {
 			if ( request.signal.aborted || ! isMountedRef.current ) {
@@ -317,7 +324,8 @@ export function AskLogPanel( {
 	const applied = result?.applied;
 	const isAppliedNow =
 		Boolean( applied ) && applied.appliedKey === filtersKey;
-	const showsResult = isAppliedNow && ! isAsking;
+	const showsResult = ( isAppliedNow || isChanged ) && result && ! isAsking;
+	const showsPrivacyNote = ! isAsking && ! result && ! notice;
 
 	// Only for screen readers. On screen the log itself says how many there are.
 	let countText = '';
@@ -424,6 +432,9 @@ export function AskLogPanel( {
 								onChange={ setQuestion }
 								maxLength={ 300 }
 								autoComplete="off"
+								aria-describedby={
+									showsPrivacyNote ? privacyNoteId : undefined
+								}
 							/>
 						</div>
 						<Button
@@ -463,10 +474,13 @@ export function AskLogPanel( {
 						</p>
 					) }
 
-					{ ! isAsking && ! result && ! notice && (
-						<p className="SimpleHistory-askLog__note">
+					{ showsPrivacyNote && (
+						<p
+							className="SimpleHistory-askLog__note"
+							id={ privacyNoteId }
+						>
 							{ __(
-								'Your question, today’s date and the log’s filter options, such as message types and roles, are sent to the AI provider connected to this site. The request also includes your site’s address and WordPress version. No events and no list of users are sent.',
+								'Your question, today’s date and the log’s filter options, such as message types and roles, are sent to the AI provider connected to this site. They can show which plugins you use. The request also includes your site’s address and WordPress version. No events and no list of users are sent.',
 								'simple-history'
 							) }
 						</p>
@@ -490,7 +504,9 @@ export function AskLogPanel( {
 									{ notice.details }
 								</details>
 							) }
-							<NotUsed phrases={ notice.notUsed } />
+							{ notice.notUsed?.length > 0 && (
+								<p>{ getNotUsedText( notice.notUsed ) }</p>
+							) }
 						</div>
 					) }
 
@@ -498,18 +514,28 @@ export function AskLogPanel( {
 						<div className="SimpleHistory-askLog__result">
 							<div className="SimpleHistory-askLog__resultActions">
 								<p>
-									{ filtersSetText }{ ' ' }
-									{ getDateSummary(
-										activeFilters,
-										dateOptionGroups
-									) }
+									{ isChanged
+										? __(
+												'You changed the filters after your question.',
+												'simple-history'
+										  )
+										: filtersSetText }
 								</p>
 								<Button variant="link" onClick={ handleUndo }>
-									{ __( 'Undo', 'simple-history' ) }
+									{ isChanged
+										? __(
+												'Restore earlier filters',
+												'simple-history'
+										  )
+										: __( 'Undo', 'simple-history' ) }
 								</Button>
 							</div>
 
-							<NotUsed phrases={ response.not_applied } />
+							{ response.not_applied.length > 0 && (
+								<p>
+									{ getNotUsedText( response.not_applied ) }
+								</p>
+							) }
 
 							{ remarks.map( ( remark ) => (
 								<p key={ remark }>{ remark }</p>

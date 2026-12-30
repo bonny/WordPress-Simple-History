@@ -39,9 +39,8 @@ a.sh-ExperimentalTag:focus {
  * is pointed at or has keyboard focus.
  *
  * The outer element always takes the same space and the tag inside is
- * positioned over what is next to it, so nothing else moves. It grows towards
- * the end of the line, or towards the start with --growToStart, for tags that
- * are last in a row where there is no room after them.
+ * positioned over what is after it, so nothing else moves. Esc closes it in the
+ * React component (is-dismissed).
  */
 .sh-ExperimentalTagCompact {
 	position: relative;
@@ -73,10 +72,6 @@ a.sh-ExperimentalTag:focus {
 	transition: padding 0.15s ease-out;
 }
 
-.sh-ExperimentalTagCompact--growToStart .sh-ExperimentalTag {
-	inset-inline: auto 1px;
-}
-
 .sh-ExperimentalTagCompact .sh-ExperimentalTag-label {
 	max-width: 0;
 	overflow: hidden;
@@ -84,13 +79,13 @@ a.sh-ExperimentalTag:focus {
 	transition: max-width 0.15s ease-out, margin 0.15s ease-out, opacity 0.15s ease-out;
 }
 
-.sh-ExperimentalTagCompact:hover .sh-ExperimentalTag,
-.sh-ExperimentalTagCompact:focus-visible .sh-ExperimentalTag {
+.sh-ExperimentalTagCompact:not(.is-dismissed):hover .sh-ExperimentalTag,
+.sh-ExperimentalTagCompact:not(.is-dismissed):focus-visible .sh-ExperimentalTag {
 	padding-inline-end: 7px;
 }
 
-.sh-ExperimentalTagCompact:hover .sh-ExperimentalTag-label,
-.sh-ExperimentalTagCompact:focus-visible .sh-ExperimentalTag-label {
+.sh-ExperimentalTagCompact:not(.is-dismissed):hover .sh-ExperimentalTag-label,
+.sh-ExperimentalTagCompact:not(.is-dismissed):focus-visible .sh-ExperimentalTag-label {
 	max-width: 16em;
 	margin-inline-start: 3px;
 	opacity: 1;

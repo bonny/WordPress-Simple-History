@@ -204,6 +204,16 @@ sidebar's own boxes never lay out at a size nobody sees.
 	font-weight: 600;
 }
 
+/* The pill of the first day reaches up over the line, so keep it away from the
+   buttons above the log. The compact view and the dashboard have no pill. */
+.SimpleHistoryReactRoot:not(.is-dashboard)
+	.SimpleHistoryLogitems:has(
+		> .SimpleHistoryLogitem:first-child:not(.SimpleHistoryLogitem--variant-compact)
+			.SimpleHistoryEventSeparator--hasLabel
+	) {
+	padding-top: var(--sh-spacing-medium);
+}
+
 /* Divider line, at middle of divider. */
 
 .SimpleHistoryEventSeparator__label {
@@ -280,17 +290,17 @@ Tag = the pill with the log level.
 
 .SimpleHistoryLogitem--logleveltag-critical {
 	background-color: #fa5858;
-	color: #fff;
+	color: #111;
 }
 
 .SimpleHistoryLogitem--logleveltag-alert {
 	background-color: rgb(199, 69, 69);
-	color: #eee;
+	color: #fff;
 }
 
 .SimpleHistoryLogitem--logleveltag-emergency {
 	background-color: #df0101;
-	color: #eee;
+	color: #fff;
 }
 
 .SimpleHistoryLogitem a,
@@ -4196,16 +4206,59 @@ a.sh-SettingsTabs-link:hover {
 	background-color: #f9f9f9;
 }
 
+/* Two columns when there is room, so that the question field below gets the
+   same width as the search field. A container query, because the width depends
+   on the sidebar too. */
+.SimpleHistory-filters {
+	container: sh-filters / inline-size;
+}
+
+@container sh-filters (min-width: 525px) {
+	.SimpleHistory-filters__searchRow .SimpleHistory-filters__defaultRow {
+		display: grid;
+		grid-template-columns: minmax(240px, 600px) auto;
+		justify-content: start;
+	}
+
+	.SimpleHistory-askLog > .SimpleHistory-askLog__note,
+	.SimpleHistory-askLog__panel,
+	.SimpleHistory-askLog__panel > * {
+		grid-column: 1 / -1;
+	}
+
+	/* Long texts must not make the second column wider, as that would take
+	   room from the search field when the box is opened. */
+	.SimpleHistory-askLog > .SimpleHistory-askLog__note,
+	.SimpleHistory-askLog__panel > :not(.SimpleHistory-askLog__form) {
+		width: 0;
+		min-width: 100%;
+	}
+
+	.SimpleHistory-askLog__panel,
+	.SimpleHistory-askLog__form.SimpleHistory-askLog__form {
+		display: grid;
+		grid-template-columns: subgrid;
+		justify-items: start;
+	}
+
+	.SimpleHistory-askLog__field {
+		width: 100%;
+	}
+
+	.SimpleHistory-askLog__start {
+		white-space: nowrap;
+	}
+}
+
 /* Experimental "Ask in your own words" (AskLogPanel). The link is last in the
    search row, and what it opens is on a line of its own under the row. */
 .SimpleHistory-askLog {
 	display: contents;
 }
 
-@media (min-width: 1280px) {
-	.SimpleHistory-askLog__start {
-		margin-left: auto;
-	}
+/* Room for the "Experimental" tag to open after its icon. */
+.SimpleHistory-askLog__start {
+	padding-inline-end: 80px;
 }
 
 .SimpleHistory-askLog > .SimpleHistory-askLog__note,
@@ -4285,7 +4338,8 @@ a.sh-SettingsTabs-link:hover {
 }
 
 .SimpleHistory-askLog__result {
-	margin-top: 12px;
+	margin-top: 8px;
+	line-height: 1.5;
 }
 
 .SimpleHistory-askLog__result.is-error {
@@ -4296,19 +4350,9 @@ a.sh-SettingsTabs-link:hover {
 	margin: 0;
 }
 
-.SimpleHistory-askLog__result > * + * {
-	margin-top: 8px;
-}
-
-.SimpleHistory-askLog__notUsed {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0 6px;
-}
-
-.SimpleHistory-askLog__notUsed ul,
-.SimpleHistory-askLog__notUsed li {
-	margin: 0;
+.SimpleHistory-askLog__result > * + *,
+.SimpleHistory-askLog__result > * + p {
+	margin-top: 4px;
 }
 
 /* Stands in for the filters in the table view, which renders its own query
@@ -4738,6 +4782,29 @@ button.SimpleHistory-activeFilters__edit {
 	padding-inline-start: 24px;
 }
 
+/* The same tag as in the log, where "info" has none. */
+.SimpleHistory-filterEditor__choice .SimpleHistoryLogitem--logleveltag {
+	display: inline-block;
+	align-self: center;
+	padding: 4px 6px;
+	font-size: 12px;
+}
+
+.SimpleHistory-filterEditor__avatar {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	margin-block: -1px;
+	border-radius: 50%;
+	background: #dcdcde;
+}
+
+.SimpleHistory-filterEditor__optionsHeading {
+	margin: 8px 0 2px;
+	color: #50575e;
+	font-size: 12px;
+}
+
 /* A switch, looks like .sh-EventsViewToggle. */
 .SimpleHistory-filterEditor__isOrIsNot {
 	display: inline-flex;
@@ -4854,6 +4921,10 @@ button.SimpleHistory-activeFilters__edit {
 	.SimpleHistory-filterEditor__options input {
 		margin-top: 0;
 	}
+
+	.SimpleHistory-filterEditor__avatar {
+		margin-block: 2px;
+	}
 }
 
 /* Wraps when "Ask in your own words" doesn't fit, rather than
@@ -4869,7 +4940,9 @@ button.SimpleHistory-activeFilters__edit {
 
 /* Search InputControl. */
 .SimpleHistory-filters__searchControl {
-	flex: 1 1 160px;
+	/* Never narrower than this beside "Ask in your own words", which then goes
+	   below. */
+	flex: 1 1 240px;
 	/* Room for its placeholder. */
 	min-width: 160px;
 	max-width: 600px;

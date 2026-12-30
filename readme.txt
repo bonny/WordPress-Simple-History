@@ -131,7 +131,7 @@ Useful for site owners, agencies with client sites, and teams who want regular u
 
 Simple History sends no log data to outside services, and Premium's log forwarding sends events only where you tell it to. The plugin itself contacts WordPress.org to check core files, ipinfo.io only when an administrator clicks an IP address, and GitHub only when an administrator opens the details of a plugin installed from GitHub. Paid add-ons check simple-history.com for updates. User pictures follow your WordPress avatar setting.
 
-If you turn on experimental features and ask the log a question, the question, today's date and the log's filter options, such as message types and roles, are sent to the AI provider you connected in WordPress. The request also includes your site's address and WordPress version. No events and no list of users are sent. When an administrator opens the event log, WordPress may also ask the provider which AI models it has.
+If you turn on experimental features and ask the log a question, the question, today's date and the log's filter options, such as message types and roles, are sent to the AI provider you connected in WordPress. They can show which plugins you use. The request also includes your site's address and WordPress version. No events and no list of users are sent. When an administrator opens the event log, WordPress may also ask the provider which AI models it has.
 
 ### Accessibility
 
@@ -292,6 +292,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 
 -   Experimental: administrators can ask the log in their own words, such as "Who logged in today?". Needs WordPress 7.0 and an AI provider, which gets the question and filter options, not events.
 -   "Add filter" in the event log: filter by date, user, log level and more. Each filter is a pill that you can change or remove, with undo.
+-   The user filter suggests you and the most active users before you type.
 -   Filters can hide events too: switch from "is" to "is not". There are also new filters for IP address, and for leaving out certain words or loggers.
 -   Developers: `exclude_context_filters` in `Log_Query` and the REST API leaves out events that match any of the given context values.
 -   Experimental: when a login attack stops, one event says how many failed logins were not recorded because of throttling. Not yet with Premium.
@@ -299,6 +300,8 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Changed**
 
 -   "Add filter" replaces the "Filters" button and its panel. Saved and shared links to a filtered log still work.
+-   The log level filter shows the same colored tags as the log, with the most serious level first, and the text on the three most serious tags is easier to read.
+-   The message type filter starts with posts, users and plugins. The rest is in alphabetical order.
 -   The "Search events" button is gone. The log updates by itself when you type or change a filter.
 -   The filter "AI-initiated events only" is now called "Only events by AI agents".
 -   The event log shows events from all dates when you open it, and only logs with 100,000 events or more start with a date filter.

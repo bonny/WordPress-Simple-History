@@ -14,6 +14,15 @@ use WP_REST_Server;
  * It does not search anything. A better name would be nice.
  */
 class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
+	/** User fields the user filter needs. */
+	private const USER_FIELDS = [ 'ID', 'user_login', 'user_nicename', 'user_email', 'display_name' ];
+
+	/** Number of users to suggest. */
+	private const SUGGESTED_USERS_COUNT = 5;
+
+	/** Cached ids of the most active users. */
+	private const ACTIVE_USERS_TRANSIENT = 'sh_most_active_user_ids';
+
 	/**
 	 * Simple History instance.
 	 *
@@ -59,6 +68,99 @@ class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
 				],
 			],
 		);
+
+		// GET /wp-json/simple-history/v1/suggested-users.
+		register_rest_route(
+			$this->namespace,
+			'/suggested-users',
+			[
+				[
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => [ $this, 'get_suggested_users' ],
+					'permission_callback' => [ $this, 'get_suggested_users_permissions_check' ],
+				],
+			],
+		);
+	}
+
+	/**
+	 * Get users to suggest in the user filter, before anything is searched for:
+	 * the current user, then the most active users of the last 30 days.
+	 *
+	 * @return \WP_REST_Response Response object.
+	 */
+	public function get_suggested_users() {
+		$user_ids = array_unique(
+			array_merge( [ get_current_user_id() ], $this->get_most_active_user_ids() )
+		);
+
+		$users = get_users(
+			[
+				'include' => array_slice( $user_ids, 0, self::SUGGESTED_USERS_COUNT ),
+				'orderby' => 'include',
+				'fields'  => self::USER_FIELDS,
+			]
+		);
+
+		return rest_ensure_response( $this->add_avatars( $users ) );
+	}
+
+	/**
+	 * Get ids of the most active users of the last 30 days.
+	 *
+	 * Cached, because counting events is slow on a large log.
+	 *
+	 * @return int[] User ids, the most active first.
+	 */
+	private function get_most_active_user_ids() {
+		$user_ids = get_transient( self::ACTIVE_USERS_TRANSIENT );
+
+		if ( is_array( $user_ids ) ) {
+			return $user_ids;
+		}
+
+		$top_users = ( new Events_Stats() )->get_top_users(
+			Date_Helper::get_last_n_days_start_timestamp( Date_Helper::DAYS_PER_MONTH ),
+			Date_Helper::get_current_timestamp(),
+			self::SUGGESTED_USERS_COUNT
+		);
+		$user_ids  = array_map( 'intval', array_column( is_array( $top_users ) ? $top_users : [], 'id' ) );
+
+		set_transient( self::ACTIVE_USERS_TRANSIENT, $user_ids, HOUR_IN_SECONDS );
+
+		return $user_ids;
+	}
+
+	/**
+	 * Add the avatar of each user, unless avatars are turned off on the site.
+	 *
+	 * @param object[] $users Users from get_users(), with USER_FIELDS.
+	 * @return object[] The same users with `avatar_url`.
+	 */
+	private function add_avatars( $users ) {
+		$show_avatars = (bool) get_option( 'show_avatars' );
+
+		foreach ( $users as $user ) {
+			$user->avatar_url = $show_avatars ? (string) get_avatar_url( (int) $user->ID, [ 'size' => 40 ] ) : '';
+		}
+
+		return $users;
+	}
+
+	/**
+	 * Check if the current user may see the suggested users.
+	 *
+	 * They tell who is active in the log, so this needs access to the log too.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @return true|\WP_Error True if allowed, WP_Error object otherwise.
+	 */
+	public function get_suggested_users_permissions_check( $request ) {
+		$can_search_users = $this->get_items_permissions_check_for_search_user( $request );
+
+		return $can_search_users === true
+			? $this->get_items_permissions_check( $request )
+			: $can_search_users;
 	}
 
 	/**
@@ -81,7 +183,7 @@ class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
 			);
 		}
 
-		$data = $this->search_user( $q );
+		$data = $this->add_avatars( $this->search_user( $q ) );
 
 		return rest_ensure_response( $data );
 	}
@@ -368,7 +470,7 @@ class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
 		return get_users(
 			[
 				'search' => "*{$q}*",
-				'fields' => array( 'ID', 'user_login', 'user_nicename', 'user_email', 'display_name' ),
+				'fields' => self::USER_FIELDS,
 				'number' => 20,
 			]
 		);

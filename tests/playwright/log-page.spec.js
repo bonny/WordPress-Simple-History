@@ -30,7 +30,10 @@ test.describe( 'Simple History log page', () => {
 
 		const remove = row.getByRole( 'button', { name: /^Remove filter/ } );
 		await expect( remove ).toHaveCount( 1 );
-		expect( ( await row.boundingBox() ).height ).toBe( height );
+		// The row is replaced when its choices are loaded.
+		await expect
+			.poll( async () => ( await row.boundingBox() )?.height )
+			.toBe( height );
 
 		// The filters can not be focused until their choices are loaded.
 		await expect( async () => {
@@ -556,6 +559,205 @@ test.describe( 'Simple History log page', () => {
 
 		await page.getByRole( 'button', { name: 'Undo' } ).click();
 		await expect( chips ).toHaveText( 'User is not: me' );
+
+		// After a filter is changed by hand there is still a way back.
+		const box = page.locator( '.SimpleHistory-askLog__panel' );
+		const restore = box.getByRole( 'button', {
+			name: 'Restore earlier filters',
+		} );
+		const addLevel = async () => {
+			await page.getByRole( 'button', { name: 'Add filter' } ).click();
+			await page.getByRole( 'menuitem', { name: 'Log level' } ).click();
+			await page
+				.getByRole( 'dialog', { name: 'Log level' } )
+				.getByLabel( 'Info' )
+				.check();
+			await page.keyboard.press( 'Escape' );
+		};
+
+		await ask( 'which plugins?' );
+		await expect( chips ).toHaveCount( 0 );
+		await addLevel();
+		await expect( chips ).toHaveText( 'Log level: Info' );
+		await expect( box ).toContainText( 'You changed the filters' );
+		await restore.click();
+		await expect( chips ).toHaveText( 'User is not: me' );
+		await expect( restore ).toHaveCount( 0 );
+
+		// "Clear filters" has its own Undo.
+		await ask( 'which plugins?' );
+		await expect( chips ).toHaveCount( 0 );
+		await addLevel();
+		await expect( restore ).toBeVisible();
+		await page.getByRole( 'button', { name: 'Clear filters' } ).click();
+		await expect( restore ).toHaveCount( 0 );
+	} );
+
+	test( 'the box for questions starts in its field, and Esc closes the tag beside it', async ( {
+		page,
+	} ) => {
+		await page.route( /search-options/, async ( route ) => {
+			const response = await route.fetch();
+			const json = await response.json();
+
+			json.ask_log = { enabled: true };
+			await route.fulfill( { response, json } );
+		} );
+		await page.route( /simple-history\/v1\/ask-log/, ( route ) =>
+			route.fulfill( {
+				json: {
+					available: true,
+					examples: [],
+					experimental_setting_url: '#',
+				},
+			} )
+		);
+		await page.reload();
+
+		const toggle = page.getByRole( 'button', {
+			name: 'Ask in your own words',
+		} );
+		const tag = page.locator( '.sh-ExperimentalTagCompact' );
+		const pill = tag.locator( '.sh-ExperimentalTag' );
+		const getWidth = async () => ( await pill.boundingBox() ).width;
+
+		// Not over the link before it, or outside the row, at any width.
+		for ( const width of [ 390, 800, 1024, 1440 ] ) {
+			await page.setViewportSize( { width, height: 800 } );
+			await tag.hover();
+			await expect.poll( getWidth ).toBeGreaterThan( 60 );
+
+			const open = await pill.boundingBox();
+			const link = await toggle.boundingBox();
+			const row = await page
+				.locator( '.SimpleHistory-filters__searchRow' )
+				.boundingBox();
+
+			expect( open.x ).toBeGreaterThanOrEqual( link.x + link.width );
+			expect( open.x + open.width ).toBeLessThanOrEqual(
+				row.x + row.width
+			);
+			await page.mouse.move( 0, 0 );
+			await expect.poll( getWidth ).toBeLessThan( 40 );
+		}
+
+		await tag.hover();
+		await expect.poll( getWidth ).toBeGreaterThan( 60 );
+		await page.keyboard.press( 'Escape' );
+		await expect.poll( getWidth ).toBeLessThan( 40 );
+		await page.mouse.move( 0, 0 );
+
+		await toggle.focus();
+		await page.keyboard.press( 'Tab' );
+		await expect.poll( getWidth ).toBeGreaterThan( 60 );
+		await page.keyboard.press( 'Escape' );
+		await expect.poll( getWidth ).toBeLessThan( 40 );
+
+		const search = page.locator( '.SimpleHistory-filters__searchControl' );
+		const { width: searchWidth } = await search.boundingBox();
+
+		await toggle.click();
+		await expect(
+			page.getByRole( 'textbox', { name: /question/i } )
+		).toBeFocused();
+		// The search field stays as it is, and the question field is as wide.
+		expect( ( await search.boundingBox() ).width ).toBe( searchWidth );
+		expect(
+			(
+				await page
+					.locator( '.SimpleHistory-askLog__field' )
+					.boundingBox()
+			).width
+		).toBeCloseTo( searchWidth, 0 );
+	} );
+
+	test( 'Enter on a date chooses it and closes the window', async ( {
+		page,
+	} ) => {
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+		const dialog = page.getByRole( 'dialog', { name: 'Date' } );
+
+		await page.getByRole( 'button', { name: 'Add filter' } ).click();
+		await page
+			.getByRole( 'menuitem', { name: 'Date', exact: true } )
+			.click();
+		await dialog.getByLabel( 'Last 30 days' ).focus();
+		await page.keyboard.press( 'Enter' );
+		await expect( dialog ).toHaveCount( 0 );
+		await expect( chips ).toHaveText( 'Date: Last 30 days' );
+
+		const edit = chips.getByRole( 'button', { name: /^Date/ } );
+		await expect( edit ).toBeFocused();
+
+		// Already chosen, and with a choice made by the arrow keys.
+		await page.keyboard.press( 'Enter' );
+		await expect( dialog.getByLabel( 'Last 30 days' ) ).toBeFocused();
+		await page.keyboard.press( 'ArrowUp' );
+		await page.keyboard.press( 'Enter' );
+		await expect( dialog ).toHaveCount( 0 );
+		await expect( chips ).toHaveText( 'Date: Last 14 days' );
+		await expect( edit ).toBeFocused();
+
+		// Not for the button that opens the calendars.
+		await page.keyboard.press( 'Enter' );
+		await dialog.getByRole( 'button', { name: 'Custom range…' } ).focus();
+		await page.keyboard.press( 'Enter' );
+		await expect(
+			dialog.getByRole( 'group', { name: 'From date' } )
+		).toBeVisible();
+	} );
+
+	test( 'lists of filters start with what is looked for the most', async ( {
+		page,
+	} ) => {
+		const openFilter = async ( name ) => {
+			await page.getByRole( 'button', { name: 'Add filter' } ).click();
+			await page.getByRole( 'menuitem', { name } ).click();
+
+			return page
+				.getByRole( 'dialog', { name } )
+				.locator( '.SimpleHistory-filterEditor__options label' );
+		};
+
+		const levels = await openFilter( 'Log level' );
+		await expect( levels.first() ).toHaveText( 'Emergency' );
+		await expect( levels.last() ).toHaveText( 'Debug' );
+		await page.keyboard.press( 'Escape' );
+
+		const types = await openFilter( 'Message type' );
+		await expect( types.first() ).toHaveText( 'Posts & Pages' );
+		await page.keyboard.press( 'Escape' );
+
+		const loggers = await openFilter( 'Logger is not' );
+		await expect( loggers.nth( 0 ) ).toHaveText( 'Posts & Pages' );
+		await expect( loggers.nth( 1 ) ).toHaveText( 'Users' );
+	} );
+
+	test( 'the user filter suggests users before anything is typed', async ( {
+		page,
+	} ) => {
+		await page.getByRole( 'button', { name: 'Add filter' } ).click();
+		await page
+			.getByRole( 'menuitem', { name: 'User', exact: true } )
+			.click();
+
+		const dialog = page.getByRole( 'dialog', { name: 'User' } );
+		const me = dialog.getByRole( 'checkbox', { name: /\(you\)$/ } );
+		const heading = dialog.getByText( 'You and the most active users' );
+
+		await expect( heading ).toBeVisible();
+		await expect( dialog.getByRole( 'textbox' ) ).toBeFocused();
+		await me.check();
+		await expect(
+			page.locator( '.SimpleHistory-activeFilters__chip' )
+		).toHaveText( 'User: me' );
+		// The avatar is not part of the filter.
+		expect( decodeURIComponent( page.url() ) ).not.toContain( 'avatar' );
+
+		await dialog.getByRole( 'textbox' ).fill( 'zzz-no-such-user' );
+		await expect( dialog ).toContainText( 'No users found.' );
+		await expect( heading ).toHaveCount( 0 );
+		await expect( me ).toBeChecked();
 	} );
 
 	test( 'the end of the log suggests Premium only when all dates are shown', async ( {

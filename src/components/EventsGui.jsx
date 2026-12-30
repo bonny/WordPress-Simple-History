@@ -725,8 +725,8 @@ function EventsGUI() {
 	// decides it.
 	//
 	// Returns what the box needs to describe the answer: a function that puts
-	// the previous filters back, and the key of the filters it set (see
-	// getFiltersKey).
+	// the previous filters back, and the keys of those and of the filters it
+	// set (see getFiltersKey).
 	const applyAskLogFilters = useCallback(
 		( filters ) => {
 			// UTC midnight of the day, as the date pickers store it, so the
@@ -776,6 +776,7 @@ function EventsGUI() {
 
 			return {
 				appliedKey: getFiltersKey( changes ),
+				previousKey: getFiltersKey( activeFilters ),
 				undo: () => updateFilters( activeFilters ),
 			};
 		},
@@ -1389,6 +1390,7 @@ function EventsGUI() {
 					hasFiltersToClear={ hasFiltersToClear }
 					onRetry={ handleReload }
 					// Of the events on screen, which can be from before a change.
+					hasSearch={ hasSearchToClear }
 					isAllDates={ isQueryForAllDates( loadedQueryParams ) }
 					hasActiveFilters={ hasAnyActiveFilters }
 					eventsView={ eventsView }

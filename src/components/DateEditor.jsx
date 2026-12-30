@@ -86,7 +86,7 @@ function Calendars( { filters, onChange } ) {
  * @param {number|null} props.eventsCount      Number of matching events, or null while they load.
  * @param {boolean}     props.hasLoadingError  Whether the events could not be loaded.
  * @param {Function}    props.onChange         Called with the filters to change and the filter to go on editing.
- * @param {Function}    props.onDone           Called when done.
+ * @param {Function}    props.onDone           Called when done, with the filters still to change, if any.
  */
 export function DateEditor( {
 	title,
@@ -132,6 +132,19 @@ export function DateEditor( {
 				'date'
 			);
 		}
+	};
+
+	// Enter chooses the date in focus, and is done.
+	const handleListKeyDown = ( event ) => {
+		if ( event.key !== 'Enter' || event.target.type !== 'radio' ) {
+			return;
+		}
+
+		event.preventDefault();
+
+		const { value } = event.target;
+
+		onDone( value === filters.date ? undefined : { date: value } );
 	};
 
 	// A month from an older link can be missing from the list.
@@ -193,7 +206,12 @@ export function DateEditor( {
 					}
 				/>
 			) : (
-				<div className="SimpleHistory-filterEditor__options">
+				// Only for Enter on the radio buttons inside.
+				// eslint-disable-next-line jsx-a11y/no-static-element-interactions
+				<div
+					className="SimpleHistory-filterEditor__options"
+					onKeyDown={ handleListKeyDown }
+				>
 					{ groups.map( ( { label, options } ) => (
 						<fieldset
 							key={ label }
@@ -205,6 +223,7 @@ export function DateEditor( {
 									key={ option.value }
 									type="radio"
 									name={ inputName }
+									value={ option.value }
 									label={ option.label }
 									checked={ filters.date === option.value }
 									onChange={ () =>

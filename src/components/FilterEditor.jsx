@@ -7,6 +7,7 @@ import {
 } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
 import {
+	Fragment,
 	createInterpolateElement,
 	useCallback,
 	useEffect,
@@ -18,6 +19,7 @@ import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import {
 	getFilterKind,
 	getFilterOptions,
+	getSuggestedUsers,
 	getUserLabel,
 	searchUsers,
 } from '../filter-options';
@@ -32,9 +34,9 @@ const isUserFilter = ( kind ) => kind.include === 'users';
 /**
  * A radio button or checkbox with its label.
  *
- * @param {Object} props
- * @param {string} props.label     Label.
- * @param {string} props.className Class name for the label.
+ * @param {Object}         props
+ * @param {Element|string} props.label     Label.
+ * @param {string}         props.className Class name for the label.
  */
 export function Choice( { label, className = '', ...inputProps } ) {
 	const id = useInstanceId( Choice, 'SimpleHistory-filterEditor-choice' );
@@ -232,7 +234,7 @@ export function Footer( { eventsCount, hasLoadingError, onDone } ) {
 		<div className="SimpleHistory-filterEditor__footer">
 			{ /* Screen readers are told by the row of filters. */ }
 			<span>{ getCountText( eventsCount, hasLoadingError ) }</span>
-			<Button variant="secondary" onClick={ onDone }>
+			<Button variant="secondary" onClick={ () => onDone() }>
 				{ __( 'Done', 'simple-history' ) }
 			</Button>
 		</div>
@@ -283,6 +285,37 @@ function useUserSearch( searchText, isEnabled ) {
 }
 
 /**
+ * Users to choose from before anything is typed.
+ *
+ * @param {boolean} isEnabled Whether to load them.
+ * @return {Array} Users, empty until they are loaded and when they can't be.
+ */
+function useSuggestedUsers( isEnabled ) {
+	const [ users, setUsers ] = useState( [] );
+
+	useEffect( () => {
+		if ( ! isEnabled ) {
+			return;
+		}
+
+		let isCurrent = true;
+
+		getSuggestedUsers().then(
+			( suggested ) => isCurrent && setUsers( suggested ),
+			() => {
+				// They can still be searched for.
+			}
+		);
+
+		return () => {
+			isCurrent = false;
+		};
+	}, [ isEnabled ] );
+
+	return users;
+}
+
+/**
  * Editor for a filter with a list of values. Changes are used at once.
  *
  * @param {Object}      props
@@ -315,6 +348,22 @@ function ListEditor( {
 	const [ searchText, setSearchText ] = useState( '' );
 	const searchRef = useRef( null );
 	const { users, status } = useUserSearch( searchText, isUsers );
+	const suggestedUsers = useSuggestedUsers( isUsers );
+	const isSuggesting = isUsers && searchText.trim().length < 2;
+	const listedUsers = isSuggesting ? suggestedUsers : users;
+	// A chosen user stays in the list when the search that found it is gone.
+	const [ avatars, setAvatars ] = useState( {} );
+
+	useEffect( () => {
+		setAvatars( ( previous ) => ( {
+			...previous,
+			...Object.fromEntries(
+				[ ...suggestedUsers, ...users ].map(
+					( { user, avatarUrl } ) => [ user.id, avatarUrl ]
+				)
+			),
+		} ) );
+	}, [ suggestedUsers, users ] );
 	// What the other of "is" and "is not" already held when this filter was
 	// added to it, to tell them apart when switching back.
 	const [ joined, setJoined ] = useState( null );
@@ -347,7 +396,7 @@ function ListEditor( {
 	const search = searchText.trim().toLowerCase();
 
 	const found = isUsers
-		? users.map( ( user ) =>
+		? listedUsers.map( ( { user } ) =>
 				toOption( user, getUserLabel( user, searchOptions ) )
 		  )
 		: options;
@@ -365,6 +414,41 @@ function ListEditor( {
 		( { label } ) =>
 			isUsers || ! search || label.toLowerCase().includes( search )
 	);
+
+	const firstSuggestedKey =
+		isSuggesting &&
+		found.find( ( { key } ) => ! chosenKeys.includes( key ) )?.key;
+
+	const renderLabel = ( { key, label, tag } ) => {
+		if ( tag ) {
+			return (
+				<span
+					className={ `SimpleHistoryLogitem--logleveltag SimpleHistoryLogitem--logleveltag-${ tag }` }
+				>
+					{ label }
+				</span>
+			);
+		}
+
+		if ( ! isUsers ) {
+			return label;
+		}
+
+		return (
+			<>
+				{ avatars[ key ] ? (
+					<img
+						className="SimpleHistory-filterEditor__avatar"
+						src={ avatars[ key ] }
+						alt=""
+					/>
+				) : (
+					<span className="SimpleHistory-filterEditor__avatar" />
+				) }
+				<span>{ label }</span>
+			</>
+		);
+	};
 
 	const toItems = ( list, asExcluded ) =>
 		list.map( ( option ) =>
@@ -532,31 +616,42 @@ function ListEditor( {
 						! chosenKeys.includes( option.key );
 
 					return (
-						<Choice
-							key={ option.key }
-							type="checkbox"
-							label={ option.label }
-							className={ [
-								option.isGroup && 'is-group',
-								isChild && 'is-child',
-							]
-								.filter( Boolean )
-								.join( ' ' ) }
-							checked={ selectedKeys.includes( option.key ) }
-							onChange={ ( event ) => {
-								handleToggle( option );
+						<Fragment key={ option.key }>
+							{ option.key === firstSuggestedKey && (
+								<p className="SimpleHistory-filterEditor__optionsHeading">
+									{ __(
+										'You and the most active users',
+										'simple-history'
+									) }
+								</p>
+							) }
+							<Choice
+								type="checkbox"
+								label={ renderLabel( option ) }
+								className={ [
+									option.isGroup && 'is-group',
+									isChild && 'is-child',
+								]
+									.filter( Boolean )
+									.join( ' ' ) }
+								checked={ selectedKeys.includes( option.key ) }
+								onChange={ ( event ) => {
+									handleToggle( option );
 
-								// Not with the keyboard, where the next
-								// checkbox is one Tab away.
-								if (
-									isUsers &&
-									search &&
-									! event.target.matches( ':focus-visible' )
-								) {
-									selectSearchText();
-								}
-							} }
-						/>
+									// Not with the keyboard, where the next
+									// checkbox is one Tab away.
+									if (
+										isUsers &&
+										search &&
+										! event.target.matches(
+											':focus-visible'
+										)
+									) {
+										selectSearchText();
+									}
+								} }
+							/>
+						</Fragment>
 					);
 				} ) }
 			</div>
@@ -740,7 +835,7 @@ function TextEditor( {
  * @param {Object}      props.draft             A text to go on with, that could not be used before.
  * @param {Function}    props.onSideChange      Called with the name of the filter when "is" or "is not" is chosen for a text.
  * @param {Function}    props.onChange          Called with the filters to change and the filter to go on editing.
- * @param {Function}    props.onDone            Called when done from inside.
+ * @param {Function}    props.onDone            Called when done from inside, with the filters still to change, if any.
  * @param {Function}    props.onCancel          Called when closed without using the text.
  * @param {Function}    props.onFocusOutside    Called when something else on the page is used.
  */

@@ -8,6 +8,47 @@ import { parseContextFilters } from './functions';
  * What the filters of the event log can be set to.
  */
 
+// What most people look for, first in the lists. The rest are in alphabetical order.
+const FIRST_LOGGERS = [
+	'SimplePostLogger',
+	'SimpleUserLogger',
+	'SimplePluginLogger',
+	'SimpleThemeLogger',
+	'SimpleMediaLogger',
+	'SimpleCommentsLogger',
+	'SimpleCoreUpdatesLogger',
+];
+
+/**
+ * Name of a logger, the same as its group of message types has.
+ *
+ * @param {Object} logger Logger from /search-options.
+ * @return {string} Name, such as "Posts & Pages".
+ */
+export function getLoggerLabel( logger ) {
+	return logger.search_data?.search?.label || logger.name;
+}
+
+/**
+ * Loggers in the order they are listed.
+ *
+ * @param {Object|null} searchOptions Response from /search-options.
+ * @return {Array} Loggers.
+ */
+function getSortedLoggers( searchOptions ) {
+	const getPlace = ( { slug } ) => {
+		const index = FIRST_LOGGERS.indexOf( slug );
+
+		return index === -1 ? FIRST_LOGGERS.length : index;
+	};
+
+	return [ ...( searchOptions?.loggers || [] ) ].sort(
+		( a, b ) =>
+			getPlace( a ) - getPlace( b ) ||
+			getLoggerLabel( a ).localeCompare( getLoggerLabel( b ) )
+	);
+}
+
 /**
  * Message types, one group per logger. Types in a group start with SUBITEM_PREFIX.
  *
@@ -15,7 +56,7 @@ import { parseContextFilters } from './functions';
  * @return {Array<{value: string, search_options: string[]}>} Message types.
  */
 export function getMessageTypeOptions( searchOptions ) {
-	return ( searchOptions?.loggers || [] ).flatMap( ( logger ) => {
+	return getSortedLoggers( searchOptions ).flatMap( ( logger ) => {
 		const searchData = logger.search_data || {};
 
 		if ( ! searchData.search ) {
@@ -66,11 +107,33 @@ export function getInitiatorOptions( searchOptions ) {
 		} ) );
 }
 
+// Users from the REST API, with the avatar apart from what the filter holds,
+// as that ends up in the address of the page.
+const toUserResults = ( users ) =>
+	users.map( ( user ) => ( {
+		user: {
+			id: user.id,
+			value: user.display_name + ' (' + user.user_email + ')',
+		},
+		avatarUrl: user.avatar_url,
+	} ) );
+
+/**
+ * The current user and the most active users.
+ *
+ * @return {Promise<Array<{user: {id: string, value: string}, avatarUrl: string}>>} Users.
+ */
+export async function getSuggestedUsers() {
+	return toUserResults(
+		await apiFetch( { path: '/simple-history/v1/suggested-users' } )
+	);
+}
+
 /**
  * Find users by name or email.
  *
  * @param {string} searchText At least two characters.
- * @return {Promise<Array<{id: string, value: string}>>} Users.
+ * @return {Promise<Array<{user: {id: string, value: string}, avatarUrl: string}>>} Users.
  */
 export async function searchUsers( searchText ) {
 	const users = await apiFetch( {
@@ -79,10 +142,7 @@ export async function searchUsers( searchText ) {
 		} ),
 	} );
 
-	return users.map( ( user ) => ( {
-		id: user.id,
-		value: user.display_name + ' (' + user.user_email + ')',
-	} ) );
+	return toUserResults( users );
 }
 
 /**
@@ -214,9 +274,11 @@ const FILTER_KINDS = [
 		exclude: 'excludeLevels',
 		getKey: getLevelKey,
 		getOptions: () =>
-			LOGLEVELS_OPTIONS.map( ( { value, label } ) => ( {
+			// The most serious first.
+			[ ...LOGLEVELS_OPTIONS ].reverse().map( ( { value, label } ) => ( {
 				key: value,
 				label,
+				tag: value,
 				// Links to these filters hold labels, links that hide levels slugs.
 				item: label,
 				excludedItem: value,
@@ -243,9 +305,9 @@ const FILTER_KINDS = [
 		getNothingFoundText: () => __( 'No loggers found.', 'simple-history' ),
 		getKey: String,
 		getOptions: ( searchOptions ) =>
-			( searchOptions?.loggers || [] ).map( ( logger ) => ( {
+			getSortedLoggers( searchOptions ).map( ( logger ) => ( {
 				key: logger.slug,
-				label: logger.name,
+				label: getLoggerLabel( logger ),
 				item: logger.slug,
 			} ) ),
 	},

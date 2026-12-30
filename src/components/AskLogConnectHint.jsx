@@ -112,7 +112,7 @@ export function AskLogConnectHint( {
 					</p>
 					<p className="SimpleHistory-askLog__note">
 						{ __(
-							'When you ask, your question, today’s date and the log’s filter options, such as message types and roles, are sent to the provider. The request also includes your site’s address and WordPress version. No events and no list of users are sent.',
+							'When you ask, your question, today’s date and the log’s filter options, such as message types and roles, are sent to the provider. They can show which plugins you use. The request also includes your site’s address and WordPress version. No events and no list of users are sent.',
 							'simple-history'
 						) }
 					</p>

@@ -5,12 +5,49 @@ import {
 } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 
+/**
+ * What to try when no events match, for what is in use.
+ *
+ * @param {Object}  props
+ * @param {boolean} props.hasSearch    Whether there is a search text.
+ * @param {boolean} props.isOnlySearch Whether there are no filters to clear.
+ * @param {boolean} props.isAllDates   Whether events from all dates are shown.
+ * @return {string} Text.
+ */
+function getAdvice( { hasSearch, isOnlySearch, isAllDates } ) {
+	if ( ! hasSearch && ! isOnlySearch ) {
+		return isAllDates
+			? __( 'Change or remove a filter.', 'simple-history' )
+			: __(
+					'Change or remove a filter, or try a longer date range.',
+					'simple-history'
+			  );
+	}
+
+	if ( hasSearch && isOnlySearch ) {
+		return isAllDates
+			? __( 'Change the search text.', 'simple-history' )
+			: __(
+					'Change the search text, or try a longer date range.',
+					'simple-history'
+			  );
+	}
+
+	return isAllDates
+		? __( 'Change the search text or the filters.', 'simple-history' )
+		: __(
+				'Change the search text or the filters, or try a longer date range.',
+				'simple-history'
+		  );
+}
+
 export function FetchEventsNoResultsMessage( props ) {
 	const {
 		eventsIsLoading,
 		events,
 		onClearFilters,
 		hasErrors = false,
+		hasSearch = false,
 		isAllDates = false,
 		isOnlySearch = false,
 	} = props;
@@ -77,15 +114,7 @@ export function FetchEventsNoResultsMessage( props ) {
 						color: 'var(--sh-color-gray-3)',
 					} }
 				>
-					{ isAllDates
-						? __(
-								'Change the search text or the filters.',
-								'simple-history'
-						  )
-						: __(
-								'Change the search text or the filters, or try a longer date range.',
-								'simple-history'
-						  ) }
+					{ getAdvice( { hasSearch, isOnlySearch, isAllDates } ) }
 				</Text>
 
 				{ onClearFilters && (

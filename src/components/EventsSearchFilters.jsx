@@ -70,6 +70,7 @@ export function EventsSearchFilters( props ) {
 								filtersKey={ getFiltersKey( activeFilters ) }
 								chips={ chips }
 								dateOptionGroups={ dateOptionGroups }
+								clearedFilters={ clearedFilters }
 								matchingEventsCount={ matchingEventsCount }
 							/>
 						) }
