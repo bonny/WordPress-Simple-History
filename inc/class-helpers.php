@@ -3821,4 +3821,32 @@ class Helpers {
 
 		return $logger_slug . ':' . $message_key;
 	}
+
+	/**
+	 * Everything the search labels of a logger cover, in the "LoggerSlug:key"
+	 * form the events query filters on.
+	 *
+	 * Labels without options stand for all events of the logger, written
+	 * "LoggerSlug:*". The events of SimpleLogger() have no message keys, so
+	 * they can't be listed one by one.
+	 *
+	 * @param array  $search_labels The "search" labels from the logger's info.
+	 * @param string $logger_slug   Slug of the logger.
+	 * @return string[]
+	 */
+	public static function get_logger_search_messages( $search_labels, $logger_slug ) {
+		if ( empty( $search_labels['options'] ) ) {
+			return [ $logger_slug . ':*' ];
+		}
+
+		$messages = [];
+
+		foreach ( $search_labels['options'] as $message_keys ) {
+			foreach ( (array) $message_keys as $message_key ) {
+				$messages[] = self::prefix_message_key_with_logger( (string) $message_key, $logger_slug );
+			}
+		}
+
+		return $messages;
+	}
 }

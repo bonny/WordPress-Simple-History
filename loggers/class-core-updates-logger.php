@@ -39,6 +39,10 @@ class Core_Updates_Logger extends Logger {
 							'core_auto_updated',
 							'core_update_failed',
 						),
+						_x( 'WordPress auto-update setting changed', 'User logger: search', 'simple-history' ) => array(
+							'core_major_auto_updates_setting_enabled',
+							'core_major_auto_updates_setting_disabled',
+						),
 					),
 				),
 			),

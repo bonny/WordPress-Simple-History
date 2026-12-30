@@ -62,7 +62,7 @@ Retrieve a list of events from the Simple History log.
 | `months`                  | array        | Limit result set to rows from specific months (format: Y-m)                                                       | -          |
 | `loglevels`               | array        | Limit result set to rows with specific log levels                                                                 | -          |
 | `loggers`                 | array        | Limit result set to rows with specific loggers                                                                    | -          |
-| `messages`                | array        | Limit result set to rows with specific messages (format: LoggerSlug:message)                                      | -          |
+| `messages`                | array        | Limit result set to rows with specific messages (format: LoggerSlug:message, or LoggerSlug:* for all events of a logger)                                      | -          |
 | `users`                   | array        | Limit result set to rows with specific user IDs                                                                   | -          |
 | `user`                    | integer      | Limit result set to rows with a specific user ID                                                                  | -          |
 | `user_roles`              | array        | Limit result set to events by users with these roles, as role slugs (case sensitive). Matches any role the user had when the event was logged. A string is split on commas only, so slugs can contain spaces | - |
@@ -102,7 +102,7 @@ These parameters exclude events matching the criteria. When both inclusion and e
 | `exclude_search`    | string       | Exclude events containing these words                              | -       |
 | `exclude_loglevels` | array        | Exclude events with specific log levels                            | -       |
 | `exclude_loggers`   | array        | Exclude events from specific loggers                               | -       |
-| `exclude_messages`  | array        | Exclude events with specific messages (format: LoggerSlug:message) | -       |
+| `exclude_messages`  | array        | Exclude events with specific messages (format: LoggerSlug:message, or LoggerSlug:* for all events of a logger) | -       |
 | `exclude_user`      | integer      | Exclude events from a specific user ID                             | -       |
 | `exclude_users`     | array        | Exclude events from specific user IDs                              | -       |
 | `exclude_user_roles` | array       | Exclude events by users with any of these roles. Events without a user are kept | - |

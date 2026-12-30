@@ -274,7 +274,7 @@ class Log_Query {
 	 *      @type string $search Text to search for. Message, logger and level are searched for in main table. Values are searched for in context table. Default null.
 	 *      @type string|array $loglevels Log levels to include. Comma separated string or array. Defaults to all. Default null.
 	 *      @type string|array $loggers Loggers to include. Comma separated string or array. Default null = all the user can read.
-	 *      @type string|array $messages Messages to include. Array or string with comma separated in format "LoggerSlug:Message", e.g. "SimplePluginLogger:plugin_activated,SimplePluginLogger:plugin_deactivated". Default null = show all messages.
+	 *      @type string|array $messages Messages to include. Array or string with comma separated in format "LoggerSlug:Message", or "LoggerSlug:*" for all events of a logger, e.g. "SimplePluginLogger:plugin_activated,SimplePluginLogger:plugin_deactivated". Default null = show all messages.
 	 *      @type int $user Single user ID as number. Default null.
 	 *      @type string|array $users User IDs, comma separated string or array. Default null.
 	 *      @type string|array $initiator Initiator to filter by. Single string or array of initiators. Default null.
@@ -290,7 +290,7 @@ class Log_Query {
 	 *      @type string $exclude_search Text to exclude. Events containing these words will be hidden. Default null.
 	 *      @type string|array $exclude_loglevels Log levels to exclude. Comma separated string or array. Default null.
 	 *      @type string|array $exclude_loggers Loggers to exclude. Comma separated string or array. Default null.
-	 *      @type string|array $exclude_messages Messages to exclude. Array or string with comma separated in format "LoggerSlug:Message". Default null.
+	 *      @type string|array $exclude_messages Messages to exclude. Array or string with comma separated in format "LoggerSlug:Message", or "LoggerSlug:*" for all events of a logger. Default null.
 	 *      @type int $exclude_user Single user ID to exclude. Default null.
 	 *      @type string|array $exclude_users User IDs to exclude, comma separated string or array. Default null.
 	 *      @type string|array $exclude_user_roles Role slugs to exclude, comma separated string or array. Leaves out an
@@ -2846,6 +2846,12 @@ class Log_Query {
 		$conditions          = [];
 
 		foreach ( $messages as $logger_slug => $message_keys ) {
+			// "LoggerSlug:*" is all events of a logger, also those without a message key.
+			if ( in_array( '*', $message_keys, true ) ) {
+				$conditions[] = $wpdb->prepare( 'logger = %s', $logger_slug );
+				continue;
+			}
+
 			$conditions[] = $wpdb->prepare( '(logger = %s AND id IN ', $logger_slug )
 				. "( SELECT message_keys.history_id FROM {$contexts_table_name} AS message_keys"
 				. " INNER JOIN {$contexts_table_name} AS message_values ON message_values.context_id = message_keys.context_id"
@@ -2873,6 +2879,11 @@ class Log_Query {
 		$conditions          = [];
 
 		foreach ( $messages as $logger_slug => $message_keys ) {
+			if ( in_array( '*', $message_keys, true ) ) {
+				$conditions[] = $wpdb->prepare( 'logger = %s', $logger_slug );
+				continue;
+			}
+
 			$conditions[] = $wpdb->prepare( '(logger = %s AND id IN ', $logger_slug )
 				. "( SELECT history_id FROM {$contexts_table_name} AS c WHERE c.key = '_message_key' AND "
 				. $this->get_in_clause( 'c.value', $message_keys ) . ' ))';

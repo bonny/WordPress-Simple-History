@@ -32,6 +32,12 @@ class Simple_Logger extends Logger {
 				// No pre-defined variants
 				// when adding messages __() or _x() must be used.
 			),
+			'labels'      => array(
+				'search' => array(
+					// Without options, as these events have no message keys. See Helpers::get_logger_search_messages().
+					'label' => _x( 'Developer events', 'Simple logger: search', 'simple-history' ),
+				),
+			),
 		);
 	}
 }

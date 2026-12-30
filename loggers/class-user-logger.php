@@ -182,6 +182,23 @@ class User_Logger extends Logger {
 						_x( 'User role changes', 'User logger: search', 'simple-history' ) => array(
 							'user_role_updated',
 						),
+						_x( 'User roles added or removed', 'User logger: search', 'simple-history' ) => array(
+							'user_role_added',
+							'user_role_removed',
+						),
+						_x( 'Password resets', 'User logger: search', 'simple-history' ) => array(
+							'user_password_reseted',
+						),
+						_x( 'Password reset links requested', 'User logger: search', 'simple-history' ) => array(
+							'user_requested_password_reset_link',
+						),
+						_x( 'Logged out from other or all sessions', 'User logger: search', 'simple-history' ) => array(
+							'user_session_destroy_others',
+							'user_session_destroy_everywhere',
+						),
+						_x( 'Administration email confirmed', 'User logger: search', 'simple-history' ) => array(
+							'user_admin_email_confirm_correct_clicked',
+						),
 						_x( 'User deletions', 'User logger: search', 'simple-history' ) => array(
 							'user_deleted',
 						),

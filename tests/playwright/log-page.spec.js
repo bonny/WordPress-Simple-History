@@ -137,7 +137,7 @@ test.describe( 'Simple History log page', () => {
 		await page.getByRole( 'searchbox' ).first().fill( 'plugin' );
 		await quickFilters.getByText( 'Plugins and WordPress' ).click();
 		await expect( chips ).toHaveText(
-			'Message type: All plugin activity, WordPress core updates'
+			'Message type: All plugin activity, WordPress Core'
 		);
 		await expect( page ).toHaveURL( /q=plugin/ );
 	} );

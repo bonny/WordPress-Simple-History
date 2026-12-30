@@ -87,6 +87,9 @@ class Theme_Logger extends Logger {
 							'theme_downgraded',
 							'theme_reinstalled',
 						),
+						_x( 'Failed theme updates', 'Theme logger: search', 'simple-history' ) => array(
+							'theme_update_failed',
+						),
 						_x( 'Deleted themes', 'Theme logger: search', 'simple-history' ) => array(
 							'theme_deleted',
 						),

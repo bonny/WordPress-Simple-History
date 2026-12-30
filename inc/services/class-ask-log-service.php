@@ -697,13 +697,7 @@ class Ask_Log_Service extends Service {
 				continue;
 			}
 
-			$all_messages = [];
-
-			foreach ( $search['options'] ?? [] as $option_messages ) {
-				foreach ( (array) $option_messages as $message_key ) {
-					$all_messages[] = Helpers::prefix_message_key_with_logger( (string) $message_key, $logger_slug );
-				}
-			}
+			$all_messages = Helpers::get_logger_search_messages( $search, $logger_slug );
 
 			if ( empty( $all_messages ) ) {
 				continue;

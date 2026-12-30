@@ -549,7 +549,7 @@ $results = $log_query->query([
 | `search` | string | Text to search for | `'updated'` |
 | `loglevels` | array/string | Log levels to include | `['info', 'warning']` |
 | `loggers` | array/string | Logger classes to include | `['SimpleUserLogger']` |
-| `messages` | array/string | Specific messages | `['SimplePluginLogger:plugin_activated']` |
+| `messages` | array/string | Specific messages, or `LoggerSlug:*` for all events of a logger | `['SimplePluginLogger:plugin_activated']` |
 | `user` | int | Single user ID | `5` |
 | `users` | array/string | Multiple user IDs | `[1, 2, 3]` |
 | `initiator` | string/array | Event initiator | `'wp_user'` or `['wp_user', 'wp_cli']` |
@@ -563,7 +563,7 @@ $results = $log_query->query([
 | `exclude_search` | string | Text to exclude | `'cron'` |
 | `exclude_loglevels` | array/string | Log levels to exclude | `['debug', 'info']` |
 | `exclude_loggers` | array/string | Loggers to exclude | `['SimpleUserLogger']` |
-| `exclude_messages` | array/string | Messages to exclude | `['SimplePluginLogger:plugin_activated']` |
+| `exclude_messages` | array/string | Messages to exclude, or `LoggerSlug:*` for all events of a logger | `['SimplePluginLogger:plugin_activated']` |
 | `exclude_user` | int | Single user ID to exclude | `1` |
 | `exclude_users` | array/string | User IDs to exclude | `[1, 2, 3]` |
 | `exclude_initiator` | string/array | Initiators to exclude | `'wp'` or `['wp', 'wp_cli']` |

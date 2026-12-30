@@ -361,15 +361,7 @@ class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
 			if ( isset( $logger_info['labels']['search'] ) ) {
 
 				// Create array with all search messages for this logger.
-				$arr_all_search_messages = [];
-
-				foreach ( $logger_info['labels']['search']['options'] ?? [] as $option_messages ) {
-					$arr_all_search_messages = array_merge( $arr_all_search_messages, $option_messages );
-				}
-
-				foreach ( $arr_all_search_messages as $key => $val ) {
-					$arr_all_search_messages[ $key ] = Helpers::prefix_message_key_with_logger( $val, $logger_slug );
-				}
+				$arr_all_search_messages = Helpers::get_logger_search_messages( $logger_info['labels']['search'], $logger_slug );
 
 				// Label for search options, like "Users" or "Post".
 				$logger_search_data['search'] = [

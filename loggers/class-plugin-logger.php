@@ -240,6 +240,10 @@ class Plugin_Logger extends Logger {
 						_x( 'Deleted plugins', 'Plugin logger: search', 'simple-history' ) => array(
 							'plugin_deleted',
 						),
+						_x( 'Plugin auto-updates turned on or off', 'Plugin logger: search', 'simple-history' ) => array(
+							'plugin_auto_updates_enabled',
+							'plugin_auto_updates_disabled',
+						),
 					),
 				), // search array.
 			), // labels.
