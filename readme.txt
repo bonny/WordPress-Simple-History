@@ -304,7 +304,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 -   The event log shows events from all dates when you open it, and only logs with 100,000 events or more start with a date filter.
 -   The date is now a filter under "Add filter" instead of a menu beside the search field.
 -   Faster event log with all dates shown: 0.1 seconds with 100,000 events, down from 0.3.
--   Experimental features are marked with a small "Experimental" tag where they appear, and the list under Settings → General shows them all.
+-   Experimental features are marked with a small "Experimental" tag where they appear, or only its icon where space is tight, and the list under Settings → General shows them all.
 -   Experimental: with Simple History as start page, the site name in the toolbar on your site also takes you to the event log. The option is now called "Use Simple History as my start page".
 -   The boxes in the event log sidebar share one look, with at most one button each. "Review this plugin" and "Need help?" are now one box, and screen readers get proper headings.
 

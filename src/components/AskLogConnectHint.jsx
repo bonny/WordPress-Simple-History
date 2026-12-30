@@ -86,7 +86,7 @@ export function AskLogConnectHint( {
 				>
 					{ __( 'Ask in your own words', 'simple-history' ) }
 				</Button>{ ' ' }
-				<ExperimentalTag href={ settingsUrl } />
+				<ExperimentalTag href={ settingsUrl } compact />
 			</div>
 			{ isOpen && (
 				<div

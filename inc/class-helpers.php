@@ -2195,26 +2195,37 @@ class Helpers {
 	 * are still being tried out. For users who can change settings it links
 	 * to the setting that lists them. The React version is ExperimentalTag.
 	 *
-	 * @param bool $link Whether to link to the setting. Default true.
+	 * @param bool $link    Whether to link to the setting. Default true.
+	 * @param bool $compact Whether to show only the icon until the tag is pointed at or focused. Default false.
 	 * @return string HTML, escaped.
 	 */
-	public static function get_experimental_tag_html( $link = true ) {
+	public static function get_experimental_tag_html( $link = true, $compact = false ) {
 		$icon = sprintf(
 			'<svg class="sh-ExperimentalTag-icon" viewBox="0 -960 960 960" aria-hidden="true" focusable="false"><path d="%s" /></svg>',
 			esc_attr( self::EXPERIMENTAL_ICON_PATH )
 		);
 
-		$label = esc_html__( 'Experimental', 'simple-history' );
+		$class   = 'sh-ExperimentalTag';
+		$content = $icon . esc_html__( 'Experimental', 'simple-history' );
+
+		if ( $compact ) {
+			$class   = 'sh-ExperimentalTagCompact';
+			$content = sprintf(
+				'<span class="sh-ExperimentalTag">%1$s<span class="sh-ExperimentalTag-label">%2$s</span></span>',
+				$icon,
+				esc_html__( 'Experimental', 'simple-history' )
+			);
+		}
 
 		if ( ! $link || ! current_user_can( 'manage_options' ) ) {
-			return sprintf( '<span class="sh-ExperimentalTag">%1$s%2$s</span>', $icon, $label );
+			return sprintf( '<span class="%1$s">%2$s</span>', $class, $content );
 		}
 
 		return sprintf(
-			'<a class="sh-ExperimentalTag" href="%1$s">%2$s%3$s<span class="screen-reader-text">%4$s</span></a>',
+			'<a class="%1$s" href="%2$s">%3$s<span class="screen-reader-text">%4$s</span></a>',
+			$class,
 			esc_url( self::get_experimental_features_setting_url() ),
-			$icon,
-			$label,
+			$content,
 			esc_html__( ': about experimental features', 'simple-history' )
 		);
 	}

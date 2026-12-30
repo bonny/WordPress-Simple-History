@@ -8,11 +8,12 @@ import { science } from '../icons';
  * Same markup and class as Helpers::get_experimental_tag_html() in PHP, so
  * the tag looks the same everywhere. Styles in css/experimental-tag.css.
  *
- * @param {Object} props
- * @param {string} [props.href] Link to the experimental features setting. Without it the tag is plain text.
+ * @param {Object}  props
+ * @param {string}  [props.href]    Link to the experimental features setting. Without it the tag is plain text.
+ * @param {boolean} [props.compact] Show only the icon until the tag is pointed at or focused. It then grows over what is before it, so it can be last in a row.
  * @return {JSX.Element} The tag.
  */
-export function ExperimentalTag( { href } ) {
+export function ExperimentalTag( { href, compact = false } ) {
 	const icon = cloneElement( science, {
 		className: 'sh-ExperimentalTag-icon',
 		'aria-hidden': true,
@@ -21,19 +22,29 @@ export function ExperimentalTag( { href } ) {
 
 	const label = __( 'Experimental', 'simple-history' );
 
+	const className = compact
+		? 'sh-ExperimentalTagCompact sh-ExperimentalTagCompact--growToStart'
+		: 'sh-ExperimentalTag';
+
+	const content = compact ? (
+		<span className="sh-ExperimentalTag">
+			{ icon }
+			<span className="sh-ExperimentalTag-label">{ label }</span>
+		</span>
+	) : (
+		<>
+			{ icon }
+			{ label }
+		</>
+	);
+
 	if ( ! href ) {
-		return (
-			<span className="sh-ExperimentalTag">
-				{ icon }
-				{ label }
-			</span>
-		);
+		return <span className={ className }>{ content }</span>;
 	}
 
 	return (
-		<a className="sh-ExperimentalTag" href={ href }>
-			{ icon }
-			{ label }
+		<a className={ className } href={ href }>
+			{ content }
 			<span className="screen-reader-text">
 				{ __( ': about experimental features', 'simple-history' ) }
 			</span>

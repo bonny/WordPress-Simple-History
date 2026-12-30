@@ -402,7 +402,10 @@ export function AskLogPanel( {
 				>
 					{ __( 'Ask in your own words', 'simple-history' ) }
 				</Button>{ ' ' }
-				<ExperimentalTag href={ status.experimental_setting_url } />
+				<ExperimentalTag
+					href={ status.experimental_setting_url }
+					compact
+				/>
 			</div>
 			{ isOpen && (
 				<div

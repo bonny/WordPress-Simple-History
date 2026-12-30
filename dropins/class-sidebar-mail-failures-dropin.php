@@ -124,7 +124,7 @@ class Sidebar_Mail_Failures_Dropin extends Dropin {
 				</h2>
 				<?php
 				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the helper.
-				echo Helpers::get_experimental_tag_html();
+				echo Helpers::get_experimental_tag_html( true, true );
 				?>
 			</div>
 
