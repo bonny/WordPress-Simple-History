@@ -63,7 +63,7 @@ The function accepts an array of filter arguments. Each one is written to the UR
 
 ### Exclusion parameters
 
-These hide events that match, instead of showing only events that match. On the events page, most are set by switching a filter from "is" to "is not". `exclude_search` is the filter "Text does not contain", and `exclude_loggers` is "Logger is not".
+These hide events that match, instead of showing only events that match. On the events page, most are set by switching a filter from "is" to "is not". `exclude_search` is "Hide events with certain words" in the "Add filter" menu. `exclude_loggers` is not in the menu, only in links; to hide a group such as "Plugins" there, use "Message type" with "is not". In the row of filters they are called "Text does not contain" and "Logger is not".
 
 - **`exclude_search`** (string) - Hide events that contain all of these words (`exclude-search`)
 - **`exclude_loglevels`** (array) - Hide these log levels (`exclude-levels`, comma-separated).

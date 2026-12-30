@@ -567,7 +567,9 @@ test.describe( 'Simple History log page', () => {
 		);
 		await page.getByRole( 'button', { name: 'Add filter' } ).click();
 		await page
-			.getByRole( 'menuitem', { name: 'Text does not contain' } )
+			.getByRole( 'menuitem', {
+				name: 'Hide events with certain words',
+			} )
 			.click();
 		await page.keyboard.type( 'zzz-no-such-event' );
 		await page.keyboard.press( 'Enter' );
@@ -575,6 +577,40 @@ test.describe( 'Simple History log page', () => {
 		expect(
 			new URL( ( await filtered ).url() ).searchParams.get( 'page' )
 		).toBe( '1' );
+	} );
+
+	test( 'a logger can be hidden by a link, but not from "Add filter"', async ( {
+		page,
+	} ) => {
+		await page.goto(
+			`${ SIMPLE_HISTORY_PAGE }&exclude-loggers=SimplePluginLogger`
+		);
+
+		const chip = page.locator( '.SimpleHistory-activeFilters__chip' );
+		await expect( chip ).toHaveText( 'Logger is not: Plugins' );
+
+		await page.getByRole( 'button', { name: 'Add filter' } ).click();
+
+		const menu = page.getByRole( 'menu', { name: 'Choose a filter' } );
+		await expect(
+			menu.getByRole( 'menuitem', { name: 'Message type' } )
+		).toBeVisible();
+		await expect(
+			menu.getByRole( 'menuitem', { name: /logger/i } )
+		).toHaveCount( 0 );
+		await page.keyboard.press( 'Escape' );
+
+		await chip.getByRole( 'button', { name: /^Logger is not/ } ).click();
+		await expect(
+			page.getByRole( 'checkbox', { name: 'Plugins', exact: true } )
+		).toBeChecked();
+
+		// After the chosen one, what is looked for the most.
+		const loggers = page.locator(
+			'.SimpleHistory-filterEditor__options label'
+		);
+		await expect( loggers.nth( 1 ) ).toHaveText( 'Posts & Pages' );
+		await expect( loggers.nth( 2 ) ).toHaveText( 'Users' );
 	} );
 
 	test( 'a range that ends before it starts shows its first day', async ( {
@@ -855,11 +891,6 @@ test.describe( 'Simple History log page', () => {
 
 		const types = await openFilter( 'Message type' );
 		await expect( types.first() ).toHaveText( 'Posts & Pages' );
-		await page.keyboard.press( 'Escape' );
-
-		const loggers = await openFilter( 'Logger is not' );
-		await expect( loggers.nth( 0 ) ).toHaveText( 'Posts & Pages' );
-		await expect( loggers.nth( 1 ) ).toHaveText( 'Users' );
 	} );
 
 	test( 'the user filter suggests users before anything is typed', async ( {

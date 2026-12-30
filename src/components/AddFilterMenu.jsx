@@ -4,16 +4,18 @@ import { check, plus } from '@wordpress/icons';
 import { isFilterSet } from '../active-filters';
 import { getFilterKind } from '../filter-options';
 
-// Names of either side of a filter, the most used first.
+// Names of either side of a filter, the most used first. Those that can only
+// hide events are last, beside the choices that are only on or off.
+// "excludeLoggers" is left out, as "Message type" has the same groups. It can
+// still come from a link, and is then changed in the row of filters.
 const WHO_FILTERS = [ 'users', 'roles', 'initiator', 'ip' ];
 const WHAT_FILTERS = [
 	'date',
 	'messages',
 	'levels',
-	'excludeSearch',
 	'metadata',
-	'excludeLoggers',
 	'context',
+	'excludeSearch',
 ];
 
 /**
@@ -78,7 +80,8 @@ export function AddFilterMenu( {
 		);
 
 	const renderFilter = ( id, onClose ) => {
-		const used = getUsed( getFilterKind( id ) );
+		const kind = getFilterKind( id );
+		const used = getUsed( kind );
 
 		return (
 			<MenuItem
@@ -98,7 +101,7 @@ export function AddFilterMenu( {
 					onPick( used ?? id );
 				} }
 			>
-				{ getFilterKind( id ).getName() }
+				{ ( kind.getMenuName ?? kind.getName )() }
 			</MenuItem>
 		);
 	};
