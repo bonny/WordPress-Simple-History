@@ -28,7 +28,6 @@ import {
 	SEARCH_FILTER_DEFAULT_START_DATE,
 } from '../constants';
 import { getFiltersKey, isFilterSet } from '../active-filters';
-import { getFilterKind } from '../filter-options';
 import {
 	generateAPIQueryParams,
 	isQueryForAllDates,
@@ -591,10 +590,6 @@ function EventsGUI() {
 	const daysToShow = searchOptions?.dates.daysToShow;
 	const startsWithDateFilter = daysToShow > 0;
 
-	// What the last "Ask in your own words" answer hides, as keys by filter
-	// name. See applyAskLogFilters.
-	const askLogExclusionsRef = useRef( {} );
-
 	// Change some of the filters in activeFilters, by the same names.
 	const updateFilters = useCallback(
 		( changes ) => {
@@ -629,26 +624,6 @@ function EventsGUI() {
 					name === 'date' && ! value && startsWithDateFilter;
 
 				setters[ name ]( isDateRemoved ? 'allDates' : value );
-
-				// What is no longer hidden is not the answer's any more. If it
-				// is hidden again, that is the user's own choice.
-				const answerKeys = askLogExclusionsRef.current[ name ];
-
-				if ( Array.isArray( answerKeys ) ) {
-					const keys = value.map( getFilterKind( name ).getKey );
-
-					askLogExclusionsRef.current = {
-						...askLogExclusionsRef.current,
-						[ name ]: answerKeys.filter( ( key ) =>
-							keys.includes( key )
-						),
-					};
-				} else if ( answerKeys && answerKeys !== value ) {
-					askLogExclusionsRef.current = {
-						...askLogExclusionsRef.current,
-						[ name ]: '',
-					};
-				}
 			} );
 		},
 		[
@@ -745,133 +720,32 @@ function EventsGUI() {
 	] );
 
 	// Apply the filters an "Ask in your own words" answer came back with
-	// (see AskLogPanel and Ask_Log_Service), replacing the filters the
-	// question is about. Hidden message types and other exclusions the user
-	// chose stay: they are not part of the question. Exclusions that came
-	// from an earlier answer ("not me") go when the next question is asked.
+	// (see AskLogPanel and Ask_Log_Service). They replace all filters in use,
+	// so that the log shows what the question asks for and nothing else
+	// decides it.
 	//
 	// Returns what the box needs to describe the answer: a function that puts
-	// the previous filters back, the key of the filters it set (see
-	// getFiltersKey), and what was hidden before but is shown now.
+	// the previous filters back, and the key of the filters it set (see
+	// getFiltersKey).
 	const applyAskLogFilters = useCallback(
 		( filters ) => {
-			const previousExclusions = askLogExclusionsRef.current;
-			const addedExclusions = {};
-			const exclusionChanges = {};
-			let shownOwnEvents = false;
-			const shownAgain = [];
-
-			const isCurrentUser = ( user ) =>
-				String( user.id ) === String( currentUserId );
-			const levelOption = ( level ) =>
-				LOGLEVELS_OPTIONS.find(
-					( option ) =>
-						option.value === level.toLowerCase() ||
-						option.label === level
-				);
-
-			// Merge what the answer hides with what the user has chosen to
-			// hide. What the last answer hid goes first. What the question
-			// asks about is shown even if it was hidden, for example "What
-			// did I change today?" with "Hide my own events" on. The box
-			// says so.
-			const mergeExclusion = ( key, added, asked ) => {
-				const { getKey } = getFilterKind( key );
-				const previousKeys = previousExclusions[ key ] || [];
-				const askedKeys = asked.map( getKey );
-				const own = activeFilters[ key ].filter(
-					( item ) => ! previousKeys.includes( getKey( item ) )
-				);
-				const kept = own.filter(
-					( item ) => ! askedKeys.includes( getKey( item ) )
-				);
-				const keptKeys = kept.map( getKey );
-				const newItems = added.filter(
-					( item ) => ! keptKeys.includes( getKey( item ) )
-				);
-
-				exclusionChanges[ key ] = [ ...kept, ...newItems ];
-				addedExclusions[ key ] = newItems.map( getKey );
-
-				return own.filter( ( item ) => ! kept.includes( item ) );
-			};
-
-			// "Not me" ticks "Hide my own events".
-			const usersToHide =
-				filters.exclude_current_user && currentUserId
-					? [ ...filters.exclude_users, currentUser ]
-					: filters.exclude_users;
-
-			mergeExclusion(
-				'excludeUsers',
-				usersToHide,
-				filters.users
-			).forEach( ( user ) => {
-				if ( isCurrentUser( user ) ) {
-					shownOwnEvents = true;
-				} else {
-					shownAgain.push( user.value );
-				}
-			} );
-
-			mergeExclusion(
-				'excludeMessages',
-				filters.exclude_messages,
-				filters.messages
-			).forEach( ( messageType ) =>
-				shownAgain.push( messageType.value )
-			);
-
-			mergeExclusion(
-				'excludeLevels',
-				filters.exclude_levels,
-				filters.levels
-			).forEach( ( level ) =>
-				shownAgain.push( levelOption( level )?.label ?? level )
-			);
-
-			mergeExclusion(
-				'excludeRoles',
-				filters.exclude_roles,
-				filters.roles
-			).forEach( ( role ) =>
-				shownAgain.push(
-					searchOptions?.user_roles?.find(
-						( option ) => option.value === role
-					)?.label ?? role
-				)
-			);
-
-			mergeExclusion(
-				'excludeInitiator',
-				filters.exclude_initiator,
-				filters.initiator
-			).forEach( ( initiator ) => shownAgain.push( initiator.value ) );
-
-			// Only one text can be hidden at a time, so a new one replaces
-			// the user's own.
-			const ownExcludeSearch =
-				activeFilters.excludeSearch === previousExclusions.excludeSearch
-					? ''
-					: activeFilters.excludeSearch;
-
-			exclusionChanges.excludeSearch =
-				filters.exclude_q || ownExcludeSearch;
-			addedExclusions.excludeSearch =
-				filters.exclude_q && filters.exclude_q !== ownExcludeSearch
-					? filters.exclude_q
-					: '';
-
-			if ( addedExclusions.excludeSearch && ownExcludeSearch.trim() ) {
-				shownAgain.push( `“${ ownExcludeSearch.trim() }”` );
-			}
-
 			// UTC midnight of the day, as the date pickers store it, so the
 			// URL keeps the same calendar day in every time zone.
 			const toUtcDay = ( value, fallback ) =>
 				value ? new Date( `${ value }T00:00:00Z` ) : fallback;
 
+			// A question that names no time is about the dates the log starts
+			// with. On a very large log that is a date filter, but not when
+			// the user has removed it to search all dates.
+			const defaultDate = isFilterSet( 'date', activeFilters.date )
+				? startFilters.date
+				: activeFilters.date;
+
 			const changes = {
+				...startFilters,
+				date: filters.date || defaultDate,
+				from: toUtcDay( filters.from, startFilters.from ),
+				to: toUtcDay( filters.to, startFilters.to ),
 				q: filters.q,
 				// The level filter holds translated labels, the answer has slugs.
 				levels: filters.levels
@@ -886,47 +760,31 @@ function EventsGUI() {
 				users: filters.users,
 				initiator: filters.initiator,
 				roles: filters.roles,
-				ip: '',
-				context: '',
-				metadata: '',
-				aiOnly: false,
-				...exclusionChanges,
+				// "Not me" ticks "Hide my own events".
+				excludeUsers:
+					filters.exclude_current_user && currentUserId
+						? [ ...filters.exclude_users, currentUser ]
+						: filters.exclude_users,
+				excludeMessages: filters.exclude_messages,
+				excludeLevels: filters.exclude_levels,
+				excludeRoles: filters.exclude_roles,
+				excludeInitiator: filters.exclude_initiator,
+				excludeSearch: filters.exclude_q,
 			};
 
-			// A question that names no time keeps the dates already chosen,
-			// so "When was Akismet deactivated?" also finds older events
-			// when "All dates" is selected.
-			if ( filters.date ) {
-				changes.date = filters.date;
-				changes.from = toUtcDay(
-					filters.from,
-					SEARCH_FILTER_DEFAULT_START_DATE
-				);
-				changes.to = toUtcDay(
-					filters.to,
-					SEARCH_FILTER_DEFAULT_END_DATE
-				);
-			}
-
 			updateFilters( changes );
-			askLogExclusionsRef.current = addedExclusions;
 
 			return {
-				appliedKey: getFiltersKey( { ...activeFilters, ...changes } ),
-				shownOwnEvents,
-				shownAgain,
-				undo: () => {
-					updateFilters( activeFilters );
-					askLogExclusionsRef.current = previousExclusions;
-				},
+				appliedKey: getFiltersKey( changes ),
+				undo: () => updateFilters( activeFilters ),
 			};
 		},
 		[
 			activeFilters,
 			updateFilters,
+			startFilters,
 			currentUserId,
 			currentUser,
-			searchOptions,
 		]
 	);
 

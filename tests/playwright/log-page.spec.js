@@ -464,7 +464,7 @@ test.describe( 'Simple History log page', () => {
 		expect( params.get( 'date_to' ) ).toContain( '2025-12-10T23:59:59' );
 	} );
 
-	test( 'a question keeps what the user has hidden again by hand', async ( {
+	test( 'a question replaces all filters, and Undo brings them back', async ( {
 		page,
 	} ) => {
 		const noFilters = {
@@ -509,10 +509,9 @@ test.describe( 'Simple History log page', () => {
 									question.includes( 'not me' ),
 							},
 					  }
-					: { available: true, examples: [] },
+					: { available: true, examples: [ 'Example, not me' ] },
 			} );
 		} );
-		await page.reload();
 
 		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
 		const ask = async ( question ) => {
@@ -524,23 +523,30 @@ test.describe( 'Simple History log page', () => {
 				.click();
 		};
 
+		// Filters from before the question.
+		await page.goto(
+			`${ SIMPLE_HISTORY_PAGE }&levels=info&date=lastdays:30&exclude-search=zzz`
+		);
+		await expect( chips ).toHaveCount( 3 );
+
 		await page
 			.getByRole( 'button', { name: 'Ask in your own words' } )
 			.click();
-		await ask( 'what happened, not me' );
+		// An example is asked at once.
+		await page.getByRole( 'button', { name: 'Example, not me' } ).click();
 		await expect( chips ).toHaveText( 'User is not: me' );
+		await expect(
+			page.getByRole( 'textbox', { name: /question/i } )
+		).toHaveValue( 'Example, not me' );
+		await expect(
+			page.getByRole( 'button', { name: 'Ask', exact: true } )
+		).toBeFocused();
 
-		await page.getByRole( 'button', { name: 'Clear filters' } ).click();
-		await expect( chips ).toHaveCount( 0 );
-		await page.getByRole( 'button', { name: 'Add filter' } ).click();
-		await page
-			.getByRole( 'menuitemcheckbox', { name: 'Hide my own events' } )
-			.click();
-		await expect( chips ).toHaveText( 'User is not: me' );
-
-		await page.keyboard.press( 'Escape' );
 		await ask( 'which plugins?' );
 		await expect( page ).toHaveURL( /q=a/ );
+		await expect( chips ).toHaveCount( 0 );
+
+		await page.getByRole( 'button', { name: 'Undo' } ).click();
 		await expect( chips ).toHaveText( 'User is not: me' );
 	} );
 

@@ -325,14 +325,13 @@ export function getDateText( filters, dateOptionGroups ) {
 }
 
 /**
- * The chosen dates with their label: "Date: Last 30 days (not changed)".
+ * The chosen dates with their label: "Date: Last 30 days".
  *
- * @param {Object}  filters          Filters in use.
- * @param {Array}   dateOptionGroups Groups of dates to choose from.
- * @param {boolean} isDateKept       Whether a question left the dates as they were.
+ * @param {Object} filters          Filters in use.
+ * @param {Array}  dateOptionGroups Groups of dates to choose from.
  * @return {string} Text, empty when there is no date to name.
  */
-export function getDateSummary( filters, dateOptionGroups, isDateKept ) {
+export function getDateSummary( filters, dateOptionGroups ) {
 	const dateText = getDateText( filters, dateOptionGroups );
 
 	if ( ! dateText ) {
@@ -341,15 +340,7 @@ export function getDateSummary( filters, dateOptionGroups, isDateKept ) {
 
 	return getChipText( {
 		label: __( 'Date', 'simple-history' ),
-		values: [
-			isDateKept
-				? sprintf(
-						/* translators: %s: dates, e.g. "Last 30 days". */
-						__( '%s (not changed)', 'simple-history' ),
-						dateText
-				  )
-				: dateText,
-		],
+		values: [ dateText ],
 	} );
 }
 
@@ -358,19 +349,13 @@ export function getDateSummary( filters, dateOptionGroups, isDateKept ) {
  *
  * On screen the same is said by the row of chips and the search fields.
  *
- * @param {Object}  filters          Filters in use.
- * @param {Array}   chips            Chips from getFilterChips().
- * @param {Array}   dateOptionGroups Groups of dates to choose from.
- * @param {boolean} isDateKept       Whether the dates were left as they were.
+ * @param {Object} filters          Filters in use.
+ * @param {Array}  chips            Chips from getFilterChips().
+ * @param {Array}  dateOptionGroups Groups of dates to choose from.
  * @return {string} Text.
  */
-export function getFiltersSummary(
-	filters,
-	chips,
-	dateOptionGroups,
-	isDateKept
-) {
-	// The dates come last, with a word on whether they were changed.
+export function getFiltersSummary( filters, chips, dateOptionGroups ) {
+	// The dates come last.
 	const parts = [
 		...chips
 			.filter( ( chip ) => ! chip.isExcluded && chip.id !== 'date' )
@@ -381,7 +366,7 @@ export function getFiltersSummary(
 				values: [ filters.q.trim() ],
 			} ),
 		...chips.filter( ( chip ) => chip.isExcluded ).map( getChipText ),
-		getDateSummary( filters, dateOptionGroups, isDateKept ),
+		getDateSummary( filters, dateOptionGroups ),
 	];
 
 	return parts

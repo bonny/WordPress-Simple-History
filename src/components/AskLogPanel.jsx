@@ -1,7 +1,7 @@
 import apiFetch from '@wordpress/api-fetch';
 import { Button, TextControl } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
-import { __, _n, sprintf } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import {
 	getDateSummary,
 	getFiltersSummary,
@@ -150,14 +150,12 @@ export function AskLogPanel( {
 		);
 	};
 
-	const handleSubmit = async ( event ) => {
-		event.preventDefault();
-
+	const askQuestion = async ( text ) => {
 		if ( isAsking ) {
 			return;
 		}
 
-		const trimmedQuestion = question.trim();
+		const trimmedQuestion = text.trim();
 
 		if ( trimmedQuestion.length < 2 ) {
 			showNotice( {
@@ -254,6 +252,11 @@ export function AskLogPanel( {
 		}
 	};
 
+	const handleSubmit = ( event ) => {
+		event.preventDefault();
+		askQuestion( question );
+	};
+
 	// Closing the box while a question is being read cancels it. The question
 	// stays in the field, to ask again.
 	const handleToggle = () => {
@@ -272,13 +275,17 @@ export function AskLogPanel( {
 		setIsOpen( ! isOpen );
 	};
 
+	// An example is asked at once. It stays in the field, to change and ask again.
 	const handleExample = ( example ) => {
 		if ( isAsking ) {
 			return;
 		}
 
 		setQuestion( example );
-		questionRef.current?.focus();
+		askQuestion( example );
+
+		// The examples are gone when the answer is shown.
+		askButtonRef.current?.focus();
 	};
 
 	const handleUndo = () => {
@@ -308,7 +315,6 @@ export function AskLogPanel( {
 	const examples = status.examples || [];
 	const response = result?.response;
 	const applied = result?.applied;
-	const isDateKept = ! response?.filters?.date;
 	const isAppliedNow =
 		Boolean( applied ) && applied.appliedKey === filtersKey;
 	const showsResult = isAppliedNow && ! isAsking;
@@ -320,7 +326,7 @@ export function AskLogPanel( {
 
 		if (
 			matchingEventsCount === 0 &&
-			isDateKept &&
+			! response.filters.date &&
 			isFilterSet( 'date', activeFilters.date )
 		) {
 			countText += ` ${ __(
@@ -346,22 +352,6 @@ export function AskLogPanel( {
 				...response.user_messages,
 				showsAllUsers &&
 					__( 'Events by all users are shown.', 'simple-history' ),
-				applied.shownOwnEvents &&
-					__(
-						'You were removed from the filter “User is not”, because you asked about yourself.',
-						'simple-history'
-					),
-				applied.shownAgain.length > 0 &&
-					sprintf(
-						/* translators: %s: what was hidden, for example a user or a message type. */
-						_n(
-							'This was hidden and is now shown: %s',
-							'These were hidden and are now shown: %s',
-							applied.shownAgain.length,
-							'simple-history'
-						),
-						applied.shownAgain.join( ', ' )
-					),
 		  ].filter( Boolean )
 		: [];
 
@@ -377,12 +367,7 @@ export function AskLogPanel( {
 		( countText &&
 			[
 				filtersSetText,
-				getFiltersSummary(
-					activeFilters,
-					chips,
-					dateOptionGroups,
-					isDateKept
-				),
+				getFiltersSummary( activeFilters, chips, dateOptionGroups ),
 				getNotUsedText( response.not_applied ),
 				...remarks,
 				countText,
@@ -514,8 +499,7 @@ export function AskLogPanel( {
 								{ filtersSetText }{ ' ' }
 								{ getDateSummary(
 									activeFilters,
-									dateOptionGroups,
-									isDateKept
+									dateOptionGroups
 								) }
 							</p>
 

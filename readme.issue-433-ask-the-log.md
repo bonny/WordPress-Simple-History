@@ -5,10 +5,11 @@ Experimental feature. A box under the search row on the event log page, "Ask in 
 ## How it works
 
 -   `inc/services/class-ask-log-service.php` registers `POST /simple-history/v1/ask-log` when experimental features are on.
+-   An answer replaces all filters in use, also exclusions such as "Hide my own events". Undo brings them back. When the question names no time, the log shows the dates it starts with: all, or the latest days on a very large log.
 -   The request to the provider holds the question and a description of the filters: date presets, message types (numbered), initiators, roles and log levels. No events, users or site URL are sent.
 -   The provider answers with JSON (`as_json_response()` with a schema, temperature 0). Every value is checked against the same lists before use. Names in the question are matched to users on the site afterwards.
 -   `src/components/AskLogPanel.jsx` shows the box, applies the answer through the existing URL filter state (`applyAskLogFilters` in `EventsGui.jsx`) and offers Undo.
--   Example questions are counted against the log first, so only examples with events are shown (`get_example_questions()`, cached per user for 30 minutes).
+-   Example questions are counted against the log first, so only examples with events are shown (`get_example_questions()`, cached per user for 30 minutes). A click on one asks it at once.
 
 ## Who sees it
 
