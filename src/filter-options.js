@@ -123,19 +123,11 @@ export function getLoggerMessageType( searchOptions, slug ) {
 		return null;
 	}
 
-	// "All plugin activity" says more than "Plugins". A logger with a single
-	// type has no "All", and then the name of that type says the most.
-	const types = searchData.search_options || [];
-	const type =
-		searchData.search_all ||
-		( types.length === 1 ? types[ 0 ] : searchData.search );
-
+	// The name of the group, "Plugins", and not "All plugin activity": several
+	// of these fit on one line in a chip.
 	return {
-		value:
-			type === searchData.search
-				? type.label
-				: SUBITEM_PREFIX + type.label,
-		search_options: type.options,
+		value: searchData.search.label,
+		search_options: searchData.search.options,
 	};
 }
 

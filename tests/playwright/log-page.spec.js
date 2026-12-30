@@ -68,13 +68,13 @@ test.describe( 'Simple History log page', () => {
 		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
 
 		await expect( quickFilters ).toHaveText( [
-			'By others',
+			'Events by others',
 			'Posts and pages',
-			'Plugins and WordPress',
+			'Plugins and updates',
 		] );
 		const { height } = await row.boundingBox();
 
-		await quickFilters.getByText( 'By others' ).click();
+		await quickFilters.getByText( 'Events by others' ).click();
 		await expect( chips ).toHaveText( [
 			'User is not: me',
 			'Done by: Logged-in user',
@@ -99,7 +99,7 @@ test.describe( 'Simple History log page', () => {
 			} );
 		};
 
-		await doubleClick( quickFilters.getByText( 'Plugins and WordPress' ) );
+		await doubleClick( quickFilters.getByText( 'Plugins and updates' ) );
 		await expect( chips ).toHaveCount( 1 );
 		await expect(
 			page.getByRole( 'menu', { name: 'Choose a filter' } )
@@ -118,9 +118,7 @@ test.describe( 'Simple History log page', () => {
 		await page.keyboard.press( 'Tab' );
 		await page.keyboard.press( 'Tab' );
 		await page.keyboard.press( 'Enter' );
-		await expect( chips ).toHaveText(
-			'Message type: All posts & pages activity'
-		);
+		await expect( chips ).toHaveText( 'Message type: Posts & Pages' );
 
 		// The editor knows the choice.
 		await chips.getByRole( 'button' ).first().click();
@@ -135,9 +133,9 @@ test.describe( 'Simple History log page', () => {
 		// A search text is kept.
 		await page.getByRole( 'button', { name: 'Clear filters' } ).click();
 		await page.getByRole( 'searchbox' ).first().fill( 'plugin' );
-		await quickFilters.getByText( 'Plugins and WordPress' ).click();
+		await quickFilters.getByText( 'Plugins and updates' ).click();
 		await expect( chips ).toHaveText(
-			'Message type: All plugin activity, WordPress Core'
+			'Message type: Plugins, Themes & Widgets, WordPress Core'
 		);
 		await expect( page ).toHaveURL( /q=plugin/ );
 	} );
@@ -155,6 +153,7 @@ test.describe( 'Simple History log page', () => {
 				( { slug } ) =>
 					! [
 						'SimplePluginLogger',
+						'SimpleThemeLogger',
 						'SimpleCoreUpdatesLogger',
 					].includes( slug )
 			);
@@ -173,7 +172,7 @@ test.describe( 'Simple History log page', () => {
 		await quickFilters.click();
 		await expect( chips ).toHaveText( [
 			'Date: Last 7 days',
-			'Message type: All posts & pages activity',
+			'Message type: Posts & Pages',
 		] );
 	} );
 

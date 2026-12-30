@@ -4745,8 +4745,7 @@ button.SimpleHistory-activeFilters__edit {
 		line-height: 32px;
 	}
 
-	/* One line that is swiped sideways, so that the log starts where it did.
-	   A button that is cut off at the edge shows that there are more. */
+	/* One line that is swiped sideways, so that the log starts where it did. */
 	.SimpleHistory-activeFilters:has(.SimpleHistory-quickFilters) {
 		flex-wrap: nowrap;
 		overflow-x: auto;
@@ -4759,6 +4758,25 @@ button.SimpleHistory-activeFilters__edit {
 
 	.SimpleHistory-quickFilters {
 		flex-wrap: nowrap;
+	}
+
+	/* Fades the buttons at the edge, to show that there are more also when
+	   none of them happens to be cut off. After the last one when scrolled
+	   to the end. */
+	.SimpleHistory-activeFilters:has(.SimpleHistory-quickFilters)::after {
+		content: "";
+		position: sticky;
+		inset-inline-end: -12px;
+		flex: none;
+		align-self: stretch;
+		width: 40px;
+		margin-inline-end: -12px;
+		background: linear-gradient(to right, transparent, #f9f9f9 75%);
+		pointer-events: none;
+	}
+
+	.rtl .SimpleHistory-activeFilters:has(.SimpleHistory-quickFilters)::after {
+		background: linear-gradient(to left, transparent, #f9f9f9 75%);
 	}
 
 	.SimpleHistory-quickFilters__button.components-button {

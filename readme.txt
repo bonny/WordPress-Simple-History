@@ -291,7 +291,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 **Added**
 
 -   **Add filter**: a button in the event log to filter by date, user, log level and more, with each filter as a pill that you can change or remove.
--   **Quick filters**: buttons that show, with one click, what others have done, changes to posts and pages, or plugin activity and WordPress updates.
+-   **Quick filters**: buttons that show, with one click, what others have done, changes to posts and pages, or changes to plugins and themes and WordPress updates.
 -   Most filters can hide events instead: switch from "is" to "is not", or choose "Hide events with certain words".
 -   Filter by IP address, for users who are allowed to see IP addresses.
 -   More choices in the message type filter, such as password resets, added or removed user roles, failed theme updates, and events that developers log with `SimpleLogger()`.

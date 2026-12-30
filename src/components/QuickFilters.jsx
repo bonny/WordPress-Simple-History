@@ -1,4 +1,4 @@
-import { Button } from '@wordpress/components';
+import { Button, Tooltip } from '@wordpress/components';
 import { __, _x } from '@wordpress/i18n';
 import { getLoggerMessageType, getUserInitiator } from '../filter-options';
 
@@ -6,19 +6,24 @@ import { getLoggerMessageType, getUserInitiator } from '../filter-options';
  * The ready-made filters that this user can use.
  *
  * @param {Object} searchOptions Response from /search-options.
- * @return {Array<{id: string, label: string, filters: Object}>} `filters` holds the filters to change, by the names in EventsGui.
+ * @return {Array<{id: string, label: string, description: string, filters: Object}>} `filters` holds the filters to change, by the names in EventsGui.
  */
 function getQuickFilters( searchOptions ) {
 	const quickFilters = [];
 
-	const addMessageTypes = ( id, label, loggers ) => {
+	const addMessageTypes = ( id, label, description, loggers ) => {
 		// Only loggers this user can read are in the response.
 		const messages = loggers
 			.map( ( slug ) => getLoggerMessageType( searchOptions, slug ) )
 			.filter( Boolean );
 
 		if ( messages.length > 0 ) {
-			quickFilters.push( { id, label, filters: { messages } } );
+			quickFilters.push( {
+				id,
+				label,
+				description,
+				filters: { messages },
+			} );
 		}
 	};
 
@@ -32,8 +37,12 @@ function getQuickFilters( searchOptions ) {
 		quickFilters.push( {
 			id: 'others',
 			label: _x(
-				'By others',
+				'Events by others',
 				'button that shows events by other users',
+				'simple-history'
+			),
+			description: __(
+				'What other logged-in users have done',
 				'simple-history'
 			),
 			filters: {
@@ -50,14 +59,21 @@ function getQuickFilters( searchOptions ) {
 		} );
 	}
 
-	addMessageTypes( 'posts', __( 'Posts and pages', 'simple-history' ), [
-		'SimplePostLogger',
-	] );
+	addMessageTypes(
+		'posts',
+		__( 'Posts and pages', 'simple-history' ),
+		__( 'Content that was created, changed or deleted', 'simple-history' ),
+		[ 'SimplePostLogger' ]
+	);
 
 	addMessageTypes(
 		'plugins',
-		__( 'Plugins and WordPress', 'simple-history' ),
-		[ 'SimplePluginLogger', 'SimpleCoreUpdatesLogger' ]
+		__( 'Plugins and updates', 'simple-history' ),
+		__(
+			'Changes to plugins and themes, and WordPress updates',
+			'simple-history'
+		),
+		[ 'SimplePluginLogger', 'SimpleThemeLogger', 'SimpleCoreUpdatesLogger' ]
 	);
 
 	return quickFilters;
@@ -87,14 +103,20 @@ export function QuickFilters( { searchOptions, onPick } ) {
 			/* translators: name of a group of buttons, each with ready-made filters for the log. */
 			aria-label={ __( 'Quick filters', 'simple-history' ) }
 		>
-			{ quickFilters.map( ( { id, label, filters } ) => (
-				<Button
+			{ quickFilters.map( ( { id, label, description, filters } ) => (
+				<Tooltip
 					key={ id }
-					className="SimpleHistory-quickFilters__button"
-					onClick={ ( event ) => onPick( filters, event ) }
+					text={ description }
+					delay={ 400 }
+					placement="bottom"
 				>
-					{ label }
-				</Button>
+					<Button
+						className="SimpleHistory-quickFilters__button"
+						onClick={ ( event ) => onPick( filters, event ) }
+					>
+						{ label }
+					</Button>
+				</Tooltip>
 			) ) }
 		</div>
 	);
