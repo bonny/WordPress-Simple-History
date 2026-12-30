@@ -295,6 +295,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 -   Quick filters: buttons beside "Add filter" that show, with one click, what others have done, changes to posts and pages, or plugin activity and WordPress updates.
 -   The user filter suggests you and the most active users before you type.
 -   Filters can hide events too: switch from "is" to "is not". There are also new filters for IP address, and for leaving out certain words or loggers.
+-   Developers: `utc_offset` in the REST API's `events/aggregate` counts days and hours in another time zone than the site's.
 -   Developers: `exclude_context_filters` in `Log_Query` and the REST API leaves out events that match any of the given context values.
 -   Experimental: when a login attack stops, one event says how many failed logins were not recorded because of throttling. Not yet with Premium.
 

@@ -1083,6 +1083,10 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 		$args['interval']       = $request['interval'];
 		$args['split_by_level'] = $request['split_by_level'];
 
+		if ( isset( $request['utc_offset'] ) ) {
+			$args['utc_offset'] = $request['utc_offset'];
+		}
+
 		// Same guard run_log_query() uses: prepare_args() throws on an
 		// argument it cannot make sense of, and an exception out of a REST
 		// callback is a 500 where this is a 400.
@@ -1137,6 +1141,14 @@ class WP_REST_Events_Controller extends WP_REST_Controller {
 			'description' => __( 'Also split each bucket by log level.', 'simple-history' ),
 			'type'        => 'boolean',
 			'default'     => false,
+		];
+
+		// UTC-14 to UTC+14 covers every time zone in use.
+		$params['utc_offset'] = [
+			'description' => __( 'Minutes east of UTC to count days and hours in. Defaults to the time zone of the site.', 'simple-history' ),
+			'type'        => 'integer',
+			'minimum'     => -14 * 60,
+			'maximum'     => 14 * 60,
 		];
 
 		return $params;

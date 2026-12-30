@@ -41,6 +41,44 @@ class LogQueryAggregateTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
+	 * With utc_offset, buckets are in that offset instead of the site's.
+	 *
+	 * The log filters by days in the visitor's time zone, so a chart beside
+	 * it needs the same days. The second call has the same filters as the
+	 * first, so this also fails if the offset is left out of the cache key.
+	 *
+	 * @covers ::query_aggregate
+	 */
+	public function test_date_buckets_use_the_given_utc_offset() {
+		SimpleLogger()->info( 'An event to place in an hour' );
+
+		$rows = ( new Log_Query() )->query(
+			[
+				'posts_per_page' => 1,
+				'ungrouped'      => true,
+			]
+		);
+
+		$gmt = strtotime( $rows['log_rows'][0]->date . ' UTC' );
+
+		foreach ( [ 0, 840, -480, 330 ] as $utc_offset ) {
+			$buckets = ( new Log_Query() )->query_aggregate(
+				[
+					'group_by'   => 'date',
+					'interval'   => 'hour',
+					'utc_offset' => $utc_offset,
+				]
+			);
+
+			$this->assertSame(
+				gmdate( 'Y-m-d H:00:00', $gmt + $utc_offset * MINUTE_IN_SECONDS ),
+				end( $buckets )['bucket'],
+				"The newest bucket should be in UTC offset {$utc_offset}."
+			);
+		}
+	}
+
+	/**
 	 * Buckets are in the site's timezone, not in GMT.
 	 *
 	 * Events are stored in GMT. A histogram built from them is read next to

@@ -289,8 +289,9 @@ All filter parameters from the GET events endpoint, except `page`, `per_page` an
 | `group_by`       | string  | What to count by. Options: `date`, `level`, `logger`, `initiator`   | `date`  |
 | `interval`       | string  | Bucket size when `group_by` is `date`. Options: `day`, `hour`       | `day`   |
 | `split_by_level` | boolean | Also split each bucket by log level                                 | false   |
+| `utc_offset`     | integer | Minutes east of UTC to count days and hours in, e.g. `60` for UTC+1 | The site's current offset |
 
-Date buckets use the site's timezone. At most 500 buckets are returned; when there are more, the oldest are dropped. Results are cached per user for 60 seconds.
+Date buckets use the site's timezone unless `utc_offset` is set. At most 500 buckets are returned; when there are more, the oldest are dropped. Results are cached per user for 60 seconds.
 
 **Example Response:**
 

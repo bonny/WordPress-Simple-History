@@ -1366,6 +1366,10 @@ class Log_Query {
 	 *                                  buckets, not rows: with $split_by_level the
 	 *                                  row limit is raised to match, since each
 	 *                                  bucket can produce one row per log level.
+	 *     @type int    $utc_offset     For 'date', minutes east of UTC that the days
+	 *                                  and hours are counted in, e.g. 60 for UTC+1.
+	 *                                  Default is the site's current offset.
+	 *                                  Added in 5.40.0.
 	 * }
 	 * @return array|\WP_Error Array of { bucket, level, count }, or an error.
 	 */
@@ -1375,7 +1379,10 @@ class Log_Query {
 		$split_by_level = ! empty( $args['split_by_level'] );
 		$max_buckets    = max( 1, isset( $args['max_buckets'] ) ? (int) $args['max_buckets'] : 500 );
 
-		$bucket_expression = $this->get_aggregate_bucket_expression( $group_by, $interval );
+		$offset_seconds    = isset( $args['utc_offset'] )
+			? (int) $args['utc_offset'] * MINUTE_IN_SECONDS
+			: (int) self::get_local_offset_seconds();
+		$bucket_expression = $this->get_aggregate_bucket_expression( $group_by, $interval, $offset_seconds );
 
 		if ( $bucket_expression === null ) {
 			return new \WP_Error(
@@ -1412,7 +1419,7 @@ class Log_Query {
 		$cache_key   = 'sh_agg_' . get_current_user_id();
 		$cache_entry = md5(
 			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
-			serialize( [ $args, $group_by, $interval, $split_by_level, $max_buckets ] )
+			serialize( [ $args, $group_by, $interval, $split_by_level, $max_buckets, $offset_seconds ] )
 		);
 
 		$cached = get_transient( $cache_key );
@@ -1592,9 +1599,10 @@ class Log_Query {
 	 * @since 5.34.0
 	 * @param string $group_by What to group by.
 	 * @param string $interval Bucket size, when grouping by date.
+	 * @param int    $offset   Seconds east of UTC to count days and hours in.
 	 * @return string|null The expression, or null when the grouping is unknown.
 	 */
-	protected function get_aggregate_bucket_expression( $group_by, $interval ) {
+	protected function get_aggregate_bucket_expression( $group_by, $interval, $offset ) {
 		if ( in_array( $group_by, [ 'level', 'logger', 'initiator' ], true ) ) {
 			return $group_by;
 		}
@@ -1613,12 +1621,10 @@ class Log_Query {
 		// CONVERT_TZ(), which needs timezone tables the host may not have
 		// loaded.
 		//
-		// The current offset is applied to every row, so a range spanning a
+		// One offset is applied to every row, so a range spanning a
 		// daylight-saving change is off by an hour on one side of it. Doing
 		// better means a per-row lookup the database cannot do, and an hour
 		// twice a year is a far smaller error than the two this replaces.
-		$offset = (int) self::get_local_offset_seconds();
-
 		if ( $interval === 'hour' ) {
 			// DATE_FORMAT is MySQL-only and strftime is SQLite-only, so this
 			// is one of the places that has to know which database it is on.

@@ -84,6 +84,9 @@ class React_Dropin extends Dropin {
 			'simpleHistoryReactData',
 			[
 				'eventsAdminPageURL'  => Helpers::get_history_admin_url(),
+				// Tells add-ons that the log filters by days in the visitor's time
+				// zone, so what they show beside it can use the same days.
+				'usesVisitorTimeZone' => true,
 				// For images in the plugin's assets folder. Hardcoding
 				// /wp-content/plugins/ broke them on sites with a moved
 				// wp-content directory (issue 408).
