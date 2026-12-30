@@ -17,6 +17,35 @@ test.describe( 'Simple History log page', () => {
 		).toBeVisible();
 	} );
 
+	test( 'Tab goes from the last filter to "Add filter", which does not move the log', async ( {
+		page,
+	} ) => {
+		const row = page.getByRole( 'group', { name: 'Filters', exact: true } );
+		const add = row.getByRole( 'button', { name: 'Add filter' } );
+
+		await expect( add ).toBeVisible();
+		const { height } = await row.boundingBox();
+
+		await page.goto( `${ SIMPLE_HISTORY_PAGE }&date=lastdays:7` );
+
+		const remove = row.getByRole( 'button', { name: /^Remove filter/ } );
+		await expect( remove ).toHaveCount( 1 );
+		expect( ( await row.boundingBox() ).height ).toBe( height );
+
+		// The filters can not be focused until their choices are loaded.
+		await expect( async () => {
+			await remove.focus();
+			await expect( remove ).toBeFocused( { timeout: 100 } );
+		} ).toPass();
+
+		await page.keyboard.press( 'Tab' );
+		await expect( add ).toBeFocused();
+		await page.keyboard.press( 'Tab' );
+		await expect(
+			row.getByRole( 'button', { name: 'Clear filters' } )
+		).toBeFocused();
+	} );
+
 	test( '"Add filter" adds a filter, and drops it when nothing is chosen', async ( {
 		page,
 	} ) => {

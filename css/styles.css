@@ -4186,7 +4186,7 @@ a.sh-SettingsTabs-link:hover {
 }
 
 /* Filters, moved from old filter-dropin.css */
-/* Compact search row: search input, "Add filter" and links all inline. */
+/* Compact search row: search input and links all inline. */
 .SimpleHistory-filters__searchRow {
 	display: flex;
 	align-items: center;
@@ -4317,7 +4317,7 @@ a.sh-SettingsTabs-link:hover {
 
 /* Stands in for the filters in the table view, which renders its own query
    bar instead and leaves them out of the DOM entirely. Same height as the
-   filters, with one row of chips when any are in use, so switching between the views does not
+   filters with one row of chips, so switching between the views does not
    move the content below. Empty and transparent: it is reserved space, not a
    control, so it carries neither background nor border.
 
@@ -4326,14 +4326,10 @@ a.sh-SettingsTabs-link:hover {
    reserving that height for everyone. */
 .SimpleHistory-filters__reservedSpace {
 	box-sizing: border-box;
-	height: 65px;
-}
-
-.SimpleHistory-filters__reservedSpace.has-filters {
 	height: 101px;
 }
 
-/* The filters in use, as removable chips. Only a bottom edge without any. */
+/* The filters in use, as removable chips, and "Add filter". */
 .SimpleHistory-activeFilters {
 	display: flex;
 	flex-wrap: wrap;
@@ -4345,15 +4341,16 @@ a.sh-SettingsTabs-link:hover {
 	background-color: #f9f9f9;
 }
 
-.SimpleHistory-activeFilters.is-empty {
-	padding-top: 0;
+/* Its icon lines up with the edge of the search field when it is first. */
+.SimpleHistory-activeFilters > .SimpleHistory-addFilter:first-child {
+	margin-inline-start: -6px;
 }
 
-/* "Add filter", beside the search field. Quiet, as it is always there, and
+/* "Add filter", after the last chip. Quiet, as it is always there, and
    not a filled shape like the chips, so that it does not look like a filter. */
-.SimpleHistory-filters__addFilter
+.SimpleHistory-activeFilters
 	.SimpleHistory-addFilter__toggle.components-button {
-	height: 40px;
+	height: 28px;
 	min-width: 0;
 	padding: 0 12px 0 8px;
 	border-radius: 4px;
@@ -4364,7 +4361,7 @@ a.sh-SettingsTabs-link:hover {
 	gap: 4px;
 }
 
-.SimpleHistory-filters__addFilter
+.SimpleHistory-activeFilters
 	.SimpleHistory-addFilter__toggle.components-button:is(:hover, [aria-expanded="true"]) {
 	background: #e9eaec;
 	color: #1e1e1e;
@@ -4633,8 +4630,20 @@ button.SimpleHistory-activeFilters__edit {
 
 @media (max-width: 782px) {
 	/* Easier to hit with a finger. */
+	.SimpleHistory-activeFilters
+	.SimpleHistory-addFilter__toggle.components-button,
 	.SimpleHistory-activeFilters__clear.components-button {
 		height: 32px;
+	}
+
+	/* So that one filter and both buttons fit on one line. */
+	.SimpleHistory-activeFilters
+	.SimpleHistory-addFilter__toggle.components-button {
+		padding-inline: 4px 6px;
+	}
+
+	.SimpleHistory-activeFilters__clear.components-button {
+		margin-inline-start: 0;
 	}
 
 	.SimpleHistory-addFilter__columns
@@ -4865,7 +4874,7 @@ button.SimpleHistory-activeFilters__edit {
 /* Search InputControl. */
 .SimpleHistory-filters__searchControl {
 	flex: 1 1 160px;
-	/* Room for its placeholder, and for "Add filter" beside it on a phone. */
+	/* Room for its placeholder. */
 	min-width: 160px;
 	max-width: 600px;
 	line-height: 1;

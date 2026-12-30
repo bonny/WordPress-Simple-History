@@ -1,6 +1,6 @@
 import { speak } from '@wordpress/a11y';
 import { Button } from '@wordpress/components';
-import { createPortal, useEffect, useRef, useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import { closeSmall } from '@wordpress/icons';
 import {
@@ -238,8 +238,9 @@ function getChangeText( change, count ) {
  *
  * A chip holds all the values of its filter, and is removed as a whole.
  *
- * The button is put in `addFilterSlot`, beside the search field, so that the
- * row takes no room until it has something to show.
+ * The button comes after the last chip, so that Tab goes from the filters to
+ * adding one more. It is always there, so the first filter does not push the
+ * events down.
  *
  * Shows them however they were set: by hand, from an "Ask in your own words"
  * answer, from a shared link or from an event's menu, so it always says why
@@ -250,7 +251,6 @@ function getChangeText( change, count ) {
  * @param {Object}        props.filters             Filters in use.
  * @param {Object|null}   props.searchOptions       Response from /search-options.
  * @param {Array}         props.dateOptionGroups    Groups of dates to choose from.
- * @param {Element|null}  props.addFilterSlot       Where to put "Add filter".
  * @param {Function}      props.onUpdateFilters     Changes the filters given to it.
  * @param {Function|null} props.onClearFilters      Clears all filters, null when there are none to clear.
  * @param {Object|null}   props.clearedFilters      What was cleared last, see handleClearFilters in EventsGui.
@@ -262,7 +262,6 @@ export function ActiveFilters( {
 	filters,
 	searchOptions,
 	dateOptionGroups,
-	addFilterSlot,
 	onUpdateFilters,
 	onClearFilters,
 	clearedFilters,
@@ -340,7 +339,7 @@ export function ActiveFilters( {
 		const undoButton = find( 'undo' )[ 0 ];
 
 		if ( target.isAddButton || ( chips.length === 0 && ! undoButton ) ) {
-			addFilterSlot
+			rowRef.current
 				?.querySelector( '.SimpleHistory-addFilter__toggle' )
 				?.focus();
 		} else if ( index !== -1 ) {
@@ -352,7 +351,7 @@ export function ActiveFilters( {
 		} else {
 			undoButton?.focus();
 		}
-	}, [ chips, editing, notice, isNoticeShown, addFilterSlot ] );
+	}, [ chips, editing, notice, isNoticeShown ] );
 
 	// Cleared here or from the text shown when no events match.
 	const seenClearedRef = useRef( clearedFilters );
@@ -588,7 +587,7 @@ export function ActiveFilters( {
 	const handleAddPress = () => {
 		isClickedRef.current = true;
 		leaveEditor();
-		makeRoomBelow( addFilterSlot, 330 );
+		makeRoomBelow( rowRef.current, 330 );
 	};
 
 	const handleSwitch = ( id, changes, isOn ) => {
@@ -682,11 +681,7 @@ export function ActiveFilters( {
 			{ /* Only notes that the mouse is down. The buttons in the row do the work. */ }
 			{ /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */ }
 			<div
-				className={ `SimpleHistory-activeFilters${
-					shownChips.length === 0 && ! isNoticeShown
-						? ' is-empty'
-						: ''
-				}` }
+				className="SimpleHistory-activeFilters"
 				ref={ rowRef }
 				onMouseDown={ handleRowMouseDown }
 				role="group"
@@ -738,6 +733,13 @@ export function ActiveFilters( {
 						</span>
 					);
 				} ) }
+				<AddFilterMenu
+					filters={ filters }
+					searchOptions={ searchOptions }
+					onPress={ handleAddPress }
+					onPick={ ( id ) => openEditor( id ) }
+					onSwitch={ handleSwitch }
+				/>
 				{ /* The search field has a clear button of its own. */ }
 				{ shownChips.length > 0 && onClearFilters && (
 					<Button
@@ -773,18 +775,6 @@ export function ActiveFilters( {
 						) }
 					</span>
 				) }
-				{ /* Presses on it are handled by the row, wherever it is. */ }
-				{ addFilterSlot &&
-					createPortal(
-						<AddFilterMenu
-							filters={ filters }
-							searchOptions={ searchOptions }
-							onPress={ handleAddPress }
-							onPick={ ( id ) => openEditor( id ) }
-							onSwitch={ handleSwitch }
-						/>,
-						addFilterSlot
-					) }
 			</div>
 			{ editing && anchor && (
 				<FilterEditor

@@ -1,12 +1,12 @@
 import { Disabled } from '@wordpress/components';
-import { useMemo, useState, Fragment } from '@wordpress/element';
+import { useMemo, Fragment } from '@wordpress/element';
 import { DefaultFilters } from './DefaultFilters';
 import { ActiveFilters } from './ActiveFilters';
 import { AskLogPanel } from './AskLogPanel';
 import { getFilterChips, getFiltersKey } from '../active-filters';
 
 /**
- * Search text and a button to add filters, and under them the filters in use.
+ * Search text, and under it the filters in use and a button to add one.
  *
  * Presentational: the /search-options request that fills these controls
  * lives in useSearchOptions(), called by EventsGui. This component can
@@ -49,10 +49,6 @@ export function EventsSearchFilters( props ) {
 		[ activeFilters, searchOptions, currentUserId, dateOptionGroups ]
 	);
 
-	// "Add filter" is shown beside the search field, but belongs to the row
-	// of filters under it.
-	const [ addFilterSlot, setAddFilterSlot ] = useState( null );
-
 	// Dynamic created <Disabled> elements. Used to disable the whole search component while loading.
 	const MaybeDisabledTag = searchOptionsLoaded ? Fragment : Disabled;
 
@@ -67,10 +63,6 @@ export function EventsSearchFilters( props ) {
 						matchingEventsCount={ matchingEventsCount }
 						hasLoadingError={ eventsLoadingHasErrors }
 					>
-						<div
-							className="SimpleHistory-filters__addFilter"
-							ref={ setAddFilterSlot }
-						/>
 						{ isAskLogEnabled && (
 							<AskLogPanel
 								onApplyFilters={ onApplyAskLogFilters }
@@ -88,7 +80,6 @@ export function EventsSearchFilters( props ) {
 					filters={ activeFilters }
 					searchOptions={ searchOptions }
 					dateOptionGroups={ dateOptionGroups }
-					addFilterSlot={ addFilterSlot }
 					onUpdateFilters={ onUpdateFilters }
 					onClearFilters={
 						hasFiltersToClear ? handleClearFilters : null

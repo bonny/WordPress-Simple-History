@@ -1426,9 +1426,7 @@ function EventsGUI() {
 				eventsView === 'table' &&
 				hasSwitchedView && (
 					<div
-						className={ `SimpleHistory-filters__reservedSpace${
-							hasFilterRow ? ' has-filters' : ''
-						}` }
+						className="SimpleHistory-filters__reservedSpace"
 						aria-hidden="true"
 					/>
 				) }

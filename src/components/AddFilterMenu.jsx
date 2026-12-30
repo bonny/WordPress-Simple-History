@@ -122,7 +122,7 @@ export function AddFilterMenu( {
 			label={ __( 'Add filter', 'simple-history' ) }
 			className="SimpleHistory-addFilter"
 			popoverProps={ {
-				placement: 'bottom-end',
+				placement: 'bottom-start',
 				offset: 4,
 				flip: false,
 				shift: true,
