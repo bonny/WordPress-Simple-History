@@ -290,52 +290,52 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 
 **Added**
 
--   Experimental: administrators can ask the log in their own words, such as "Who logged in today?". Needs WordPress 7.0 and an AI provider, which gets the question and filter options, not events.
--   "Add filter" in the event log: filter by date, user, log level and more. Each filter is a pill that you can change or remove, with undo.
--   Quick filters: buttons beside "Add filter" that show, with one click, what others have done, changes to posts and pages, or plugin activity and WordPress updates.
+-   **Add filter**: a button in the event log to filter by date, user, log level and more, with each filter as a pill that you can change or remove.
+-   **Quick filters**: buttons that show, with one click, what others have done, changes to posts and pages, or plugin activity and WordPress updates.
+-   Most filters can hide events instead: switch from "is" to "is not", or choose "Hide events with certain words".
+-   Filter by IP address, for users who are allowed to see IP addresses.
+-   More choices in the message type filter, such as password resets, added or removed user roles, failed theme updates, and events that developers log with `SimpleLogger()`.
 -   The user filter suggests you and the most active users before you type.
--   Filters can hide events too: switch from "is" to "is not". There are also new filters for IP address, and for leaving out certain words or loggers.
 -   Developers: `utc_offset` in the REST API's `events/aggregate` counts days and hours in another time zone than the site's.
 -   Developers: `exclude_context_filters` in `Log_Query` and the REST API leaves out events that match any of the given context values.
--   Experimental: when a login attack stops, one event says how many failed logins were not recorded because of throttling. Not yet with Premium.
+-   Experimental — Administrators can ask the log in their own words, such as "Who logged in today?". Needs WordPress 7.0 and an AI provider, which gets the question and filter options, not events.
+-   Experimental — When a login attack stops, one event says how many failed logins were not recorded because of throttling. Not yet with Premium.
 
 **Changed**
 
--   "Add filter" replaces the "Filters" button and its panel. Saved and shared links to a filtered log still work.
--   The log level filter shows the same colored tags as the log, with the most serious level first, and the text on the three most serious tags is easier to read.
--   The message type filter starts with posts, users and plugins. The rest is in alphabetical order.
--   The "Search events" button is gone. The log updates by itself when you type or change a filter.
--   The filter "Initiator" is now called "Done by", with the choices "Logged-in user" and "Anonymous visitor" instead of "WordPress user" and "Anonymous web user". The log uses the same words. Saved links still work, and the `Initiator` column in the CSV export and the `initiator` column in WP-CLI are unchanged.
--   The filter "AI-initiated events only" is now called "Only events by AI agents".
+-   "Add filter" replaces the "Filters" button, its panel and the date menu. Saved and shared links to a filtered log still work.
 -   The event log shows events from all dates when you open it, and only logs with 100,000 events or more start with a date filter.
--   The date is now a filter under "Add filter" instead of a menu beside the search field.
--   Faster event log with all dates shown: 0.1 seconds with 100,000 events, down from 0.3.
--   Post events find their revision with the public `wp_after_insert_post` hook, instead of WordPress's internal `_wp_put_post_revision`.
--   Calmer event log sidebar: one request at a time, shorter texts, and icons only on cards about something that needs fixing.
--   Experimental features are marked with a small "Experimental" tag where they appear, or only its icon where space is tight, and the list under Settings → General shows them all.
--   Experimental: with Simple History as start page, the site name in the toolbar on your site also takes you to the event log. The option is now called "Use Simple History as my start page".
--   The boxes in the event log sidebar share one look, with at most one button each. "Review this plugin" and "Need help?" are now one box, and screen readers get proper headings.
+-   Faster event log with all dates shown: now 0.1 seconds with 100,000 events, down from 0.3.
+-   The "Search events" button is gone: the log updates by itself when you type or change a filter.
+-   "Initiator" is now called "Done by" in the event log, with "Logged-in user" and "Anonymous visitor" instead of "WordPress user" and "Anonymous web user".
+-   The filter "AI-initiated events only" is now called "Only events by AI agents".
+-   The log level filter shows the same colored tags as the log, with the most serious level first, and the text on the three most serious tags is easier to read.
+-   The message type filter starts with posts, users and plugins, and the rest is in alphabetical order.
+-   Calmer event log sidebar: boxes that look the same, shorter texts, one request at a time, and icons only on boxes about something that needs fixing.
+-   An "Experimental" tag or icon marks experimental features where they appear, and Settings → General lists them all.
+-   Experimental — With Simple History as your start page, the site name in the toolbar on your site also takes you to the event log.
 
 **Fixed**
 
--   On a slow site, an older search could finish last and replace the events of the newer one.
+-   Older search results replacing newer ones in the event log on slow sites.
+-   Events from an earlier search still showing when a new search failed.
+-   Some filters, such as user, showing no events when you changed them on a later page of the log.
+-   Date filters in the event log using the site's time zone instead of yours, so custom ranges could show the wrong day.
 -   Months in the date filter having the name of the month before when your computer was set to a time zone east of the site's.
 -   Custom date ranges giving an empty log, or not changing, when the end date was before the start date.
+-   Several lines in the Context filter being mixed up into one when the page was reloaded or the link was shared.
+-   Links that hide events by context (`exclude-context`) not hiding anything.
+-   Sticky events showing also when they did not match the event metadata or AI agent filter.
 -   The end of the event log suggesting Premium for older events also when a date filter was hiding them.
--   Some filters, such as user, showing no events when you changed them on a later page of the log.
--   Sticky events showing in the event log also when they did not match the event metadata or AI agent filter.
--   When a search fails, the events from before are no longer shown as if they were the answer, and you can try again without reloading the page.
 -   The event log page jumping back to the top when you scrolled down and the log was shorter than the admin menu.
 -   Buttons and links in the event log covering each other or being cut off on phones, and the sidebar making the page too wide on tablets.
--   The table view in Premium using up PHP's memory and staying empty on sites with very long pages, such as those made with a page builder.
--   Date filters in the event log using the site's time zone instead of yours, so custom ranges could show the wrong day.
 -   User avatars on History Insights and in the sidebar not showing focus, name and event count for keyboard users, and some section titles being too faint to read.
--   Several lines in the event log's Context filter being mixed up into one when the page was reloaded or the link was shared.
--   Links that hide events by context (`exclude-context`) not hiding anything.
+-   The [table view](https://simple-history.com/features/table-view/?utm_source=wordpress_org&utm_medium=plugin_directory&utm_campaign=documentation&utm_content=readme_changelog_table_view) in Premium running out of memory and staying empty on sites with very long pages, such as those made with a page builder.
 -   Theme updates that fail at download or unzip being logged as successful, or not logged at all.
 -   Themes already up to date being logged as updated when included in a bulk update.
 -   Automatic theme updates showing the old version number as the new one.
 -   Failed automatic plugin updates showing "Disabling Maintenance mode" as the error message instead of the reason.
+-   Post events using an internal WordPress hook (`_wp_put_post_revision`) that could make another plugin refuse to save posts.
 
 ### 5.39.1 (December 2026)
 
