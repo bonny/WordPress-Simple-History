@@ -137,10 +137,11 @@ function Header( { kind, title, isExcluded, onChange } ) {
 /**
  * Explains a filter, where its name is not enough.
  *
- * @param {string} filterId Name of the filter, e.g. "excludeUsers".
+ * @param {string}      filterId      Name of the filter, e.g. "excludeUsers".
+ * @param {Object|null} searchOptions Response from /search-options.
  * @return {string|Element|undefined} Help text.
  */
-function getHelp( filterId ) {
+function getHelp( filterId, searchOptions ) {
 	switch ( filterId ) {
 		case 'roles':
 			return __(
@@ -180,6 +181,13 @@ function getHelp( filterId ) {
 				'simple-history'
 			);
 		case 'ip':
+			if ( searchOptions?.ip_addresses_end_with_x ) {
+				return __(
+					'This site hides the last number of IP addresses. Write an x in its place, for example 192.168.1.x.',
+					'simple-history'
+				);
+			}
+
 			return __(
 				'Write the address as the log shows it. The last two numbers can be an x, which matches any number, for example 192.168.1.x.',
 				'simple-history'
@@ -424,6 +432,11 @@ function ListEditor( {
 	const isUnknown = ( { key } ) =>
 		! options.some( ( option ) => option.key === key );
 	const search = searchText.trim().toLowerCase();
+	// Words in any order: "plugin activated" finds "Activated plugins".
+	const words = search.split( /\s+/ );
+	const isMatch = ( { label } ) =>
+		isUsers ||
+		words.every( ( word ) => label.toLowerCase().includes( word ) );
 
 	const found = isUsers
 		? listedUsers.map( ( { user } ) =>
@@ -450,10 +463,7 @@ function ListEditor( {
 			),
 		...listed.filter( isFirst ),
 		...listed.filter( ( option ) => ! isFirst( option ) ),
-	].filter(
-		( { label } ) =>
-			isUsers || ! search || label.toLowerCase().includes( search )
-	);
+	].filter( isMatch );
 
 	const firstSuggestedKey =
 		isSuggesting &&
@@ -526,9 +536,7 @@ function ListEditor( {
 
 		event.preventDefault();
 
-		const matches = found.filter(
-			( { label } ) => isUsers || label.toLowerCase().includes( search )
-		);
+		const matches = found.filter( isMatch );
 		const isReady = search && ( ! isUsers || status === 'done' );
 
 		if (
@@ -731,6 +739,7 @@ function ListEditor( {
  * @param {Object}   props.kind              From getFilterKind().
  * @param {string}   props.title             Name of the filter.
  * @param {Object}   props.filters           Filters in use.
+ * @param {Object}   props.searchOptions     Response from /search-options, or null.
  * @param {Object}   props.getTextChangesRef Set to a function that says what the text changes.
  * @param {Object}   props.draft             A text to go on with, that could not be used before.
  * @param {Function} props.onSideChange      Called with the name of the filter when "is" or "is not" is chosen.
@@ -742,6 +751,7 @@ function TextEditor( {
 	kind,
 	title,
 	filters,
+	searchOptions,
 	getTextChangesRef,
 	draft,
 	onSideChange,
@@ -839,7 +849,7 @@ function TextEditor( {
 				__nextHasNoMarginBottom
 				label={ title }
 				hideLabelFromVision
-				help={ getHelp( nextId ) }
+				help={ getHelp( nextId, searchOptions ) }
 				aria-invalid={ Boolean( error ) }
 				value={ text }
 				onChange={ setText }
@@ -910,13 +920,27 @@ export function FilterEditor( {
 				'input[type="text"], textarea, input[type="checkbox"], .SimpleHistory-dateEditor :is(input, button)'
 			);
 
+		// The window is not in its place yet, so the page would scroll to the
+		// wrong one.
+		field?.focus( { preventScroll: true } );
+
 		// A chosen month can be far down in its list.
-		field?.focus( { preventScroll: field.type !== 'radio' } );
+		const list = field?.closest( '.SimpleHistory-filterEditor__options' );
+
+		if ( field?.checked && list ) {
+			list.scrollTop =
+				field.getBoundingClientRect().top -
+				list.getBoundingClientRect().top -
+				list.clientHeight / 2;
+		}
 	}, [] );
 
 	const kind = getFilterKind( filterId );
 	// A filter with only one side has no "is" or "is not" to say which.
-	const title = kind.include && kind.exclude ? kind.getName() : label;
+	const title =
+		kind.include && kind.exclude
+			? kind.getName()
+			: kind.getMenuName?.() ?? label;
 
 	return (
 		<Popover
@@ -968,6 +992,7 @@ export function FilterEditor( {
 						kind={ kind }
 						title={ title }
 						filters={ filters }
+						searchOptions={ searchOptions }
 						getTextChangesRef={ getTextChangesRef }
 						draft={ draft }
 						onSideChange={ onSideChange }

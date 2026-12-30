@@ -301,6 +301,8 @@ class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
 			'has_other_users'                    => $this->has_other_users(),
 			'current_user_can_manage_options'    => current_user_can( 'manage_options' ),
 			'current_user_can_view_ip_addresses' => Helpers::current_user_can_view_ip_addresses(),
+			// Whether addresses are stored as "192.168.1.x", see Helpers::privacy_anonymize_ip().
+			'ip_addresses_end_with_x'            => str_ends_with( Helpers::privacy_anonymize_ip( '192.168.1.1' ), '.x' ),
 			'stats'                              => [
 				'num_events_today'       => Helpers::get_num_events_today(),
 				'num_events_last_7_days' => Helpers::get_num_events_last_n_days( 7 ),

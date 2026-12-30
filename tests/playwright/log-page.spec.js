@@ -105,6 +105,9 @@ test.describe( 'Simple History log page', () => {
 			page.getByRole( 'menu', { name: 'Choose a filter' } )
 		).toHaveCount( 0 );
 		await expect( page.getByRole( 'dialog' ) ).toHaveCount( 0 );
+		// "Clear filters" can be in the same place as the button before it, and
+		// is not clicked until the time for a double click has passed.
+		await page.waitForTimeout( 600 );
 		await doubleClick(
 			page.getByRole( 'button', { name: 'Clear filters' } )
 		);
@@ -934,7 +937,11 @@ test.describe( 'Simple History log page', () => {
 		);
 
 		// Enter does not untick what is already included.
-		await dialog.getByRole( 'textbox' ).fill( 'activated plugins' );
+		await dialog.getByRole( 'textbox' ).fill( 'plugin activated' );
+		await expect( rows ).toHaveText( [
+			'Activated plugins',
+			'Deactivated plugins',
+		] );
 		await dialog.getByRole( 'textbox' ).fill( 'deactivated plugins' );
 		await expect( rows ).toHaveCount( 1 );
 		await page.keyboard.press( 'Enter' );
@@ -982,6 +989,19 @@ test.describe( 'Simple History log page', () => {
 		await expect( boxes.nth( 1 ) ).toBeChecked();
 		await expect( boxes.nth( 2 ) ).toBeChecked();
 		await expect( boxes.nth( 3 ) ).not.toBeChecked();
+	} );
+
+	test( 'opening the date on a phone keeps the page where it is', async ( {
+		page,
+	} ) => {
+		await page.setViewportSize( { width: 390, height: 600 } );
+		await page.getByRole( 'button', { name: 'Add filter' } ).click();
+		const before = await page.evaluate( () => window.scrollY );
+		await page.getByRole( 'menuitem', { name: 'Date' } ).click();
+		await expect( page.getByRole( 'radio' ).first() ).toBeFocused();
+		expect(
+			await page.evaluate( () => window.scrollY )
+		).toBeGreaterThanOrEqual( before );
 	} );
 
 	test( 'the user filter suggests users before anything is typed', async ( {

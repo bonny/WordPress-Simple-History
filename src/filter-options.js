@@ -261,7 +261,8 @@ function getIPAddressError( text ) {
 
 // Filters of the same kind share an editor. `include` and `exclude` are the
 // two filters that "is" and "is not" stand for. `getName` is what the filter
-// is called everywhere, except in "Add filter" when it has a `getMenuName`.
+// is called everywhere, except in "Add filter" and the title of its window when
+// it has a `getMenuName`.
 const FILTER_KINDS = [
 	{
 		include: 'date',
@@ -386,9 +387,11 @@ const FILTER_KINDS = [
 	},
 	{
 		exclude: 'excludeSearch',
-		getName: () => __( 'Text does not contain', 'simple-history' ),
+		getName: () =>
+			/* translators: a filter that hides events. The words follow after a colon, e.g. "Hide events with: backup". */
+			__( 'Hide events with', 'simple-history' ),
 		getMenuName: () =>
-			/* translators: a choice in the "Add filter" menu. The words are written in the next step. */
+			/* translators: a choice in the "Add filter" menu, and the title of the window where the words are written. */
 			__( 'Hide events with certain words', 'simple-history' ),
 	},
 ];
