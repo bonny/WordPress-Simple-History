@@ -120,6 +120,30 @@ class CredentialEncryptionTraitTest extends PremiumTestCase {
 		$this->assertSame( 'legacy-plain_token', $this->subject->decrypt( $stored ) );
 	}
 
+	public function test_sanitize_keeps_a_value_encrypted_with_other_security_keys_when_the_field_is_left_empty() {
+		// What is stored after LOGGED_IN_KEY and LOGGED_IN_SALT have changed.
+		$iv       = random_bytes( 16 );
+		$cipher   = openssl_encrypt( str_repeat( 's', 64 ) . 'secret', 'AES-256-CBC', hash( 'sha256', 'old-key', true ), OPENSSL_RAW_DATA, $iv );
+		$existing = base64_encode( $iv . $cipher );
+
+		$this->subject->settings['token'] = $existing;
+
+		$stored = $this->subject->sanitize( '', 'token' );
+
+		// Encrypting it again would make the encrypted text the credential that is sent.
+		$this->assertSame( $existing, $stored );
+		$this->assertSame( '', $this->subject->decrypt( $stored ) );
+	}
+
+	public function test_sanitize_migrates_a_legacy_hex_key_when_the_field_is_left_empty() {
+		// Valid base64, like a Datadog API key, but not something we encrypted.
+		$legacy = md5( 'api-key' );
+
+		$this->subject->settings['token'] = $legacy;
+
+		$this->assertSame( $legacy, $this->subject->decrypt( $this->subject->sanitize( '', 'token' ) ) );
+	}
+
 	public function test_sanitize_returns_empty_when_nothing_is_stored_and_nothing_is_entered() {
 		$this->assertSame( '', $this->subject->sanitize( '', 'token' ) );
 	}
