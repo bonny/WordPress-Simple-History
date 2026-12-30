@@ -785,23 +785,27 @@ export function ActiveFilters( {
 						</span>
 					);
 				} ) }
-				<AddFilterMenu
-					filters={ filters }
-					searchOptions={ searchOptions }
-					onPress={ handleAddPress }
-					onPick={ ( id ) => openEditor( id ) }
-					onSwitch={ handleSwitch }
-				/>
-				{ /* The search field has a clear button of its own. */ }
-				{ shownChips.length > 0 && onClearFilters && (
-					<Button
-						variant="link"
-						className="SimpleHistory-activeFilters__clear"
-						onClick={ handleClear }
-					>
-						{ __( 'Clear filters', 'simple-history' ) }
-					</Button>
-				) }
+				{ /* Kept together, so that one is not alone on a line. */ }
+				<span className="SimpleHistory-activeFilters__tools">
+					<AddFilterMenu
+						filters={ filters }
+						searchOptions={ searchOptions }
+						onPress={ handleAddPress }
+						onPick={ ( id ) => openEditor( id ) }
+						onSwitch={ handleSwitch }
+					/>
+					{ /* The search field has a clear button of its own. */ }
+					{ shownChips.length > 0 && onClearFilters && (
+						<Button
+							icon={ closeSmall }
+							iconSize={ 24 }
+							className="SimpleHistory-activeFilters__clear"
+							onClick={ handleClear }
+						>
+							{ __( 'Clear filters', 'simple-history' ) }
+						</Button>
+					) }
+				</span>
 				{ isNoticeShown && (
 					<span className="SimpleHistory-activeFilters__notice">
 						{ getNoticeText( notice ) }{ ' ' }

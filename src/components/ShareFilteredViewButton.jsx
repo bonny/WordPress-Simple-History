@@ -74,10 +74,7 @@ export function ShareFilteredViewButton() {
 	return (
 		<>
 			<Tooltip
-				text={ __(
-					'Copy a link to this filtered view',
-					'simple-history'
-				) }
+				text={ __( 'Copy a link to this log view', 'simple-history' ) }
 				delay={ 400 }
 			>
 				<Button

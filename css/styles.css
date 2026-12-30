@@ -4392,14 +4392,25 @@ a.sh-SettingsTabs-link:hover {
 }
 
 /* Its icon lines up with the edge of the search field when it is first. */
-.SimpleHistory-activeFilters > .SimpleHistory-addFilter:first-child {
-	margin-inline-start: -6px;
+.SimpleHistory-activeFilters__tools:first-child {
+	margin-inline-start: -13px;
 }
 
-/* "Add filter", after the last chip. Quiet, as it is always there, and
-   not a filled shape like the chips, so that it does not look like a filter. */
+.SimpleHistory-activeFilters__tools {
+	display: inline-flex;
+	gap: 2px;
+}
+
+/* The same width as the plus, for an icon that is drawn smaller. */
+.SimpleHistory-activeFilters__clear.components-button svg {
+	margin-inline: -3px;
+}
+
+/* "Add filter" and "Clear filters", after the last chip. Quiet, as they are
+   tools, and not a filled shape like the chips, so that they do not look like
+   filters. */
 .SimpleHistory-activeFilters
-	.SimpleHistory-addFilter__toggle.components-button {
+	:is(.SimpleHistory-addFilter__toggle, .SimpleHistory-activeFilters__clear).components-button {
 	height: 28px;
 	min-width: 0;
 	padding: 0 12px 0 8px;
@@ -4412,7 +4423,7 @@ a.sh-SettingsTabs-link:hover {
 }
 
 .SimpleHistory-activeFilters
-	.SimpleHistory-addFilter__toggle.components-button:is(:hover, [aria-expanded="true"]) {
+	:is(.SimpleHistory-addFilter__toggle, .SimpleHistory-activeFilters__clear).components-button:is(:hover, [aria-expanded="true"]) {
 	background: #e9eaec;
 	color: #1e1e1e;
 }
@@ -4582,11 +4593,6 @@ a.sh-SettingsTabs-link:hover {
 	font-size: 12px;
 }
 
-.SimpleHistory-activeFilters__clear.components-button {
-	height: 28px;
-	margin-inline-start: 6px;
-}
-
 /* Ready-made filters. Outlined, as they are not in use. A filter in use is filled. */
 .SimpleHistory-quickFilters {
 	display: flex;
@@ -4711,19 +4717,18 @@ button.SimpleHistory-activeFilters__edit {
 @media (max-width: 782px) {
 	/* Easier to hit with a finger. */
 	.SimpleHistory-activeFilters
-	.SimpleHistory-addFilter__toggle.components-button,
-	.SimpleHistory-activeFilters__clear.components-button {
+	:is(.SimpleHistory-addFilter__toggle, .SimpleHistory-activeFilters__clear).components-button {
 		height: 32px;
 	}
 
 	/* So that one filter and both buttons fit on one line. */
 	.SimpleHistory-activeFilters
-	.SimpleHistory-addFilter__toggle.components-button {
+	:is(.SimpleHistory-addFilter__toggle, .SimpleHistory-activeFilters__clear).components-button {
 		padding-inline: 4px 6px;
 	}
 
-	.SimpleHistory-activeFilters__clear.components-button {
-		margin-inline-start: 0;
+	.SimpleHistory-activeFilters__tools:first-child {
+		margin-inline-start: -9px;
 	}
 
 	.SimpleHistory-addFilter__columns
@@ -5948,8 +5953,10 @@ a.sh-EventsStatsBar--link:hover {
 .sh-ControlBarButton.components-button {
 	display: inline-flex;
 	align-items: center;
-	font-size: var(--sh-font-size-small);
-	color: var(--sh-color-gray-3);
+	/* The same look as "Add filter". */
+	font-size: 13px;
+	font-weight: 400;
+	color: #50575e;
 	gap: var(--sh-spacing-xsmall);
 	white-space: nowrap;
 	padding: var(--sh-spacing-xsmall) var(--sh-spacing-small);
@@ -6035,14 +6042,14 @@ a.sh-EventsStatsBar--link:hover {
 
 /* Premium star indicator — muted, aspirational, not a badge. */
 .sh-PremiumIndicator {
-	opacity: 0.5;
+	opacity: 0.75;
 	font-size: 0.75em;
 	margin-left: 2px;
 	line-height: 1;
 }
 
 .sh-ControlBarButton.components-button:hover .sh-PremiumIndicator {
-	opacity: 0.75;
+	opacity: 1;
 }
 
 /* Overflow menu for backwards compat with old premium. */

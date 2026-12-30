@@ -42,7 +42,7 @@ function getQuickFilters( searchOptions ) {
 				'simple-history'
 			),
 			description: __(
-				'What other logged-in users have done',
+				'What other users did, not failed logins or automatic events',
 				'simple-history'
 			),
 			filters: {
@@ -70,7 +70,7 @@ function getQuickFilters( searchOptions ) {
 		'plugins',
 		__( 'Plugins and updates', 'simple-history' ),
 		__(
-			'Changes to plugins and themes, and WordPress updates',
+			'Changes to plugins, themes and widgets, and WordPress updates',
 			'simple-history'
 		),
 		[ 'SimplePluginLogger', 'SimpleThemeLogger', 'SimpleCoreUpdatesLogger' ]
