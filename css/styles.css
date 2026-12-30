@@ -4577,6 +4577,36 @@ a.sh-SettingsTabs-link:hover {
 	margin-inline-start: 6px;
 }
 
+/* Ready-made filters. Outlined, as they are not in use. A filter in use is filled. */
+.SimpleHistory-quickFilters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+/* So that "Undo" does not look like one of them. */
+.SimpleHistory-activeFilters__notice + .SimpleHistory-quickFilters {
+	margin-inline-start: 10px;
+}
+
+.SimpleHistory-quickFilters__button.components-button {
+	height: 28px;
+	padding: 0 11px;
+	border: 1px solid #c3c4c7;
+	border-radius: 14px;
+	background: #fff;
+	color: #1e1e1e;
+	font-size: 13px;
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+.SimpleHistory-quickFilters__button.components-button:hover:not(:disabled) {
+	border-color: #8c8f94;
+	background: #f0f0f1;
+	color: #1e1e1e;
+}
+
 .SimpleHistory-activeFilters__chip {
 	display: inline-flex;
 	align-items: center;
@@ -4703,6 +4733,27 @@ button.SimpleHistory-activeFilters__edit {
 
 	.SimpleHistory-activeFilters__notice {
 		line-height: 32px;
+	}
+
+	/* One line that is swiped sideways, so that the log starts where it did.
+	   A button that is cut off at the edge shows that there are more. */
+	.SimpleHistory-activeFilters:has(.SimpleHistory-quickFilters) {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+
+	.SimpleHistory-activeFilters:has(.SimpleHistory-quickFilters) > * {
+		flex: none;
+	}
+
+	.SimpleHistory-quickFilters {
+		flex-wrap: nowrap;
+	}
+
+	.SimpleHistory-quickFilters__button.components-button {
+		height: 32px;
+		border-radius: 16px;
 	}
 }
 

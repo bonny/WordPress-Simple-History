@@ -49,6 +49,134 @@ test.describe( 'Simple History log page', () => {
 		).toBeFocused();
 	} );
 
+	test( 'quick filters set ordinary filters, and come back when those are cleared', async ( {
+		page,
+	} ) => {
+		await page.route( /search-options/, async ( route ) => {
+			const response = await route.fetch();
+			const json = await response.json();
+
+			json.has_other_users = true;
+			await route.fulfill( { response, json } );
+		} );
+		await page.reload();
+
+		const row = page.getByRole( 'group', { name: 'Filters', exact: true } );
+		const quickFilters = page
+			.getByRole( 'group', { name: 'Quick filters' } )
+			.getByRole( 'button' );
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+
+		await expect( quickFilters ).toHaveText( [
+			'By others',
+			'Posts and pages',
+			'Plugins and WordPress',
+		] );
+		const { height } = await row.boundingBox();
+
+		await quickFilters.getByText( 'By others' ).click();
+		await expect( chips ).toHaveText( [
+			'User is not: me',
+			'Initiator: WordPress user',
+		] );
+		await expect( quickFilters ).toHaveCount( 0 );
+		// Focus is not lost with the button.
+		await expect(
+			chips.first().getByRole( 'button' ).first()
+		).toBeFocused();
+		expect( ( await row.boundingBox() ).height ).toBe( height );
+
+		await page.getByRole( 'button', { name: 'Clear filters' } ).click();
+		await expect( chips ).toHaveCount( 0 );
+		await expect( quickFilters ).toHaveCount( 3 );
+
+		// A double click does not also click what comes in its place.
+		const doubleClick = async ( target ) => {
+			const { x, y, width, height: size } = await target.boundingBox();
+
+			await page.mouse.dblclick( x + width / 2, y + size / 2, {
+				delay: 60,
+			} );
+		};
+
+		await doubleClick( quickFilters.getByText( 'Plugins and WordPress' ) );
+		await expect( chips ).toHaveCount( 1 );
+		await expect(
+			page.getByRole( 'menu', { name: 'Choose a filter' } )
+		).toHaveCount( 0 );
+		await expect( page.getByRole( 'dialog' ) ).toHaveCount( 0 );
+		await doubleClick(
+			page.getByRole( 'button', { name: 'Clear filters' } )
+		);
+		await expect( quickFilters ).toHaveCount( 3 );
+		await expect( chips ).toHaveCount( 0 );
+
+		// With the keyboard, from "Undo".
+		await expect(
+			page.getByRole( 'button', { name: 'Undo' } )
+		).toBeFocused();
+		await page.keyboard.press( 'Tab' );
+		await page.keyboard.press( 'Tab' );
+		await page.keyboard.press( 'Enter' );
+		await expect( chips ).toHaveText(
+			'Message type: All posts & pages activity'
+		);
+
+		// The editor knows the choice.
+		await chips.getByRole( 'button' ).first().click();
+		await expect(
+			page
+				.getByRole( 'dialog', { name: 'Message type' } )
+				.getByRole( 'checkbox', { checked: true } )
+				.first()
+		).toBeVisible();
+		await page.keyboard.press( 'Escape' );
+
+		// A search text is kept.
+		await page.getByRole( 'button', { name: 'Clear filters' } ).click();
+		await page.getByRole( 'searchbox' ).first().fill( 'plugin' );
+		await quickFilters.getByText( 'Plugins and WordPress' ).click();
+		await expect( chips ).toHaveText(
+			'Message type: All plugin activity, WordPress core updates'
+		);
+		await expect( page ).toHaveURL( /q=plugin/ );
+	} );
+
+	test( 'quick filters leave out what the user can not use', async ( {
+		page,
+	} ) => {
+		await page.route( /search-options/, async ( route ) => {
+			const response = await route.fetch();
+			const json = await response.json();
+
+			json.has_other_users = false;
+			json.dates.daysToShow = 7;
+			json.loggers = json.loggers.filter(
+				( { slug } ) =>
+					! [
+						'SimplePluginLogger',
+						'SimpleCoreUpdatesLogger',
+					].includes( slug )
+			);
+			await route.fulfill( { response, json } );
+		} );
+		await page.reload();
+
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+		const quickFilters = page
+			.getByRole( 'group', { name: 'Quick filters' } )
+			.getByRole( 'button' );
+
+		// Also beside the date that a very large log starts with, which stays.
+		await expect( chips ).toHaveText( 'Date: Last 7 days' );
+		await expect( quickFilters ).toHaveText( [ 'Posts and pages' ] );
+		await quickFilters.click();
+		await expect( chips ).toHaveText( [
+			'Date: Last 7 days',
+			'Message type: All posts & pages activity',
+		] );
+	} );
+
 	test( '"Add filter" adds a filter, and drops it when nothing is chosen', async ( {
 		page,
 	} ) => {

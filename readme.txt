@@ -292,6 +292,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 
 -   Experimental: administrators can ask the log in their own words, such as "Who logged in today?". Needs WordPress 7.0 and an AI provider, which gets the question and filter options, not events.
 -   "Add filter" in the event log: filter by date, user, log level and more. Each filter is a pill that you can change or remove, with undo.
+-   Quick filters: buttons beside "Add filter" that show, with one click, what others have done, changes to posts and pages, or plugin activity and WordPress updates.
 -   The user filter suggests you and the most active users before you type.
 -   Filters can hide events too: switch from "is" to "is not". There are also new filters for IP address, and for leaving out certain words or loggers.
 -   Developers: `exclude_context_filters` in `Log_Query` and the REST API leaves out events that match any of the given context values.

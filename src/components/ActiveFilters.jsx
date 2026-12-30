@@ -15,11 +15,17 @@ import { getFilterKind } from '../filter-options';
 import { makeRoomBelow, numberFormatI18n } from '../functions';
 import { AddFilterMenu } from './AddFilterMenu';
 import { FilterEditor } from './FilterEditor';
+import { QuickFilters } from './QuickFilters';
 
 // A longer list of values is shown as the first few and "+N more". The
 // editor shows all of them.
 const MAX_VALUES = 3;
 const VALUES_WHEN_SHORTENED = 2;
+
+// Longest time in milliseconds, and distance in pixels, between the clicks of
+// a double click.
+const DOUBLE_CLICK_TIME = 500;
+const DOUBLE_CLICK_DISTANCE = 5;
 
 /**
  * The text of a chip, with the filter's name toned down so the values stand out.
@@ -278,6 +284,12 @@ export function ActiveFilters( {
 	const isPressedRef = useRef( false );
 	const isClickedRef = useRef( false );
 	const leaveEditorRef = useRef( null );
+	// The last click that replaced the ready-made filters with chips, or the other way.
+	const swapClickRef = useRef( null );
+
+	const rememberSwapClick = ( { timeStamp, clientX, clientY } ) => {
+		swapClickRef.current = { timeStamp, clientX, clientY };
+	};
 
 	// The chip whose editor is open: its filter now (`id`) and when it was
 	// opened (`key`), its label, and what the filters were set to (`before`).
@@ -615,9 +627,39 @@ export function ActiveFilters( {
 		onUpdateFilters( changes );
 	};
 
-	const handleClear = () => {
+	// The second click of a double click would hit what took the place of the
+	// button, such as a ready-made filter where "Clear filters" was.
+	const handleClickCapture = ( event ) => {
+		const first = swapClickRef.current;
+
+		// Keys have no click count.
+		if (
+			first &&
+			event.detail > 0 &&
+			event.timeStamp - first.timeStamp < DOUBLE_CLICK_TIME &&
+			Math.abs( event.clientX - first.clientX ) <=
+				DOUBLE_CLICK_DISTANCE &&
+			Math.abs( event.clientY - first.clientY ) <= DOUBLE_CLICK_DISTANCE
+		) {
+			event.preventDefault();
+			event.stopPropagation();
+		}
+	};
+
+	const handleClear = ( event ) => {
 		isClickedRef.current = true;
+		rememberSwapClick( event );
 		onClearFilters();
+	};
+
+	const handleQuickFilter = ( changes, event ) => {
+		isClickedRef.current = true;
+		rememberSwapClick( event );
+		leaveEditor();
+		// The buttons go away, so move focus to the first filter they set.
+		focusRef.current = { id: Object.keys( changes )[ 0 ], index: 0 };
+		changeRef.current = 'added';
+		onUpdateFilters( changes );
 	};
 
 	const handleRemove = ( chip, index ) => {
@@ -685,12 +727,13 @@ export function ActiveFilters( {
 
 	return (
 		<>
-			{ /* Only notes that the mouse is down. The buttons in the row do the work. */ }
-			{ /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */ }
+			{ /* Only notes that the mouse is down and stops double clicks. The buttons in the row do the work. */ }
+			{ /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */ }
 			<div
 				className="SimpleHistory-activeFilters"
 				ref={ rowRef }
 				onMouseDown={ handleRowMouseDown }
+				onClickCapture={ handleClickCapture }
 				role="group"
 				aria-label={ __( 'Filters', 'simple-history' ) }
 			>
@@ -781,6 +824,15 @@ export function ActiveFilters( {
 							</Button>
 						) }
 					</span>
+				) }
+				{ /* Also beside the date filter that a very large log starts
+				   with. After the notice, so that Undo is not out of sight on
+				   phones, where the row is scrolled sideways. */ }
+				{ searchOptions && ! editing && ! onClearFilters && (
+					<QuickFilters
+						searchOptions={ searchOptions }
+						onPick={ handleQuickFilter }
+					/>
 				) }
 			</div>
 			{ editing && anchor && (

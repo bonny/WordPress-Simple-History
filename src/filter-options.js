@@ -107,6 +107,50 @@ export function getInitiatorOptions( searchOptions ) {
 		} ) );
 }
 
+/**
+ * The message type for everything that a logger logs.
+ *
+ * @param {Object|null} searchOptions Response from /search-options.
+ * @param {string}      slug          Slug of the logger, e.g. "SimplePostLogger".
+ * @return {{value: string, search_options: string[]}|null} Message type, null when the user can't read the logger.
+ */
+export function getLoggerMessageType( searchOptions, slug ) {
+	const searchData = searchOptions?.loggers?.find(
+		( logger ) => logger.slug === slug
+	)?.search_data;
+
+	if ( ! searchData?.search ) {
+		return null;
+	}
+
+	// "All plugin activity" says more than "Plugins". A logger with a single
+	// type has no "All", and then the name of that type says the most.
+	const types = searchData.search_options || [];
+	const type =
+		searchData.search_all ||
+		( types.length === 1 ? types[ 0 ] : searchData.search );
+
+	return {
+		value:
+			type === searchData.search
+				? type.label
+				: SUBITEM_PREFIX + type.label,
+		search_options: type.options,
+	};
+}
+
+/**
+ * The initiator for events by logged in users.
+ *
+ * @param {Object|null} searchOptions Response from /search-options.
+ * @return {Object|undefined} Initiator, see getInitiatorOptions().
+ */
+export function getUserInitiator( searchOptions ) {
+	return getInitiatorOptions( searchOptions ).find(
+		( { initiator_key: key } ) => key === 'wp_user'
+	);
+}
+
 // Users from the REST API, with the avatar apart from what the filter holds,
 // as that ends up in the address of the page.
 const toUserResults = ( users ) =>

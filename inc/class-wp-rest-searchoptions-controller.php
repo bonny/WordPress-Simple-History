@@ -298,6 +298,7 @@ class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
 			'stats_page_url'                     => admin_url( 'admin.php?page=simple_history_stats_page' ),
 			'current_user_id'                    => get_current_user_id(),
 			'current_user_name'                  => wp_get_current_user()->display_name,
+			'has_other_users'                    => $this->has_other_users(),
 			'current_user_can_manage_options'    => current_user_can( 'manage_options' ),
 			'current_user_can_view_ip_addresses' => Helpers::current_user_can_view_ip_addresses(),
 			'stats'                              => [
@@ -319,6 +320,24 @@ class WP_REST_SearchOptions_Controller extends WP_REST_Controller {
 		$data = apply_filters( 'simple_history/search_options_data', $data );
 
 		return rest_ensure_response( $data );
+	}
+
+	/**
+	 * Whether the site has more users than the current one.
+	 *
+	 * @return bool
+	 */
+	private function has_other_users() {
+		$other_users = get_users(
+			[
+				'exclude' => [ get_current_user_id() ],
+				'fields'  => 'ID',
+				'number'  => 1,
+				'orderby' => 'ID',
+			]
+		);
+
+		return ! empty( $other_users );
 	}
 
 	/**
