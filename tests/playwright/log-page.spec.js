@@ -496,7 +496,7 @@ test.describe( 'Simple History log page', () => {
 
 		await expect( chips ).toHaveCount( 2 );
 		await clear.click();
-		await expect( chips ).toHaveText( 'Date: Last 7 days' );
+		await expect( chips ).toHaveText( [ 'Date: Last 7 days' ] );
 		await expect( clear ).toHaveCount( 0 );
 		await expect(
 			page.getByRole( 'button', { name: 'Undo' } )
@@ -665,7 +665,8 @@ test.describe( 'Simple History log page', () => {
 			.click();
 		// An example is asked at once.
 		await page.getByRole( 'button', { name: 'Example, not me' } ).click();
-		await expect( chips ).toHaveText( 'User is not: me' );
+		// A list, as a text alone fails at once while the old chips are there.
+		await expect( chips ).toHaveText( [ 'User is not: me' ] );
 		await expect(
 			page.getByRole( 'textbox', { name: /question/i } )
 		).toHaveValue( 'Example, not me' );

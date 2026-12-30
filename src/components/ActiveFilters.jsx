@@ -628,8 +628,9 @@ export function ActiveFilters( {
 	};
 
 	// The second click of a double click would hit what took the place of the
-	// button, such as a ready-made filter where "Clear filters" was.
-	const handleClickCapture = ( event ) => {
+	// button, such as a ready-made filter where "Clear filters" was. Stopped
+	// already when the mouse button goes down, as that moves focus.
+	const stopSecondClick = ( event ) => {
 		const first = swapClickRef.current;
 
 		// Keys have no click count.
@@ -733,7 +734,8 @@ export function ActiveFilters( {
 				className="SimpleHistory-activeFilters"
 				ref={ rowRef }
 				onMouseDown={ handleRowMouseDown }
-				onClickCapture={ handleClickCapture }
+				onMouseDownCapture={ stopSecondClick }
+				onClickCapture={ stopSecondClick }
 				role="group"
 				aria-label={ __( 'Filters', 'simple-history' ) }
 			>
