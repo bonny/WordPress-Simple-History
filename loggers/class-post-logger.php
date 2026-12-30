@@ -46,7 +46,7 @@ class Post_Logger extends Logger {
 	 * Revision ids created during this request, keyed by post id.
 	 *
 	 * Holds a revision until there is an event to put it on. Only used by the
-	 * saves that log after the revision exists — see on_wp_put_post_revision()
+	 * saves that log after the revision exists — see on_wp_after_insert_post_revision()
 	 * for which those are.
 	 *
 	 * @var array<int, int>
@@ -190,48 +190,56 @@ class Post_Logger extends Logger {
 
 		add_filter( 'simple_history/rss_item_link', array( $this, 'filter_rss_item_link' ), 10, 2 );
 
-		// Fires whenever core stores a revision. Where that lands relative to this
-		// logger's own event depends on how the post was saved — see the handler.
-		add_action( '_wp_put_post_revision', array( $this, 'on_wp_put_post_revision' ), 1, 2 );
+		// Revisions are posts too, so this fires when one is stored. Don't use core's
+		// internal _wp_put_post_revision for it: a plugin has been reported to refuse
+		// saves when it finds a third-party callback on that hook.
+		add_action( 'wp_after_insert_post', array( $this, 'on_wp_after_insert_post_revision' ), 10, 3 );
 	}
 
 	/**
-	 * Fired when a post is saved using save button and does have changes.
-	 * Does not track autosave.
-	 * This is done after simple history has logged the post change.
-	 * So we need to update the context with the revision id.
+	 * Fired when a post is stored. Remembers the id of new revisions,
+	 * so the event for the change can link to the revision it created.
 	 *
-	 * @param int      $revision_id The revision ID.
-	 * @param int|null $post_id The post ID. Only passed by WordPress 6.4 and later.
+	 * @param int      $revision_id ID of the stored post, a revision if we act on it.
+	 * @param \WP_Post $revision    The stored post.
+	 * @param bool     $update      True when an existing post was updated.
 	 */
-	public function on_wp_put_post_revision( $revision_id, $post_id = null ) {
-		// WordPress only started passing the post id with this action in 6.4, and
-		// the plugin supports 6.3 — requiring an argument core does not send is a
-		// fatal ArgumentCountError under PHP 8, on every post save that creates a
-		// revision. Fall back to the revision's parent, which is what 6.4 passes.
-		if ( $post_id === null ) {
-			$post_id = wp_get_post_parent_id( $revision_id );
-		}
-
-		if ( ! $post_id ) {
+	public function on_wp_after_insert_post_revision( $revision_id, $revision, $update ) {
+		// Updated revisions are autosaves that are saved again.
+		if ( $update || ! $revision instanceof \WP_Post || $revision->post_type !== 'revision' ) {
 			return;
 		}
 
-		$post_id = (int) $post_id;
+		// An autosave is not the result of a logged change.
+		if ( wp_is_post_autosave( $revision ) ) {
+			return;
+		}
+
+		$post_id = (int) $revision->post_parent;
+		$post    = get_post( $post_id );
+
+		if ( ! $post instanceof \WP_Post ) {
+			return;
+		}
+
+		// WordPress dates a new revision with the time the post was last modified.
+		// Another date means that something else inserted it, like an importer
+		// adding old revisions, and then it does not belong to the current change.
+		if ( $revision->post_date_gmt !== $post->post_modified_gmt ) {
+			return;
+		}
 
 		// Which side of the event this fires on depends on how the post was
 		// saved, so both orderings have to work.
 		//
-		// The classic editor and Quick Edit log from transition_post_status,
-		// which core fires from wp_insert_post() before the revision is saved —
-		// on 6.4+ from wp_after_insert_post priority 9, and on 6.3 from
-		// post_updated. The version differs, the ordering does not: the event
-		// already exists, so the id is attached to it.
+		// The classic editor and Quick Edit log from transition_post_status, and the
+		// block editor on WordPress 6.4 and later from rest_after_insert_*. Both fire
+		// before the revision is saved: the event already exists, so the id is
+		// attached to it.
 		//
-		// Gutenberg and WP-CLI log after the revision, from rest_after_insert_*
-		// and wp_after_insert_post priority 10. There is nothing to attach to
-		// yet, so the id is held for maybe_log_post_change() to pick up when it
-		// builds the context.
+		// WP-CLI logs after the revision, from wp_after_insert_post, and so does the
+		// block editor on 6.3. There is nothing to attach to yet, so the id is held
+		// for maybe_log_post_change() to pick up when it builds the context.
 		$logged_event_is_for_this_post = $this->last_insert_id
 			&& (int) ( $this->last_insert_context['post_id'] ?? 0 ) === $post_id;
 

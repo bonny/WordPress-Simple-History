@@ -3,21 +3,11 @@
 use Simple_History\Simple_History;
 
 /**
- * The _wp_put_post_revision handler must survive every supported WordPress.
+ * Post update events store the id of the revision that the change created.
  *
- * Core only started passing the post id with that action in 6.4:
- *
- *   @since 2.6.0
- *   @since 6.4.0 The `$post_id` parameter was added.
- *
- * The plugin supports 6.3, where core fires the action with a single argument.
- * Declaring the second parameter as required made that a fatal
- * ArgumentCountError under PHP 8 — on any post save that creates a revision,
- * which is most of them.
- *
- * These tests only fail on WordPress below 6.4. They are kept because that is
- * the floor the plugin advertises, and because the failure is silent on a
- * modern development site.
+ * The id is picked up from wp_after_insert_post, which fires for revisions too.
+ * It was picked up from _wp_put_post_revision until a plugin was reported to
+ * refuse saves when a third-party callback is on that hook.
  *
  * @coversDefaultClass Simple_History\Loggers\Post_Logger
  */
@@ -29,7 +19,7 @@ class PostLoggerRevisionHookTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * Saving a revision must not fatal, however many arguments core sends.
+	 * Saving a revision must not fatal.
 	 */
 	function test_saving_a_revision_does_not_error() {
 		$post_id = $this->factory->post->create(
@@ -39,8 +29,6 @@ class PostLoggerRevisionHookTest extends \Codeception\TestCase\WPTestCase {
 			]
 		);
 
-		// Fatals with "Too few arguments" on WordPress < 6.4 when the handler
-		// declares $post_id as required.
 		$revision_id = wp_save_post_revision( $post_id );
 
 		$this->assertNotNull( $revision_id, 'Saving a revision should complete without a fatal' );
@@ -68,23 +56,122 @@ class PostLoggerRevisionHookTest extends \Codeception\TestCase\WPTestCase {
 	}
 
 	/**
-	 * Calling the handler with one argument works, as core does before 6.4.
-	 *
-	 * Asserted directly as well as through core, so the contract is pinned even
-	 * when the suite runs on a WordPress that passes both arguments.
+	 * Only WordPress itself may be on _wp_put_post_revision.
 	 */
-	function test_handler_accepts_being_called_with_only_a_revision_id() {
+	function test_nothing_from_simple_history_is_hooked_on_wp_put_post_revision() {
+		global $wp_filter;
+
+		$ours = [];
+
+		foreach ( $wp_filter['_wp_put_post_revision']->callbacks ?? [] as $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				$function = $callback['function'];
+				$name     = is_array( $function )
+					? ( is_object( $function[0] ) ? get_class( $function[0] ) : $function[0] )
+					: ( is_string( $function ) ? $function : ( new ReflectionFunction( $function ) )->getFileName() );
+
+				if ( preg_match( '/simple[_-]?history/i', $name ) ) {
+					$ours[] = $name;
+				}
+			}
+		}
+
+		$this->assertSame( [], $ours );
+	}
+
+	/**
+	 * Get the revision ids stored for an event.
+	 *
+	 * @param int $event_id Event id.
+	 * @return int[]
+	 */
+	private function get_stored_revision_ids( $event_id ) {
+		global $wpdb;
+
+		$contexts_table = $wpdb->prefix . 'simple_history_contexts';
+
+		return array_map(
+			'intval',
+			$wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT value FROM {$contexts_table} WHERE history_id = %d AND `key` = 'post_revision_id'",
+					$event_id
+				)
+			)
+		);
+	}
+
+	/**
+	 * Insert a revision without WordPress making it, like an importer does.
+	 *
+	 * @param int $post_id Parent post.
+	 * @return int Revision id.
+	 */
+	private function insert_old_revision( $post_id ) {
+		return wp_insert_post(
+			[
+				'post_type'     => 'revision',
+				'post_status'   => 'inherit',
+				'post_parent'   => $post_id,
+				'post_name'     => "{$post_id}-revision-v1",
+				'post_title'    => 'Old title',
+				'post_content'  => 'Old content',
+				'post_date'     => '2020-01-02 03:04:05',
+				'post_date_gmt' => '2020-01-02 03:04:05',
+			],
+			true
+		);
+	}
+
+	/**
+	 * An imported revision is not what the logged change created.
+	 */
+	function test_directly_inserted_revision_is_not_attached_to_an_earlier_event() {
 		$post_id = $this->factory->post->create( [ 'post_status' => 'publish' ] );
+
+		$this->log_post_update( $post_id );
+		$event_id = Simple_History::get_instance()->get_instantiated_logger_by_slug( 'SimplePostLogger' )->last_insert_id;
+
+		$this->assertIsInt( $this->insert_old_revision( $post_id ) );
+		$this->assertSame( [], $this->get_stored_revision_ids( $event_id ) );
+
+		// And it does not take the place of the real one.
 		$revision_id = wp_save_post_revision( $post_id );
+		$this->assertSame( [ (int) $revision_id ], $this->get_stored_revision_ids( $event_id ) );
+	}
 
-		$logger = Simple_History::get_instance()->get_instantiated_logger_by_slug( 'SimplePostLogger' );
+	function test_directly_inserted_revision_is_not_held_for_a_later_event() {
+		$post_id = $this->factory->post->create( [ 'post_status' => 'publish' ] );
 
-		$this->assertNotEmpty( $logger, 'Sanity check: the post logger should be loaded' );
+		$this->assertIsInt( $this->insert_old_revision( $post_id ) );
 
-		// Would throw ArgumentCountError if the second parameter were required.
-		$logger->on_wp_put_post_revision( $revision_id );
+		$this->assertArrayNotHasKey( 'post_revision_id', $this->log_post_update( $post_id ) );
+	}
 
-		$this->assertTrue( true, 'Handler accepted a single argument' );
+	/**
+	 * Neither a new autosave nor an autosave that is saved again is a revision of a logged change.
+	 */
+	function test_autosaves_are_ignored() {
+		require_once ABSPATH . 'wp-admin/includes/post.php';
+
+		$post_id = $this->factory->post->create( [ 'post_status' => 'publish' ] );
+		$data    = [
+			'post_ID'      => $post_id,
+			'post_type'    => 'post',
+			'post_title'   => 'Title',
+			'post_excerpt' => '',
+		];
+
+		$first = wp_create_post_autosave( $data + [ 'content' => 'Autosave one' ] );
+		$this->assertIsInt( $first );
+		$this->assertArrayNotHasKey( 'post_revision_id', $this->log_post_update( $post_id ) );
+
+		$event_id = Simple_History::get_instance()->get_instantiated_logger_by_slug( 'SimplePostLogger' )->last_insert_id;
+
+		$second = wp_create_post_autosave( $data + [ 'content' => 'Autosave two' ] );
+		$this->assertSame( $first, $second, 'Sanity check: the same autosave should have been updated' );
+		$this->assertSame( [], $this->get_stored_revision_ids( $event_id ) );
+		$this->assertArrayNotHasKey( 'post_revision_id', $this->log_post_update( $post_id ) );
 	}
 
 	/**
@@ -155,7 +242,7 @@ class PostLoggerRevisionHookTest extends \Codeception\TestCase\WPTestCase {
 			]
 		);
 
-		// Creates the revision, which fires _wp_put_post_revision before anything
+		// Creates the revision, which is stored before anything
 		// is logged — the ordering that made this fail.
 		$revision_id = wp_save_post_revision( $post_id );
 
@@ -188,8 +275,8 @@ class PostLoggerRevisionHookTest extends \Codeception\TestCase\WPTestCase {
 	 * event is already written when the revision hook fires, and the id has to be
 	 * attached to it rather than held for a log that has already happened.
 	 *
-	 * Gutenberg and WP-CLI are the other way round, which is why both orderings
-	 * have to work.
+	 * WP-CLI, and the block editor on WordPress 6.3, are the other way round, which
+	 * is why both orderings have to work.
 	 */
 	function test_revision_id_is_recorded_when_the_event_is_logged_first() {
 		global $wpdb;
