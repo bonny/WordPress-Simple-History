@@ -157,6 +157,10 @@ class Sidebar_Add_Ons_Dropin extends Dropin {
 						<?php esc_html_e( 'Keep your history longer →', 'simple-history' ); ?>
 					</a>
 				</p>
+
+				<p class="sh-SidebarCard-meta">
+					<?php esc_html_e( '30-day money-back guarantee. No questions asked.', 'simple-history' ); ?>
+				</p>
 			</div>
 		</div>
 		<?php
