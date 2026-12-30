@@ -621,7 +621,7 @@ class WP_CLI_List_Command extends WP_CLI_Command {
 				'ID'              => $id_display,
 				'date'            => get_date_from_gmt( $row->date ),
 				'date_relative'   => $date_relative,
-				'initiator'       => Log_Initiators::get_initiator_text_from_row( $row ),
+				'initiator'       => Log_Initiators::get_initiator_text_for_wp_cli( $row ),
 				'logger'          => $row->logger,
 				'level'           => $row->level,
 				'who_when'        => $header_output,

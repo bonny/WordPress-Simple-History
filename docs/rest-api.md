@@ -442,7 +442,7 @@ Retrieve data required for search options in the admin UI.
 		}
 	],
 	"initiators": [
-		{ "value": "wp_user", "label": "WordPress user" },
+		{ "value": "wp_user", "label": "Logged-in user" },
 		{ "value": "wp_cli", "label": "WP-CLI" }
 	],
 	"user_roles": [

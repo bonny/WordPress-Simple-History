@@ -140,7 +140,7 @@ function getHelp( filterId ) {
 		case 'excludeInitiator':
 			return createInterpolateElement(
 				__(
-					'Who or what caused the event. <a>About initiators<span> (opens in new tab)</span></a>',
+					'Who or what caused the event. <a>Learn more<span> about who or what did it (opens in new tab)</span></a>',
 					'simple-history'
 				),
 				{

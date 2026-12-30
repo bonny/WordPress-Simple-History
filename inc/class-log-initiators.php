@@ -28,7 +28,7 @@ class Log_Initiators {
 	 * E.g.
 	 * "wp" becomes "WordPress".
 	 * "wp_user" becomes "User (email@example.com)".
-	 * "web_user" becomes "Anonymous web user".
+	 * "web_user" becomes "Anonymous visitor".
 	 * "other" becomes "Other".
 	 *
 	 * @param object $row Initiator value.
@@ -71,11 +71,11 @@ class Log_Initiators {
 					);
 				} else {
 					// No user context provided (e.g., for filter options), use generic label.
-					$initiatorText = __( 'WordPress user', 'simple-history' );
+					$initiatorText = __( 'Logged-in user', 'simple-history' );
 				}
 				break;
 			case 'web_user':
-				$initiatorText = __( 'Anonymous web user', 'simple-history' );
+				$initiatorText = __( 'Anonymous visitor', 'simple-history' );
 				break;
 			case 'other':
 				$initiatorText = _x( 'Other', 'Event header output, when initiator is unknown', 'simple-history' );
@@ -88,6 +88,29 @@ class Log_Initiators {
 	}
 
 	/**
+	 * Get the initiator text that WP-CLI commands print.
+	 *
+	 * Same as get_initiator_text_from_row(), but with the words WP-CLI printed
+	 * before the labels in the log were changed, since scripts may read them.
+	 *
+	 * @param object $row Log row.
+	 * @return string|false Initiator text, or false if initiator is not set.
+	 */
+	public static function get_initiator_text_for_wp_cli( $row ) {
+		$initiator = $row->initiator ?? null;
+
+		if ( $initiator === self::WEB_USER ) {
+			return __( 'Anonymous web user', 'simple-history' );
+		}
+
+		if ( $initiator === self::WP_USER && (int) ( $row->context['_user_id'] ?? 0 ) <= 0 ) {
+			return __( 'WordPress user', 'simple-history' );
+		}
+
+		return self::get_initiator_text_from_row( $row );
+	}
+
+	/**
 	 * Get a human-readable label for an initiator constant.
 	 * Used for filter options and similar contexts where no specific event context is available.
 	 *
@@ -96,8 +119,8 @@ class Log_Initiators {
 	 */
 	public static function get_initiator_label( $initiator ) {
 		$labels = [
-			self::WP_USER   => __( 'WordPress user', 'simple-history' ),
-			self::WEB_USER  => __( 'Anonymous web user', 'simple-history' ),
+			self::WP_USER   => __( 'Logged-in user', 'simple-history' ),
+			self::WEB_USER  => __( 'Anonymous visitor', 'simple-history' ),
 			self::WORDPRESS => 'WordPress',
 			self::WP_CLI    => 'WP-CLI',
 			self::OTHER     => _x( 'Other', 'Event header output, when initiator is unknown', 'simple-history' ),

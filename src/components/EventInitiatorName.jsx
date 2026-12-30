@@ -52,7 +52,7 @@ export function EventInitiatorName( props ) {
 				<EventHeaderItem>
 					<UserCard event={ event }>
 						<strong>
-							{ __( 'Anonymous web user', 'simple-history' ) }
+							{ __( 'Anonymous visitor', 'simple-history' ) }
 						</strong>
 					</UserCard>
 				</EventHeaderItem>

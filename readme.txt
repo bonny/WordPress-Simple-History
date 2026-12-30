@@ -304,6 +304,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 -   The log level filter shows the same colored tags as the log, with the most serious level first, and the text on the three most serious tags is easier to read.
 -   The message type filter starts with posts, users and plugins. The rest is in alphabetical order.
 -   The "Search events" button is gone. The log updates by itself when you type or change a filter.
+-   The filter "Initiator" is now called "Done by", with the choices "Logged-in user" and "Anonymous visitor" instead of "WordPress user" and "Anonymous web user". The log uses the same words. Saved links still work, and the `Initiator` column in the CSV export and the `initiator` column in WP-CLI are unchanged.
 -   The filter "AI-initiated events only" is now called "Only events by AI agents".
 -   The event log shows events from all dates when you open it, and only logs with 100,000 events or more start with a date filter.
 -   The date is now a filter under "Add filter" instead of a menu beside the search field.

@@ -77,7 +77,7 @@ test.describe( 'Simple History log page', () => {
 		await quickFilters.getByText( 'By others' ).click();
 		await expect( chips ).toHaveText( [
 			'User is not: me',
-			'Initiator: WordPress user',
+			'Done by: Logged-in user',
 		] );
 		await expect( quickFilters ).toHaveCount( 0 );
 		// Focus is not lost with the button.

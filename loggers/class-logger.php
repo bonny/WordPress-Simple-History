@@ -309,7 +309,7 @@ abstract class Logger {
 
 				$initiator_html .=
 					"<strong class='SimpleHistoryLogitem__inlineDivided'>" .
-					__( 'Anonymous web user', 'simple-history' ) .
+					__( 'Anonymous visitor', 'simple-history' ) .
 					'</strong> ';
 
 				break;

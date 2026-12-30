@@ -83,7 +83,7 @@ class WP_CLI_Get_Command extends WP_CLI_Command {
 		$text_output = $simple_history->get_log_row_plain_text_output( $event_row );
 		$text_output = wp_strip_all_tags( html_entity_decode( $text_output, ENT_QUOTES, 'UTF-8' ) );
 
-		$initiator = Log_Initiators::get_initiator_text_from_row( $event_row );
+		$initiator = Log_Initiators::get_initiator_text_for_wp_cli( $event_row );
 
 		$output_array = [
 			'ID'           => $event_row->id,

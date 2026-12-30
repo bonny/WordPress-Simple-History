@@ -330,7 +330,9 @@ const FILTER_KINDS = [
 	},
 	{
 		include: 'initiator',
-		getName: () => __( 'Initiator', 'simple-history' ),
+		getName: () =>
+			/* translators: a filter for who or what did something. The choices follow after a colon, e.g. "Done by: Logged-in user". */
+			__( 'Done by', 'simple-history' ),
 		exclude: 'excludeInitiator',
 		getKey: ( initiator ) => initiator.initiator_key || initiator.value,
 		getOptions: ( searchOptions ) =>

@@ -21,7 +21,7 @@ export function EventInitiatorNameCompact( { event } ) {
 			label = initiatorData.user_display_name || initiatorData.user_login;
 			break;
 		case 'web_user':
-			label = __( 'Anonymous web user', 'simple-history' );
+			label = __( 'Anonymous visitor', 'simple-history' );
 			break;
 		case 'wp_cli':
 			label = __( 'WP-CLI', 'simple-history' );

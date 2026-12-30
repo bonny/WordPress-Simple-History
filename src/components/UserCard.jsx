@@ -433,7 +433,7 @@ function NonUserCardContent( { event, cardData, isLoading } ) {
 
 	switch ( initiator ) {
 		case 'web_user':
-			label = __( 'Anonymous web user', 'simple-history' );
+			label = __( 'Anonymous visitor', 'simple-history' );
 			description = __(
 				'A visitor to your site who was not logged in.',
 				'simple-history'

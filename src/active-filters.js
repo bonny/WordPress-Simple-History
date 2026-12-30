@@ -109,8 +109,8 @@ export function getFilterLabel( filterId ) {
 			/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Log level is not: Debug". */
 			return __( 'Log level is not', 'simple-history' );
 		case 'excludeInitiator':
-			/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Initiator is not: WP-CLI". */
-			return __( 'Initiator is not', 'simple-history' );
+			/* translators: a filter that hides events. What it hides follows after a colon, e.g. "Not done by: WP-CLI". */
+			return __( 'Not done by', 'simple-history' );
 		case 'excludeContext':
 			/* translators: a filter that hides events. What it hides follows after a colon. */
 			return __( 'Context is not', 'simple-history' );
@@ -174,7 +174,11 @@ export function getFilterChips(
 	// Single types have a " - " prefix in the dropdown, to look indented.
 	const typeLabel = ( messageType ) =>
 		messageType.value.replace( /^\s*-\s/, '' ).trim();
-	const valueLabel = ( item ) => item.value;
+	// Links hold the label from when they were made, so look up the current one.
+	const initiatorLabel = ( item ) =>
+		searchOptions?.initiators?.find(
+			( option ) => option?.value === item.initiator_key
+		)?.label ?? item.value;
 	const contextLines = ( text ) =>
 		Object.entries( parseContextFilters( text ) ).map(
 			( [ key, value ] ) => `${ key }:${ value }`
@@ -195,7 +199,7 @@ export function getFilterChips(
 	add( 'roles', filters.roles, roleLabel );
 	add( 'messages', filters.messages, typeLabel );
 	add( 'levels', filters.levels, levelLabel );
-	add( 'initiator', filters.initiator, valueLabel );
+	add( 'initiator', filters.initiator, initiatorLabel );
 	addText( 'ip' );
 	addText( 'metadata' );
 	add( 'context', contextLines( filters.context ), String );
@@ -204,7 +208,7 @@ export function getFilterChips(
 	add( 'excludeMessages', filters.excludeMessages, typeLabel );
 	add( 'excludeLevels', filters.excludeLevels, levelLabel );
 	add( 'excludeLoggers', filters.excludeLoggers, loggerLabel );
-	add( 'excludeInitiator', filters.excludeInitiator, valueLabel );
+	add( 'excludeInitiator', filters.excludeInitiator, initiatorLabel );
 	addText( 'excludeSearch' );
 	add( 'excludeContext', contextLines( filters.excludeContext ), String );
 
