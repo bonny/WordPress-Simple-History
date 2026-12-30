@@ -39,6 +39,7 @@ import { EventsControlBar } from './EventsControlBar';
 import { EventsList } from './EventsList';
 import { EventsModalIfFragment } from './EventsModalIfFragment';
 import { EventsSearchFilters } from './EventsSearchFilters';
+import { useAdminMenuPin } from '../hooks/useAdminMenuPin';
 import { useSearchOptions } from '../hooks/useSearchOptions';
 import { NewEventsNotifier } from './NewEventsNotifier';
 import { TablePreview } from './TablePreview';
@@ -1312,6 +1313,8 @@ function EventsGUI() {
 		setSelectedCustomDateFrom,
 		setSelectedCustomDateTo,
 	] );
+
+	useAdminMenuPin();
 
 	// Listen for event creation from premium add-on or other extensions.
 	// When a new log entry is created, refresh the event list immediately.
