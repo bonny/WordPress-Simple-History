@@ -17,11 +17,14 @@ import {
 } from '@wordpress/element';
 import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import {
+	getChoicesOfOldGroup,
 	getFilterKind,
 	getFilterOptions,
 	getSuggestedUsers,
 	getUserLabel,
+	isOptionChosen,
 	searchUsers,
+	toggleOption,
 } from '../filter-options';
 import { getTrackingUrl, numberFormatI18n } from '../functions';
 import { DateEditor } from './DateEditor';
@@ -37,16 +40,29 @@ const isUserFilter = ( kind ) => kind.include === 'users';
  * @param {Object}         props
  * @param {Element|string} props.label     Label.
  * @param {string}         props.className Class name for the label.
+ * @param {boolean}        props.isPartial Whether only some of what a checkbox stands for is chosen.
  */
-export function Choice( { label, className = '', ...inputProps } ) {
+export function Choice( {
+	label,
+	className = '',
+	isPartial = false,
+	...inputProps
+} ) {
 	const id = useInstanceId( Choice, 'SimpleHistory-filterEditor-choice' );
+	const inputRef = useRef( null );
+
+	// There is no attribute for this. The browser removes it on a click, so
+	// it is set after every render.
+	useEffect( () => {
+		inputRef.current.indeterminate = isPartial;
+	} );
 
 	return (
 		<label
 			htmlFor={ id }
 			className={ `SimpleHistory-filterEditor__choice ${ className }` }
 		>
-			<input id={ id } { ...inputProps } />
+			<input ref={ inputRef } id={ id } { ...inputProps } />
 			{ label }
 		</label>
 	);
@@ -382,9 +398,23 @@ function ListEditor( {
 			label,
 			item,
 		};
-	const selected = filters[ filterId ].map( ( item, index ) =>
-		toOption( item, values[ index ] )
-	);
+	const toOptions = ( items, labels = [] ) => {
+		const byKey = new Map();
+
+		items
+			.flatMap( ( item, index ) => {
+				const option = toOption( item, labels[ index ] );
+				const choices = options.includes( option )
+					? []
+					: getChoicesOfOldGroup( options, item );
+
+				return choices.length > 0 ? choices : option;
+			} )
+			.forEach( ( option ) => byKey.set( option.key, option ) );
+
+		return [ ...byKey.values() ];
+	};
+	const selected = toOptions( filters[ filterId ], values );
 	const selectedKeys = selected.map( ( { key } ) => key );
 
 	// Everything chosen since the editor was opened stays in the list, so a
@@ -402,14 +432,24 @@ function ListEditor( {
 		: options;
 
 	// Chosen values are first in a long list, to be seen without scrolling.
+	// A group and its choices move together.
+	const getTopKey = ( { key, groupKey } ) => groupKey ?? key;
+	const topKeys = hasSearch ? chosen.map( getTopKey ) : [];
+	const isFirst = ( option ) => topKeys.includes( getTopKey( option ) );
+	const listed = found.filter(
+		( option ) =>
+			! isUnknown( option ) || ! chosenKeys.includes( option.key )
+	);
+
 	const rows = [
-		...( hasSearch ? chosen : chosen.filter( isUnknown ) ).map(
-			( option ) =>
-				selected.find( ( { key } ) => key === option.key ) ?? option
-		),
-		...( hasSearch
-			? found.filter( ( { key } ) => ! chosenKeys.includes( key ) )
-			: found ),
+		...chosen
+			.filter( isUnknown )
+			.map(
+				( option ) =>
+					selected.find( ( { key } ) => key === option.key ) ?? option
+			),
+		...listed.filter( isFirst ),
+		...listed.filter( ( option ) => ! isFirst( option ) ),
 	].filter(
 		( { label } ) =>
 			isUsers || ! search || label.toLowerCase().includes( search )
@@ -467,9 +507,7 @@ function ListEditor( {
 	};
 
 	const handleToggle = ( option ) => {
-		const next = selectedKeys.includes( option.key )
-			? selected.filter( ( { key } ) => key !== option.key )
-			: [ ...selected, option ];
+		const next = toggleOption( options, selected, option );
 
 		onChange( { [ filterId ]: toItems( next, isExcluded ) }, filterId );
 	};
@@ -496,7 +534,7 @@ function ListEditor( {
 		if (
 			isReady &&
 			matches.length === 1 &&
-			! selectedKeys.includes( matches[ 0 ].key )
+			! isOptionChosen( selectedKeys, matches[ 0 ] )
 		) {
 			handleToggle( matches[ 0 ] );
 			selectSearchText();
@@ -511,7 +549,7 @@ function ListEditor( {
 
 	const handleIsOrIsNot = ( nextIsExcluded ) => {
 		const nextId = nextIsExcluded ? exclude : include;
-		const others = filters[ nextId ].map( ( item ) => toOption( item ) );
+		const others = toOptions( filters[ nextId ] );
 		const otherKeys = others.map( ( { key } ) => key );
 
 		// Switching back: leave the values that were there before.
@@ -610,10 +648,13 @@ function ListEditor( {
 			<div className="SimpleHistory-filterEditor__options">
 				{ rows.map( ( option ) => {
 					// Under its group, except when it is listed without it.
-					const isChild =
-						option.isGroup === false &&
-						! search &&
-						! chosenKeys.includes( option.key );
+					const isChild = option.isGroup === false && ! search;
+					const isChecked = isOptionChosen( selectedKeys, option );
+					const isPartial =
+						! isChecked &&
+						selected.some(
+							( { groupKey } ) => groupKey === option.key
+						);
 
 					return (
 						<Fragment key={ option.key }>
@@ -634,7 +675,8 @@ function ListEditor( {
 								]
 									.filter( Boolean )
 									.join( ' ' ) }
-								checked={ selectedKeys.includes( option.key ) }
+								checked={ isChecked }
+								isPartial={ isPartial }
 								onChange={ ( event ) => {
 									handleToggle( option );
 

@@ -310,7 +310,7 @@ For more information, see the support page [GDPR and Privacy: How Your Data is S
 -   "Initiator" is now called "Done by" in the event log, with "Logged-in user" and "Anonymous visitor" instead of "WordPress user" and "Anonymous web user".
 -   The filter "AI-initiated events only" is now called "Only events by AI agents".
 -   The log level filter shows the same colored tags as the log, with the most serious level first, and the text on the three most serious tags is easier to read.
--   The message type filter starts with posts, users and plugins, and the rest is in alphabetical order.
+-   The message type filter starts with posts, users and plugins, and the rest is in alphabetical order. Choosing a whole group, such as "Plugins", also ticks everything in it.
 -   Calmer event log sidebar: boxes that look the same, shorter texts, one request at a time, and icons only on boxes about something that needs fixing.
 -   An "Experimental" tag or icon marks experimental features where they appear, and Settings → General lists them all.
 -   Experimental — With Simple History as your start page, the site name in the toolbar on your site also takes you to the event log.

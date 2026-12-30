@@ -892,6 +892,98 @@ test.describe( 'Simple History log page', () => {
 		await expect( types.first() ).toHaveText( 'Posts & Pages' );
 	} );
 
+	test( 'a group of message types is listed with its choices, and stands for them', async ( {
+		page,
+	} ) => {
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+		const dialog = page.getByRole( 'dialog', { name: 'Message type' } );
+		const rows = dialog.locator(
+			'.SimpleHistory-filterEditor__options label'
+		);
+		const getType = ( name ) =>
+			dialog.getByRole( 'checkbox', { name, exact: true } );
+
+		await page
+			.getByRole( 'button', { name: 'Plugins and updates' } )
+			.click();
+		await chips.getByRole( 'button' ).first().click();
+
+		// Chosen groups are first, each with its own choices, all ticked.
+		await expect( rows.nth( 0 ) ).toHaveText( 'Plugins' );
+		await expect( rows.nth( 1 ) ).toHaveText( 'Activated plugins' );
+		await expect( getType( 'Activated plugins' ) ).toBeChecked();
+		await expect( getType( 'Updated themes' ) ).toBeChecked();
+		await expect( getType( 'Posts created' ) ).not.toBeChecked();
+
+		// Without one of them, the others are left.
+		await getType( 'Activated plugins' ).uncheck();
+		await expect( getType( 'Plugins' ) ).toBeChecked( {
+			indeterminate: true,
+		} );
+		await expect( getType( 'Deactivated plugins' ) ).toBeChecked();
+		await expect( chips ).toContainText(
+			'Message type: Themes & Widgets, WordPress Core +7 more'
+		);
+		await expect( rows.nth( 1 ) ).toHaveText( 'Activated plugins' );
+
+		// With all of them, the group is back.
+		await getType( 'Activated plugins' ).check();
+		await expect( getType( 'Plugins' ) ).toBeChecked();
+		await expect( chips ).toHaveText(
+			'Message type: Themes & Widgets, WordPress Core, Plugins'
+		);
+
+		// Enter does not untick what is already included.
+		await dialog.getByRole( 'textbox' ).fill( 'activated plugins' );
+		await dialog.getByRole( 'textbox' ).fill( 'deactivated plugins' );
+		await expect( rows ).toHaveCount( 1 );
+		await page.keyboard.press( 'Enter' );
+		await expect( rows.getByRole( 'checkbox' ) ).toBeChecked();
+
+		// "Failed user logins" has the failed logins by unknown users too.
+		await dialog.getByRole( 'textbox' ).fill( '' );
+		await getType( 'Users' ).check();
+		await getType( 'Failed login (unknown user)' ).uncheck();
+		await expect( getType( 'Failed user logins' ) ).not.toBeChecked();
+		await expect( getType( 'Failed login (known user)' ) ).toBeChecked();
+	} );
+
+	test( 'a link to a group of message types from before it got more choices works', async ( {
+		page,
+	} ) => {
+		const messages = JSON.stringify( [
+			{
+				value: 'WordPress and plugins updates found',
+				search_options: [
+					'AvailableUpdatesLogger:core_update_available',
+					'AvailableUpdatesLogger:plugin_update_available',
+				],
+			},
+		] );
+
+		await page.goto(
+			`${ SIMPLE_HISTORY_PAGE }&messages=${ encodeURIComponent(
+				messages
+			) }`
+		);
+
+		const chips = page.locator( '.SimpleHistory-activeFilters__chip' );
+		const boxes = page
+			.getByRole( 'dialog', { name: 'Message type' } )
+			.getByRole( 'checkbox' );
+
+		await expect( chips ).toHaveText(
+			'Message type: WordPress and plugins updates found'
+		);
+		await chips.getByRole( 'button' ).first().click();
+
+		// Only what the link has, in the group that it is a part of.
+		await expect( boxes.nth( 0 ) ).toBeChecked( { indeterminate: true } );
+		await expect( boxes.nth( 1 ) ).toBeChecked();
+		await expect( boxes.nth( 2 ) ).toBeChecked();
+		await expect( boxes.nth( 3 ) ).not.toBeChecked();
+	} );
+
 	test( 'the user filter suggests users before anything is typed', async ( {
 		page,
 	} ) => {

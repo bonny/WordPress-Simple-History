@@ -296,13 +296,27 @@ const FILTER_KINDS = [
 			__( 'No message types found.', 'simple-history' ),
 		exclude: 'excludeMessages',
 		getKey: ( messageType ) => messageType.search_options.join( ',' ),
-		getOptions: ( searchOptions ) =>
-			getMessageTypeOptions( searchOptions ).map( ( item ) => ( {
-				key: item.search_options.join( ',' ),
-				label: item.value.replace( SUBITEM_PREFIX, '' ),
-				isGroup: ! item.value.startsWith( SUBITEM_PREFIX ),
-				item,
-			} ) ),
+		getOptions: ( searchOptions ) => {
+			let groupKey;
+
+			return getMessageTypeOptions( searchOptions ).map( ( item ) => {
+				const key = item.search_options.join( ',' );
+				const isGroup = ! item.value.startsWith( SUBITEM_PREFIX );
+
+				if ( isGroup ) {
+					groupKey = key;
+				}
+
+				return {
+					key,
+					label: item.value.replace( SUBITEM_PREFIX, '' ),
+					isGroup,
+					// The group that this one is a part of.
+					groupKey: isGroup ? undefined : groupKey,
+					item,
+				};
+			} );
+		},
 	},
 	{
 		include: 'levels',
@@ -421,4 +435,116 @@ export function getFilterOptions( kind, searchOptions ) {
 	} );
 
 	return [ ...byKey.values() ];
+}
+
+const hasMessage = ( options, message ) =>
+	options.some( ( { item } ) => item.search_options?.includes( message ) );
+
+/**
+ * The choices that a group from an older link stands for.
+ *
+ * A link holds the messages that the group had when the link was made. When
+ * messages have been added to the group since then, the link still means only
+ * the older ones.
+ *
+ * @param {Array}  options Options from getFilterOptions().
+ * @param {Object} item    Message type from the link.
+ * @return {Array} Options, empty when they don't add up to the same messages.
+ */
+export function getChoicesOfOldGroup( options, item ) {
+	const messages = item.search_options ?? [];
+	const choices = options.filter(
+		( option ) =>
+			option.groupKey &&
+			option.item.search_options.every( ( message ) =>
+				messages.includes( message )
+			)
+	);
+	const isSame =
+		choices.length > 1 &&
+		choices.every(
+			( { groupKey } ) => groupKey === choices[ 0 ].groupKey
+		) &&
+		messages.every( ( message ) => hasMessage( choices, message ) );
+
+	return isSame ? choices : [];
+}
+
+/**
+ * Whether an option is chosen, by itself or with its group.
+ *
+ * @param {string[]} selectedKeys Keys of the chosen options.
+ * @param {Object}   option       Option from getFilterOptions().
+ * @return {boolean} Whether it is.
+ */
+export function isOptionChosen( selectedKeys, option ) {
+	const { key, groupKey } = option;
+
+	return (
+		selectedKeys.includes( key ) ||
+		( groupKey !== undefined && selectedKeys.includes( groupKey ) )
+	);
+}
+
+/**
+ * The chosen options after one of them is ticked or unticked.
+ *
+ * A group stands for all its choices, so it is never chosen together with
+ * them: unticking one leaves the others, and ticking the last one gives the
+ * group. Choices can overlap: "Failed user logins" has the messages of "Failed
+ * login (unknown user)", so without the second the first must go too.
+ *
+ * @param {Array}  options  Options from getFilterOptions().
+ * @param {Array}  selected Chosen options.
+ * @param {Object} option   The option to change.
+ * @return {Array} Chosen options.
+ */
+export function toggleOption( options, selected, option ) {
+	const { key, groupKey } = option;
+	const keys = selected.map( ( item ) => item.key );
+	const isOther = ( item ) => item.key !== key;
+
+	if ( ! isOptionChosen( keys, option ) ) {
+		const next = [
+			...selected.filter( ( item ) => item.groupKey !== key ),
+			option,
+		];
+		const group =
+			groupKey !== undefined &&
+			options.find( ( item ) => item.key === groupKey );
+		const isWholeGroup =
+			group &&
+			group.item.search_options.every( ( message ) =>
+				hasMessage( next, message )
+			);
+
+		return isWholeGroup
+			? [
+					...next.filter( ( item ) => item.groupKey !== groupKey ),
+					group,
+			  ]
+			: next;
+	}
+
+	if ( groupKey === undefined || ! keys.includes( groupKey ) ) {
+		// A link can hold a group and some of its choices.
+		return selected.filter(
+			( item ) => isOther( item ) && item.groupKey !== key
+		);
+	}
+
+	// The others in the group come last, so that whole groups are still seen
+	// in a shortened chip.
+	return [
+		...selected.filter(
+			( item ) => item.key !== groupKey && item.groupKey !== groupKey
+		),
+		...options.filter(
+			( choice ) =>
+				choice.groupKey === groupKey &&
+				! choice.item.search_options.some( ( message ) =>
+					hasMessage( [ option ], message )
+				)
+		),
+	];
 }
